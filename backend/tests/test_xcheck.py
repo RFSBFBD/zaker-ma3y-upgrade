@@ -95,3 +95,18 @@ def test_arabic_question_on_english_lecture_uses_one_rewrite_call_then_normal_ga
 
 def test_parse_terms_is_strict():
     assert xcheck.parse_terms('{"terms":["a",1,"b"]}') == ["a", "b"] and xcheck.parse_terms("[]") == [] and xcheck.parse_terms('{"terms":"x"}') == []
+
+
+def test_extra_calls_share_the_run_call_cap_and_fail_closed(db):
+    from app.core.settings_store import set_setting
+    from app.models import ChatMessage
+    set_setting(db, "max_llm_calls_per_run", "1"); db.commit()
+    u = make_user(db, phone="01012399003"); lec = mk_lecture(db, u, EN)
+    p = FakeProvider([ans("الوارفارين بيمنع انزيم vitamin K epoxide reductase"), JUDGE_OK])
+    r = run_goal(db, p, u, "answer", "cap1", lec.id, {"question": "Warfarin vitamin K", "lang": "egy"})
+    assert r.status == "failed" and r.error == "llm_call_limit" and p.calls == 1      # judge never ran, nothing was accepted
+    assert db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id)).all() == []
+    set_setting(db, "max_llm_calls_per_run", "2"); db.commit()
+    p = FakeProvider([json.dumps({"terms": ["warfarin"]}), ans("الوارفارين بيمنع انزيم vitamin K epoxide reductase"), JUDGE_OK])
+    r = run_goal(db, p, u, "answer", "cap2", lec.id, {"question": "الوارفارين بيعمل ايه؟"})
+    assert r.status == "failed" and r.error == "llm_call_limit" and p.calls == 2       # rewrite + answer used the cap; judge refused
