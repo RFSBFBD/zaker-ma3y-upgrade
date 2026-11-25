@@ -63,3 +63,26 @@ def test_get_provider_selection(monkeypatch):
     assert provider.get_provider() is None                                   # no token: honest "AI not connected"
     monkeypatch.setattr(provider, "get_settings", lambda: type("S", (), {**base, "cloudflare_api_token": "t"})())
     assert provider.get_provider().name == "cloudflare"
+
+
+def test_observed_real_shape_synthetic_equivalent_drops_reasoning():
+    """Synthetic body with the field layout of the one real diagnostic response. Contents are made up; no real output or secret."""
+    body = {"id": "id-1", "object": "chat.completion", "created": 1, "model": "@cf/openai/gpt-oss-120b",
+            "choices": [{"index": 0, "finish_reason": "stop", "message": {
+                "role": "assistant", "content": '{"summary": "ملخص", "parts": ["A", "B"]}', "refusal": None, "annotations": None,
+                "audio": None, "function_call": None, "reasoning": "HIDDEN-THINKING", "reasoning_content": "HIDDEN-THINKING"}}],
+            "usage": {"prompt_tokens": 140, "completion_tokens": 175, "total_tokens": 315, "neurons": 16.39}}
+    r = make(lambda req: httpx.Response(200, json=body)).generate("s", "p", json_mode=True)
+    assert r.tokens_in == 140 and r.tokens_out == 175
+    assert "HIDDEN" not in r.text and "HIDDEN" not in repr(r)
+    import json
+    assert json.loads(r.text)["parts"] == ["A", "B"]
+
+
+def test_truncated_or_empty_content_fails_closed_without_leaking_reasoning():
+    cut = {"choices": [{"finish_reason": "length", "message": {"content": '{"summary": "نص نا', "reasoning": "SECRET-THOUGHT"}}], "usage": {}}
+    empty = {"choices": [{"finish_reason": "stop", "message": {"content": None, "reasoning": "SECRET-THOUGHT"}}], "usage": {}}
+    for body in (cut, empty):
+        with pytest.raises(ProviderError) as e:
+            make(lambda req, b=body: httpx.Response(200, json=b)).generate("s", "p")
+        assert "SECRET-THOUGHT" not in str(e.value)

@@ -47,3 +47,9 @@ Verified from official pages:
 NOT verified: Arabic or Egyptian-Arabic quality, whether response_format actually yields valid JSON for these models, the exact response JSON shape on the chat endpoint (the adapter assumes the OpenAI shape the compatibility page describes), model-level licences, and card requirement in practice.
 Adapter: CloudflareProvider in app/orchestration/provider.py, tested on a mocked transport only (tests/test_cloudflare_adapter.py). Selected only when AI_PROVIDER=cloudflare and both a token and an account id are set; otherwise "AI not connected". No call has ever been made.
 (An earlier "packs per day" estimate was removed: it lacked stated workload assumptions.)
+
+## Cloudflare diagnostic call (2026-11-25, one call, fictional text)
+- Free-plan account created with email and password only; no card or phone step. Email verification gated API-token creation.
+- One call to @cf/openai/gpt-oss-120b via /ai/v1/chat/completions with response_format json_object: HTTP 200 in ~2.3 s, valid JSON with the two requested keys, Egyptian-Arabic summary with English terms kept. Usage ~16.4 Neurons (of 10,000/day Free).
+- Observed shape: choices[0].message.content (string), finish_reason, usage.prompt_tokens/completion_tokens plus usage.neurons; message also carries reasoning fields. The adapter reads only message.content and fails closed on finish_reason "length" or empty content.
+- This is ONE sample. Not verified: reliability of JSON on real lectures, Arabic medical-term quality, 429 behaviour, free-allocation cutoff, concurrency. Real student content must not be sent while the provider terms question (no PHI) is open.

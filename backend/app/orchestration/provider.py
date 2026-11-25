@@ -85,8 +85,10 @@ CLOUDFLARE_PRICES = {"@cf/openai/gpt-oss-120b": (0.35, 0.75), "@cf/openai/gpt-os
 
 class CloudflareProvider:
     """Workers AI via its OpenAI-compatible chat endpoint (https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/).
-    Written against a MOCKED transport. The response shape is assumed to follow the OpenAI chat format as that page states; it has
-    never been called for real. Zero data retention / no training is Cloudflare's stated policy for Workers AI, not something tested here.
+    Unit tests use a MOCKED transport. One real diagnostic call (2026-11-25, fictional text, gpt-oss-120b) returned the OpenAI
+    chat shape: choices[0].message.content as a string, finish_reason, usage.prompt_tokens/completion_tokens, plus extra fields
+    (message.reasoning / reasoning_content, usage.neurons). Only message.content is ever read; reasoning text is dropped, never stored or shown.
+    That is one sample, not evidence of reliability. Zero data retention / no training is Cloudflare's stated policy for Workers AI, not something tested here.
     Free allocation usage is metered in Neurons, so estimate_cost reports the paid-rate USD as a conservative ceiling."""
     name = "cloudflare"
 
@@ -116,11 +118,14 @@ class CloudflareProvider:
             raise ProviderError(f"http_{r.status_code}")
         try:
             d = r.json()
-            text = d["choices"][0]["message"]["content"]
+            ch = d["choices"][0]
+            text = ch["message"]["content"]
             u = d.get("usage") or {}
+            if ch.get("finish_reason") == "length":
+                raise ProviderError("truncated")  # cut off by max_tokens (reasoning can use the budget): never use partial output
         except (ValueError, KeyError, IndexError, TypeError) as e:
             raise ProviderError("bad_response_shape") from e
-        if not isinstance(text, str):
+        if not isinstance(text, str) or not text.strip():
             raise ProviderError("bad_response_shape")
         return GenResult(text, int(u.get("prompt_tokens", 0) or 0), int(u.get("completion_tokens", 0) or 0))
 
