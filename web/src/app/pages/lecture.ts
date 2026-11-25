@@ -13,6 +13,9 @@ import { MindMap } from './mindmap';
     .tab[aria-selected=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
     .cite{display:inline-block;min-width:1.5rem;text-align:center;font-size:.72rem;font-weight:700;background:#d8e9f7;color:#245d8f;border-radius:6px;margin:0 .15rem;cursor:pointer;border:0}
     .weak{border-inline-start:4px solid var(--amber);padding-inline-start:.7rem}
+    .crow{display:grid;gap:.25rem;padding:.8rem 0;border-top:1px solid var(--line)} .crow:first-of-type{border-top:0}
+    .cname{font-weight:700;font-size:1.05rem}
+    .cbtn{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.3rem}
     .sec{padding:.9rem 0;border-top:1px solid var(--line)} .sec:first-child{border-top:0}
     .bub{padding:.7rem 1rem;border-radius:16px;max-width:88%;white-space:pre-wrap}
     .me{background:var(--ink);color:#fff;margin-inline-start:auto} .ai{background:#fff;border:1px solid var(--line)}
@@ -41,14 +44,17 @@ import { MindMap } from './mindmap';
         @case ('map') { <nb-map [data]="p.map" /> }
         @case ('prog') {
           @if (prog(); as g) {
-            <p>اتقنت <b>{{ g.mastered }}</b> من {{ g.total }} مفهوم. الأحوج للمراجعة بيظهر الأول.</p>
+            <p>قيّمت نفسك إنك فاهم <b>{{ g.mastered }}</b> من {{ g.total }} مفهوم. ده تقييم ذاتي منك، مش قياس لمستواك. المفاهيم اللي محتاجة مراجعة بتظهر الأول.</p>
             <div class="bar" style="margin-bottom:1rem"><i [style.width.%]="g.total ? 100 * g.mastered / g.total : 0"></i></div>
             @for (i of g.items; track i.concept) {
-              <div class="row sec"><span class="grow" style="min-width:8rem"><b>{{ i.concept }}</b><br><span class="small muted">{{ i.due ? 'مطلوب مراجعته' : 'مؤجّل' }} · مستوى {{ i.box }}/4</span></span>
-                <button class="btn small teal" (click)="mark(i.concept, true)">فاهمها</button>
+              <div class="crow">
+                <div class="cname">{{ i.concept }}</div>
+                <div class="small muted">{{ i.due ? 'محتاجة مراجعة' : 'مؤجّلة' }} · مستوى {{ i.box }} من 4</div>
+                <div class="cbtn"><button class="btn small teal" (click)="mark(i.concept, true)">أنا فاهمها</button>
                 <button class="btn small ghost" (click)="mark(i.concept, false)">مش فاهمها</button></div>
+              </div>
             }
-            <p class="small muted">التقييم هنا من عندك. مش اختبار تلقائي.</p>
+            <p class="small muted">التقييم الذاتي بيرتّب مراجعتك بس. مش اختبار ولا دليل إنك أتقنت المفهوم.</p>
           }
         }
         @case ('ask') {
