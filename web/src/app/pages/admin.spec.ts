@@ -43,3 +43,19 @@ describe('Admin actions', () => {
     expect(page.err()).toContain('مستني');
   });
 });
+
+describe('Admin English', () => {
+  it('shows English labels and statuses when the interface is English, Arabic otherwise', async () => {
+    const { Prefs } = await import('../i18n');
+    const prefs = TestBed.inject(Prefs);
+    const page = TestBed.runInInjectionContext(() => new AdminPage());
+    prefs.setLang('en');
+    expect(page.runStatus({ status: 'done' })).toBe('Done');
+    expect(page.runStatus({ status: 'awaiting_approval', approved: true })).toBe('Approved, waiting for the worker');
+    expect(page.label('trial_days')).toBe('Trial days');
+    expect(page.label('unknown_key')).toBe('unknown_key');
+    prefs.setLang('ar');
+    expect(page.runStatus({ status: 'done' })).toBe('خلص');
+    expect(page.label('trial_days')).toBe('أيام التجربة');
+  });
+});

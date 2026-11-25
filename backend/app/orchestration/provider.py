@@ -79,6 +79,22 @@ class GeminiProvider:
         return self._call(body)
 
 
+class RequestCeiling(httpx.BaseTransport):
+    """Hard ceiling on TOTAL outgoing HTTP requests (retries included). The request past the cap is never sent."""
+    def __init__(self, max_requests: int, inner: httpx.BaseTransport | None = None):
+        self.max, self.count, self.inner = max_requests, 0, inner or httpx.HTTPTransport()
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        if self.count >= self.max:
+            raise ProviderError("request_ceiling_reached")
+        self.count += 1  # counted before sending: a failed or timed-out attempt still counts
+        return self.inner.handle_request(request)
+
+
+def capped_client(max_requests: int, inner: httpx.BaseTransport | None = None, timeout: float = 120) -> httpx.Client:
+    return httpx.Client(timeout=timeout, transport=RequestCeiling(max_requests, inner))
+
+
 # USD per 1M tokens (input, output) from https://developers.cloudflare.com/workers-ai/platform/pricing/ (read 2026-11-25)
 CLOUDFLARE_PRICES = {"@cf/openai/gpt-oss-120b": (0.35, 0.75), "@cf/openai/gpt-oss-20b": (0.20, 0.30), "@cf/google/gemma-4-26b-a4b-it": (0.10, 0.30)}
 
