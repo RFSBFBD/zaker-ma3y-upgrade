@@ -15,7 +15,7 @@ export interface Card {
 export interface Cited { text: string; cites: number[]; weak?: boolean; important?: boolean }
 export interface Section { title: string; text: string; cites: number[]; weak?: boolean }
 export interface Pack {
-  summary: Cited[]; explanation: Section[]; brainstorm: string[]; dropped?: number;
+  summary: Cited[]; explanation: Section[]; brainstorm: string[]; dropped?: number; lang_sections?: Record<string, Record<string, { text: string; cites: number[] }>>;
   map: { root: string; nodes: { id: string; label: string; parent: string }[] };
 }
 export interface Msg { id: number; role: string; content: string; cites: number[]; abstained: boolean; intent?: string; action?: string; concept?: string }
@@ -71,7 +71,7 @@ export class Api {
   retry(id: number, acceptLoss = false) { return this.call('POST', `/api/lectures/${id}/retry${acceptLoss ? '?accept_loss=true' : ''}`); }
   remove(id: number) { return this.call('DELETE', `/api/lectures/${id}`); }
   ask(id: number, question: string, lang = '') { return this.call<Msg>('POST', `/api/lectures/${id}/ask`, { question, lang: lang || null, request_id: crypto.randomUUID() }); }
-  explain(id: number, section: number, lang: string) { return this.call<Msg>('POST', `/api/lectures/${id}/explain`, { section, lang, request_id: crypto.randomUUID() }); }
+  explain(id: number, section: number, lang: string) { return this.call<Msg & { cached: boolean; lang: string }>('POST', `/api/lectures/${id}/explain`, { section, lang, request_id: crypto.randomUUID() }); }
   next(id: number) { return this.call<{ next: { concept: string; reason: string; level: string; box: number } | null }>('GET', `/api/lectures/${id}/next`); }
   clarify(id: number, section: number, lang = '') { return this.call<Msg & { concept: string | null }>('POST', `/api/lectures/${id}/clarify`, { section, lang: lang || null, request_id: crypto.randomUUID() }); }
   exams() { return this.call<ExamCard[]>('GET', '/api/exams'); }

@@ -305,10 +305,35 @@ def explain_section(lecture_id: int, body: ClarifyBody, db: Session = Depends(ge
     secs = lec.pack.get("explanation", [])
     if not 0 <= body.section < len(secs):
         raise HTTPException(422, "unknown_section")
-    q = f"اشرحلي الجزء ده: {secs[body.section].get('title', '')}"[:600]
+    cached = (lec.pack.get("lang_sections") or {}).get(body.lang, {}).get(str(body.section))
+    if cached:
+        return {"id": 0, "content": cached["text"], "cites": cached["cites"], "abstained": False, "intent": "explain", "cached": True, "lang": body.lang}
+    q = f"اشرحلي الجزء ده: {secs[body.section].get('title', '')}\n{secs[body.section].get('text', '')[:600]}"[:1200]
+    before = db.scalar(select(ChatMessage.id).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)) or 0
     run = run_goal(db, get_provider(), user, "answer", f"explain:{user.id}:{lecture_id}:{body.section}:{body.lang}:{body.request_id[:60]}", lecture_id,
                    {"question": q, "intent": "explain", "lang": body.lang})
     if run.status == "failed":
         raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
-    last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
-    return {"id": last.id, "content": last.content, "cites": last.cites, "abstained": last.abstained, "intent": "explain"}
+    msgs = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id, ChatMessage.id > before).order_by(ChatMessage.id)).all()
+    last = msgs[-1] if msgs else None
+    if last is None:  # idempotent replay of an earlier call: its chat rows were already removed
+        raise HTTPException(409, "retry_with_new_request_id")
+    out = {"id": 0, "content": last.content, "cites": last.cites, "abstained": last.abstained, "intent": "explain", "cached": False, "lang": body.lang}
+    for m in msgs:  # section explanations live in the pack, not in the chat
+        db.delete(m)
+    if not last.abstained:
+        import json as _json
+        from sqlalchemy.orm.attributes import flag_modified
+        pack = dict(lec.pack)
+        ls = {k: dict(v) for k, v in (pack.get("lang_sections") or {}).items()}
+        ls.setdefault(body.lang, {})[str(body.section)] = {"text": last.content, "cites": list(last.cites or [])}
+        pack["lang_sections"] = ls
+        add = len(_json.dumps(ls[body.lang][str(body.section)], ensure_ascii=False).encode())
+        try:
+            storage.check_derived_fits(db, user, add)
+        except storage.QuotaError:
+            db.rollback()
+            raise HTTPException(422, {"code": "quota_exceeded", "message": ERROR_AR.get("quota_exceeded", "المساحة خلصت.")})
+        lec.pack = pack; flag_modified(lec, "pack"); lec.pack_bytes += add
+    db.commit()
+    return out

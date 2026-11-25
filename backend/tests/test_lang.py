@@ -55,3 +55,33 @@ def test_pack_important_flag_is_strict_boolean():
                                   {"text": "Warfarin vitamin K", "cites": [1]}], "explanation": []})
     pk = parse_pack(raw, segs)
     assert [s.important for s in pk.summary] == [True, False, False]
+
+
+def test_explain_is_stored_in_pack_counted_and_not_in_chat(db, monkeypatch):
+    from sqlalchemy import select
+    from app.models import ChatMessage, Lecture
+    u = make_user(db, phone="01012300035"); lec = ready_lecture(db, u); before = lec.pack_bytes
+    p = FakeProvider(ANS); monkeypatch.setattr("app.api.student.get_provider", lambda: p)
+    c, h = login("01012300035")
+    r = c.post(f"/api/lectures/{lec.id}/explain", json={"section": 0, "request_id": "s1", "lang": "egy"}, headers=h).json()
+    assert r["cached"] is False and r["lang"] == "egy"
+    db.expire_all(); lec = db.get(Lecture, lec.id)
+    assert lec.pack["lang_sections"]["egy"]["0"]["cites"] == [1] and lec.pack_bytes > before
+    assert db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id)).all() == []
+    r2 = c.post(f"/api/lectures/{lec.id}/explain", json={"section": 0, "request_id": "s2", "lang": "egy"}, headers=h).json()
+    assert r2["cached"] is True and p.calls == 1            # second view costs no model call
+    # the stored source-language pack is untouched
+    assert lec.pack["explanation"][0]["text"]
+    d = c.get(f"/api/lectures/{lec.id}").json()
+    assert d["pack"]["lang_sections"]["egy"]["0"]["text"]
+
+
+def test_abstained_explain_is_not_stored(db, monkeypatch):
+    from app.models import Lecture
+    u = make_user(db, phone="01012300036"); lec = ready_lecture(db, u)
+    p = FakeProvider(json.dumps({"answer": "x", "cites": [], "supported": False})); monkeypatch.setattr("app.api.student.get_provider", lambda: p)
+    c, h = login("01012300036")
+    r = c.post(f"/api/lectures/{lec.id}/explain", json={"section": 0, "request_id": "a1", "lang": "ar"}, headers=h).json()
+    assert r["abstained"] is True
+    db.expire_all()
+    assert "lang_sections" not in db.get(Lecture, lec.id).pack
