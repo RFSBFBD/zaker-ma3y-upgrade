@@ -70,7 +70,7 @@ def update_settings(body: SettingsBody, db: Session = Depends(get_db), admin: Us
 @router.get("/users")
 def users(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> list[dict]:
     out = []
-    for u in db.scalars(select(User).order_by(User.id.desc()).limit(200)):
+    for u in db.scalars(select(User).where(User.role != "deleted").order_by(User.id.desc()).limit(200)):
         a = access.get_access(db, u)
         out.append({"id": u.id, "name": u.name, "phone": u.phone, "faculty_id": u.faculty_id, "level": u.level, "role": u.role,
                     "access": a.state, "days_left": a.days_left, "reason": a.reason,

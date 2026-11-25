@@ -104,3 +104,63 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db), 
 @router.get("/me")
 def me(db: Session = Depends(get_db), c=Depends(current)) -> dict:
     return me_payload(db, c[0], c[1])
+
+
+class ProfileBody(BaseModel):
+    name: str
+    faculty_id: str
+    faculty_other: str | None = None
+    level: int
+    stage: str
+
+
+class PasswordBody(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class DeleteBody(BaseModel):
+    password: str
+    confirm: str
+
+
+DELETE_PHRASE = "احذف حسابي"
+
+
+@router.patch("/me/profile")
+def update_profile(body: ProfileBody, db: Session = Depends(get_db), c=Depends(current)) -> dict:
+    try:
+        ident.update_profile(db, c[0], body.name, body.faculty_id, body.faculty_other, body.level, body.stage)
+    except ident.SignupError as e:
+        raise HTTPException(422, e.message)
+    return me_payload(db, c[0], c[1])
+
+
+@router.post("/me/password", status_code=204)
+def change_password(body: PasswordBody, request: Request, db: Session = Depends(get_db), c=Depends(current)) -> None:
+    if not rate_limit(db, f"pwchange:{c[0].id}", 5, 600):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    try:
+        ident.change_password(db, c[0], body.current_password, body.new_password, request.cookies.get(COOKIE))
+    except ident.SignupError as e:
+        db.commit()  # keep the rate-limit event
+        raise HTTPException(422 if e.message != "current_password_wrong" else 403, e.message)
+
+
+@router.post("/me/delete", status_code=204)
+def delete_account(body: DeleteBody, response: Response, db: Session = Depends(get_db), c=Depends(current)) -> None:
+    user = c[0]
+    if user.role == "admin":
+        raise HTTPException(403, "admin_cannot_self_delete")
+    if not rate_limit(db, f"acctdel:{user.id}", 5, 600):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    if body.confirm.strip() != DELETE_PHRASE:
+        db.commit()
+        raise HTTPException(422, "confirm_phrase")
+    if not ident.verify_password(body.password, user.password_hash):
+        db.commit()
+        raise HTTPException(403, "current_password_wrong")
+    ident.delete_account(db, user)
+    response.delete_cookie(COOKIE, path="/")

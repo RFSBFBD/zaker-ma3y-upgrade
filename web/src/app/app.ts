@@ -11,6 +11,7 @@ import { Logo } from './logo';
       <a routerLink="/" class="brand" aria-label="نبراس"><nb-logo [size]="34" /><b>نبراس</b></a>
       <span class="grow"></span>
       @if (api.me(); as m) {
+        <a routerLink="/حسابي" class="btn ghost small">حسابي</a>
         @if (m.user.role === 'admin') { <a routerLink="/الإدارة" class="btn ghost small">الإدارة</a> }
         <span class="muted small hide-s">{{ m.user.name }}</span>
         <button class="btn ghost small" (click)="out()">خروج</button>

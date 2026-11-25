@@ -48,8 +48,13 @@ def signup(db: Session, i: SignupInput) -> User:
         raise SignupError("اختار الفرقة")
     if i.stage not in STAGES:
         raise SignupError("اختار المرحلة")
+    tomb = db.scalar(select(User).where(User.phone == tombstone_key(phone), User.role == "deleted"))
     user = User(name=name, phone=phone, password_hash=hash_password(i.password), faculty_id=i.faculty_id,
                 faculty_other=other if f.free_text_name else None, level=i.level, stage=i.stage)
+    if tomb:  # a deleted account for this number existed: its trial/subscription state carries over, never resets
+        user.status, user.trial_started_at, user.active_until = tomb.status, tomb.trial_started_at, tomb.active_until
+        db.delete(tomb)
+        db.flush()
     db.add(user)
     try:
         db.flush()
@@ -95,3 +100,61 @@ def destroy_session(db: Session, token: str) -> None:
     if row:
         db.delete(row)
         db.flush()
+
+
+def tombstone_key(phone: str) -> str:
+    return "d:" + sha256("tombstone:" + phone)[:16]
+
+
+def update_profile(db: Session, user: User, name: str, faculty_id: str, faculty_other: str | None, level: int, stage: str) -> None:
+    """Same validation as signup. The phone number (the account identity) cannot be changed here."""
+    name = name.strip()
+    if not 2 <= len(name) <= 80:
+        raise SignupError("الاسم مطلوب")
+    f = FACULTIES.get(faculty_id)
+    if not f:
+        raise SignupError("اختار الكلية")
+    other = (faculty_other or "").strip()[:80] or None
+    if f.free_text_name and not other:
+        raise SignupError("اكتب اسم الكلية")
+    if level not in LEVELS:
+        raise SignupError("اختار الفرقة")
+    if stage not in STAGES:
+        raise SignupError("اختار المرحلة")
+    user.name, user.faculty_id, user.faculty_other, user.level, user.stage = name, faculty_id, other if f.free_text_name else None, level, stage
+    db.flush()
+
+
+def change_password(db: Session, user: User, current_password: str, new_password: str, keep_token: str | None) -> None:
+    """Requires proof of the current password. All other sessions are ended."""
+    if not verify_password(current_password, user.password_hash):
+        raise SignupError("current_password_wrong")
+    if (p := password_problem(new_password)):
+        raise SignupError(p)
+    user.password_hash = hash_password(new_password)
+    keep = sha256(keep_token) if keep_token else None
+    for row in db.scalars(select(SessionRow).where(SessionRow.user_id == user.id)):
+        if row.token_hash != keep:
+            db.delete(row)
+    db.flush()
+
+
+def delete_account(db: Session, user: User) -> None:
+    """Erases the student's content and personal data. What stays: an anonymous tombstone row keyed by a
+    hash of the phone number holding only the trial/subscription dates, so deleting and re-registering cannot
+    restart a trial. (A hash of an 11-digit number is pseudonymous, not anonymous; the UI says so.)"""
+    from ..lectures import storage
+    from ..models import AuditLog, Lecture, Subject, Upload, AiCache, AgentRun, Mastery, QuizItem, ChatMessage
+    for lec in list(db.scalars(select(Lecture).where(Lecture.user_id == user.id))):
+        storage.delete_lecture(db, user, lec.id)
+    for up in list(db.scalars(select(Upload).where(Upload.user_id == user.id))):
+        storage.delete_original(db, up, "expired")
+        db.delete(up)
+    for model in (Subject, AgentRun, Mastery, QuizItem, ChatMessage, SessionRow):
+        for row in list(db.scalars(select(model).where(model.user_id == user.id))):
+            db.delete(row)
+    db.add(AuditLog(actor_id=user.id, action="account_deleted", detail={}))
+    user.phone, user.name, user.role = tombstone_key(user.phone), "[محذوف]", "deleted"
+    user.password_hash = hash_password(new_token())
+    user.faculty_other, user.quota_bytes = None, None
+    db.flush()

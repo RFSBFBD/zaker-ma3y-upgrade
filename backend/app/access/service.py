@@ -20,6 +20,8 @@ def get_access(db: Session, user: User, now: datetime | None = None) -> Access:
     now = now or datetime.now(timezone.utc)
     if user.role == "admin":
         return Access("admin")
+    if user.role == "deleted":
+        return Access("locked", reason="deleted")
     if user.status == "locked":
         return Access("locked", reason="admin")
     if user.status == "active":

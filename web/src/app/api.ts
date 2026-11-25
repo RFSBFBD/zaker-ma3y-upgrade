@@ -56,6 +56,9 @@ export class Api {
   meta() { return this.call<{ faculties: { id: string; name: string; free_text: boolean }[]; stages: { id: string; name: string }[]; levels: number[] }>('GET', '/api/meta'); }
   async signup(b: object) { this.me.set(await this.call<Me>('POST', '/api/auth/signup', b)); }
   async login(b: object) { this.me.set(await this.call<Me>('POST', '/api/auth/login', b)); }
+  async updateProfile(b: object) { this.me.set(await this.call<Me>('PATCH', '/api/me/profile', b)); }
+  changePassword(current_password: string, new_password: string) { return this.call('POST', '/api/me/password', { current_password, new_password }); }
+  async deleteAccount(password: string, confirm: string) { await this.call('POST', '/api/me/delete', { password, confirm }); this.me.set(null); }
   async logout() { await this.call('POST', '/api/auth/logout'); this.me.set(null); }
   async refresh() { this.me.set(await this.call<Me>('GET', '/api/me')); }
   subjects() { return this.call<{ id: number; name: string }[]>('GET', '/api/subjects'); }
@@ -75,6 +78,7 @@ export class Api {
 }
 
 const MESSAGES: Record<string, string> = {
+  current_password_wrong: 'كلمة السر الحالية غلط.', confirm_phrase: 'اكتب «احذف حسابي» بالظبط للتأكيد.', admin_cannot_self_delete: 'حساب الأدمن مش بيتمسح من هنا.',
   whatsapp_number_invalid: 'رقم واتساب لازم يكون أرقام بس مع كود الدولة، من غير + أو مسافات.', bad_origin: 'الطلب جه من مصدر مش مسموح. حدّث الصفحة وجرب تاني.', not_ready: 'المحاضرة لسه مخلصتش. استنى لما تجهز.',
   invalid_credentials: 'رقم الموبايل أو كلمة السر غلط.',
   rate_limited: 'محاولات كتير. استنى شوية وجرب تاني.',
