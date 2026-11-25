@@ -2,63 +2,103 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, ApiError, mb } from '../api';
 
+const LABELS: Record<string, string> = {
+  trial_days: 'أيام التجربة', trial_max_subjects: 'عدد المواد في التجربة', trial_total_recording_min: 'إجمالي دقائق التسجيل في التجربة',
+  trial_per_recording_min: 'أقصى طول للتسجيل في التجربة (دقيقة)', trial_chat_questions: 'أسئلة الشات في التجربة',
+  daily_global_budget_usd: 'سقف الصرف اليومي الكلي ($)', user_daily_budget_usd: 'سقف الصرف اليومي للطالب ($)',
+  approval_cost_threshold_usd: 'أي عملية أغلى من ده تستنى موافقتك ($)', max_llm_calls_per_run: 'أقصى نداءات ذكاء اصطناعي في التشغيل',
+  max_steps_per_run: 'أقصى خطوات في التشغيل', max_upload_mb: 'أقصى حجم رفع (م.ب)', default_quota_mb: 'المساحة الافتراضية للطالب (م.ب)',
+  temp_quota_mb: 'مساحة الملفات المؤقتة (م.ب)', failed_retention_hours: 'مدة الاحتفاظ بملف فشل (ساعة)',
+  abandoned_upload_hours: 'مدة الاحتفاظ برفع ناقص (ساعة)', whatsapp_number: 'رقم واتساب لفتح الحساب',
+};
+
 @Component({
   selector: 'admin-page',
   imports: [FormsModule],
-  styles: [`.tbl{width:100%;min-width:620px;border-collapse:collapse;font-size:.92rem}.tbl th,.tbl td{white-space:nowrap;padding:.5rem;border-bottom:1px solid var(--line);text-align:start}
-    .scroll{overflow-x:auto} input.q{width:6rem;border:1.5px solid var(--line);border-radius:10px;padding:.3rem}.kv{display:grid;grid-template-columns:1fr 130px;gap:.4rem .8rem;align-items:center}`],
+  styles: [`
+    .item{display:grid;gap:.35rem;padding:.85rem 0;border-top:1px solid var(--line)} .item:first-of-type{border-top:0}
+    .nm{font-weight:700} .acts{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+    input.q{width:6.5rem;border:1.5px solid var(--line);border-radius:10px;padding:.4rem;min-height:36px}
+    .set{display:grid;grid-template-columns:minmax(0,1fr) 8rem;gap:.4rem .8rem;align-items:center}
+    .set input{border:1.5px solid var(--line);border-radius:10px;padding:.4rem;min-height:40px}
+    @media (max-width:520px){.set{grid-template-columns:minmax(0,1fr)}}
+    .sw{display:flex;align-items:center;gap:.6rem;min-height:44px}
+    .sw input{width:1.4rem;height:1.4rem}
+    .key{color:var(--mute);font-size:.75rem}
+  `],
   template: `
   <h1>الإدارة</h1>
   @if (ov(); as o) {
     <section class="card" style="margin-bottom:1rem">
       <div class="row"><h2 class="grow" style="margin:0">الذكاء الاصطناعي</h2>
-        <span class="pill" [class]="'pill ' + (o.ai.connected ? 'ok' : 'warn')">{{ o.ai.connected ? 'متوصل: ' + o.ai.model : 'مش متوصل' }}</span></div>
-      @if (!o.ai.connected) { <p class="muted">من غير مفتاح، التحويل والتخزين والحسابات شغالة، لكن الملخص والشرح والإجابات مش هتتولد.</p> }
+        <span class="pill" [class]="'pill ' + (o.ai.connected ? 'ok' : 'warn')">{{ o.ai.connected ? 'متوصل: ' + o.ai.model : 'مش متوصل (مفيش مفتاح)' }}</span></div>
+      @if (!o.ai.connected) { <p class="muted">من غير مفتاح، التحويل والتخزين والحسابات شغالة، لكن الملخص والشرح والأسئلة والإجابات مش هتتولد.</p> }
       @if (o.ai.privacy_note) { <div class="note">{{ o.ai.privacy_note }}</div> }
+      <label class="sw"><input type="checkbox" [(ngModel)]="aiOn" id="kill"> <span><b>تشغيل الذكاء الاصطناعي</b><br><span class="small muted">لو قفلته، أي عملية ذكاء اصطناعي جديدة بتترفض فورًا.</span></span></label>
       <p class="small">صُرف النهارده: <b>\${{ o.spent_today_usd }}</b> · عدد الحسابات: {{ o.users }}</p>
     </section>
     <section class="card" style="margin-bottom:1rem"><h2>الحدود</h2>
-      <div class="kv">@for (k of keys(o); track k) { <label [for]="k">{{ k }}</label><input [id]="k" [(ngModel)]="vals[k]" dir="ltr" style="border:1.5px solid var(--line);border-radius:10px;padding:.4rem"> }</div>
-      <div class="row" style="margin-top:.8rem"><button class="btn teal" (click)="save()">حفظ</button>@if (msg()) { <span class="small">{{ msg() }}</span> }</div>
+      <div class="set">@for (k of keys(o); track k) {
+        <label [for]="k">{{ label(k) }}<br><span class="key" dir="ltr">{{ k }}</span></label><input [id]="k" [(ngModel)]="vals[k]" dir="ltr"> }</div>
+      <div class="row" style="margin-top:.8rem"><button class="btn teal" id="save" (click)="save()">حفظ</button>@if (msg()) { <span class="small" role="status">{{ msg() }}</span> }</div>
     </section>
   }
-  <section class="card"><h2>الطلبة</h2><div class="scroll"><table class="tbl">
-    <tr><th>الاسم</th><th>الموبايل</th><th>الحالة</th><th>المساحة</th><th></th></tr>
-    @for (u of users(); track u.id) { <tr><td>{{ u.name }}</td><td dir="ltr">{{ u.phone }}</td><td>{{ u.access }}</td>
-      <td>{{ mbv(u.derived_bytes) }}/{{ mbv(u.quota_bytes) }}</td>
-      <td class="row"><button class="btn small teal" (click)="act(u.id,'activate',{days:30})">تفعيل 30 يوم</button><button class="btn small ghost" (click)="act(u.id,'lock')">قفل</button>
-        <input class="q" type="number" min="1" max="5000" [(ngModel)]="quota[u.id]" placeholder="م.ب" aria-label="الحصة بالميجا" dir="ltr">
-        <button class="btn small ghost" (click)="setQuota(u.id)">حفظ الحصة</button></td></tr> }
-  </table></div></section>
+  <section class="card"><h2>الطلبة</h2>
+    @for (u of users(); track u.id) {
+      <div class="item">
+        <div class="nm">{{ u.name }} <span class="pill" [class]="'pill ' + (u.access === 'locked' ? 'bad' : u.access === 'active' ? 'ok' : 'warn')">{{ u.access }}</span></div>
+        <div class="small muted" dir="ltr" style="text-align:start">{{ u.phone }}</div>
+        <div class="small">المساحة: {{ mbv(u.derived_bytes) }} من {{ mbv(u.quota_bytes) }}</div>
+        <div class="acts">
+          <button class="btn small teal" (click)="act(u.id,'activate',{days:30})">تفعيل 30 يوم</button>
+          <button class="btn small ghost" (click)="act(u.id,'lock')">قفل</button>
+          <input class="q" type="number" min="1" max="5000" [(ngModel)]="quota[u.id]" placeholder="م.ب" aria-label="الحصة بالميجا" dir="ltr">
+          <button class="btn small ghost" (click)="setQuota(u.id)">حفظ الحصة</button>
+        </div>
+      </div>
+    }
+  </section>
   <section class="card" style="margin-top:1rem"><h2>تشغيلات الوكيل</h2>
     <p class="small muted">بنعرض الأداة والحالة والتكلفة والوقت بس. محتوى المحاضرات مش بيظهر للإدارة.</p>
-    <div class="scroll"><table class="tbl"><tr><th>#</th><th>الهدف</th><th>الحالة</th><th>نداءات</th><th>التكلفة $</th><th></th></tr>
-    @for (r of runs(); track r.id) { <tr><td>{{ r.id }}</td><td>{{ r.goal }}</td><td>{{ r.status }}{{ r.error ? ' (' + r.error + ')' : '' }}</td><td>{{ r.llm_calls }}</td><td dir="ltr">{{ r.cost_usd }}</td>
-      <td class="row"><button class="btn small ghost" (click)="trace(r.id)">الخطوات</button>
-        @if (r.status === 'awaiting_approval') { <button class="btn small coral" (click)="approve(r.id)">موافقة</button> }</td></tr> }
-    @if (!runs().length) { <tr><td colspan="6" class="muted">مفيش تشغيلات لسه.</td></tr> }
-    </table></div>
+    @for (r of runs(); track r.id) {
+      <div class="item">
+        <div class="nm">#{{ r.id }} · {{ r.goal }}</div>
+        <div class="small">الحالة: <b>{{ r.status }}</b>{{ r.error ? ' (' + r.error + ')' : '' }} · نداءات: {{ r.llm_calls }} · التكلفة: <span dir="ltr">\${{ r.cost_usd }}</span></div>
+        <div class="acts"><button class="btn small ghost" (click)="trace(r.id)">الخطوات</button>
+          @if (r.status === 'awaiting_approval' && r.approved) { <span class="pill ok">تمت الموافقة، في الدور</span> }
+          @if (r.status === 'awaiting_approval' && !r.approved) { <button class="btn small coral" (click)="approve(r.id)">موافقة</button> }</div>
+      </div>
+    }
+    @if (!runs().length) { <p class="muted">مفيش تشغيلات لسه.</p> }
     @if (steps(); as st) { <h3 style="margin-top:1rem">خطوات التشغيل {{ st.id }}</h3>
-      @for (x of st.steps; track x.idx) { <div class="small">{{ x.idx }}. {{ x.tool }} · {{ x.status }} · {{ x.duration_ms }}ms · \${{ x.cost_usd }}{{ x.error ? ' · ' + x.error : '' }}</div> } }
+      @for (x of st.steps; track x.idx) { <div class="small">{{ x.idx }}. {{ x.tool }} · {{ x.status }} · {{ x.duration_ms }}ms · \${{ x.cost_usd }}{{ x.error ? ' · ' + x.error : '' }}</div> }
+      @if (!st.steps.length) { <p class="small muted">مفيش خطوات اتسجلت للتشغيل ده.</p> } }
   </section>
-  @if (err()) { <div class="err">{{ err() }}</div> }`,
+  @if (err()) { <div class="err" role="alert">{{ err() }}</div> }`,
 })
 export class AdminPage implements OnInit {
   private api = inject(Api);
-  ov = signal<any>(null); runs = signal<any[]>([]); steps = signal<any>(null); quota: Record<number, number | null> = {}; users = signal<any[]>([]); err = signal(''); msg = signal(''); vals: Record<string, string> = {}; mbv = mb;
-  keys(o: any) { return Object.keys(o.setting_defaults); }
+  ov = signal<any>(null); runs = signal<any[]>([]); steps = signal<any>(null); users = signal<any[]>([]);
+  err = signal(''); msg = signal(''); vals: Record<string, string> = {}; quota: Record<number, number | null> = {}; aiOn = true; mbv = mb;
+  keys(o: any) { return Object.keys(o.setting_defaults).filter(k => k !== 'ai_enabled'); }
+  label(k: string) { return LABELS[k] ?? k; }
   async ngOnInit() { await this.load(); }
   async load() {
     try {
       const o: any = await this.api.admin('GET', '/overview'); this.ov.set(o);
       this.vals = Object.fromEntries(Object.keys(o.setting_defaults).map(k => [k, String(o.settings[k] ?? o.setting_defaults[k])]));
+      this.aiOn = this.vals['ai_enabled'] !== '0';
       this.users.set(await this.api.admin<any[]>('GET', '/users'));
       this.runs.set(await this.api.admin<any[]>('GET', '/runs'));
     } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
   }
-  async save() { try { await this.api.admin('PUT', '/settings', { values: this.vals }); this.msg.set('اتحفظ'); } catch (e) { this.msg.set(e instanceof ApiError ? e.message : 'خطأ'); } }
-  async setQuota(id: number) { try { await this.api.admin('POST', `/users/${id}/quota`, { mb: this.quota[id] ?? null }); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
-  async trace(id: number) { this.steps.set(await this.api.admin('GET', `/runs/${id}`)); }
-  async approve(id: number) { try { await this.api.admin('POST', `/runs/${id}/approve`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
-  async act(id: number, a: string, b?: object) { await this.api.admin('POST', `/users/${id}/${a}`, b ?? {}); await this.load(); }
+  async save() {
+    this.err.set('');
+    try { await this.api.admin('PUT', '/settings', { values: { ...this.vals, ai_enabled: this.aiOn ? '1' : '0' } }); this.msg.set('اتحفظ'); }
+    catch (e) { this.msg.set(''); this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+  }
+  async setQuota(id: number) { this.err.set(''); try { await this.api.admin('POST', `/users/${id}/quota`, { mb: this.quota[id] ?? null }); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'القيمة مش مقبولة'); } }
+  async trace(id: number) { this.err.set(''); try { this.steps.set(await this.api.admin('GET', `/runs/${id}`)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
+  async approve(id: number) { this.err.set(''); try { await this.api.admin('POST', `/runs/${id}/approve`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مش ممكن الموافقة على التشغيل ده'); } }
+  async act(id: number, a: string, b?: object) { this.err.set(''); try { await this.api.admin('POST', `/users/${id}/${a}`, b ?? {}); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
 }

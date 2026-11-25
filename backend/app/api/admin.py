@@ -110,7 +110,7 @@ def quota(uid: int, body: QuotaBody, db: Session = Depends(get_db), admin: User 
 @router.get("/runs")
 def runs(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> list[dict]:
     return [{"id": r.id, "goal": r.goal, "user_id": r.user_id, "lecture_id": r.lecture_id, "status": r.status, "error": r.error,
-             "llm_calls": r.llm_calls, "cost_usd": round(r.cost_usd, 6), "created_at": r.created_at.isoformat()}
+             "llm_calls": r.llm_calls, "cost_usd": round(r.cost_usd, 6), "approved": bool(r.state.get("approved")), "created_at": r.created_at.isoformat()}
             for r in db.scalars(select(AgentRun).order_by(AgentRun.id.desc()).limit(100))]
 
 

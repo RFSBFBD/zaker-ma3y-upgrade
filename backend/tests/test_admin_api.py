@@ -55,3 +55,19 @@ def test_locked_student_cannot_upload_but_can_delete(db):
     r = c.post("/api/lectures", data={"subject_id": sub.id}, files={"file": ("a.txt", (LECTURE + "x").encode(), "text/plain")}, headers=h)
     assert r.status_code == 422 and r.json()["detail"]["code"] == "locked"
     assert c.delete(f"/api/lectures/{lec.id}", headers=h).status_code == 204
+
+
+def test_runs_list_reports_approval_and_double_approve_is_refused(db):
+    from app.models import AgentRun, Lecture, Subject
+    make_user(db, phone="01200000007", role="admin")
+    s = make_user(db, phone="01200000008")
+    sub = Subject(user_id=s.id, name="x"); db.add(sub); db.flush()
+    lec = Lecture(user_id=s.id, subject_id=sub.id, title="t", source="text", status="awaiting_approval", transcript="x")
+    db.add(lec); db.flush()
+    run = AgentRun(user_id=s.id, goal="study_pack", lecture_id=lec.id, idem_key="k", status="awaiting_approval", state={})
+    db.add(run); db.commit()
+    c, h = login("01200000007")
+    assert c.get("/api/admin/runs", headers=h).json()[0]["approved"] is False
+    assert c.post(f"/api/admin/runs/{run.id}/approve", headers=h).status_code == 200
+    assert c.get("/api/admin/runs", headers=h).json()[0]["approved"] is True
+    assert c.post("/api/admin/runs/99999/approve", headers=h).status_code == 409

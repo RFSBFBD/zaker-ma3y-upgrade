@@ -81,6 +81,14 @@ const MESSAGES: Record<string, string> = {
   csrf: 'الجلسة محتاجة تحديث. اعمل ريفريش.',
   admin_only: 'الصفحة دي للإدارة بس.',
   not_found: 'مش موجود.',
+  mb: 'الحصة لازم تكون رقم من 1 لـ5000 م.ب.',
+  days: 'عدد الأيام لازم يكون من 1 لـ400.',
+  choice: 'اختيار غير صالح.',
+  question_length: 'السؤال لازم يكون من حرفين لـ600 حرف.',
+  cannot_retry: 'المحاضرة دي مش ممكن تتعاد.',
+  not_awaiting_approval: 'التشغيل ده مش مستني موافقة.',
+  already_answered: 'السؤال ده اتجاوب قبل كده.',
+  unknown_concept: 'المفهوم ده مش في خريطة المحاضرة.',
 };
 
 export const STATUS: Record<string, { label: string; tone: string; busy: boolean }> = {
