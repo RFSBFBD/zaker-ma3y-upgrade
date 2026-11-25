@@ -42,7 +42,9 @@ import { Prefs } from '../i18n';
       <section class="card">
       @switch (tab()) {
         @case ('sum') { @for (s of p.summary; track $index) { <p [class.weak]="s.weak">{{ s.text }} @for (c of s.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p> } }
-        @case ('exp') { @for (s of p.explanation; track $index) { <div class="sec" [class.weak]="s.weak"><h3>{{ s.title }}</h3><p style="margin:0">{{ s.text }} @for (c of s.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p></div> } }
+        @case ('exp') { @for (s of p.explanation; track $index) { <div class="sec" [class.weak]="s.weak"><h3>{{ s.title }}</h3><p style="margin:0">{{ s.text }} @for (c of s.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p>
+          <button class="btn ghost small" style="margin-top:.4rem" (click)="unclear($index)" [disabled]="asking()">{{ 'الجزء ده مش واضح' | t:'This part is unclear' }}</button></div> }
+          @if (err()) { <div class="err" role="alert">{{ err() }}</div> } }
         @case ('map') {
           <nb-map [data]="p.map" />
           @if (!illustrationsOn()) { <div class="note" role="status" style="margin-top:1rem"><b>{{ 'رسومات توضيحية مولّدة:' | t:'Generated illustrations:' }}</b> {{ 'مش متاحة دلوقتي. الخريطة اللي فوق مرسومة بالكود من محتوى المحاضرة ومش بديل عن رسم طبي حقيقي. رجّع للمراجع المعتمدة في أي شكل أو تشريح.' | t:'not available right now. The map above is drawn by code from the lecture content and is not a substitute for a real medical drawing. Use approved references for any figure or anatomy.' }}</div> }
@@ -92,6 +94,7 @@ import { Prefs } from '../i18n';
           @for (b of p.brainstorm; track $index) { <div class="idea"><i>؟</i><button class="btn ghost small" (click)="q = b">{{ b }}</button></div> }
           <form class="row" (ngSubmit)="ask()"><input class="grow" name="q" [(ngModel)]="q" [placeholder]="'اسأل عن حاجة في المحاضرة' | t:'Ask about something in the lecture'" style="border:1.5px solid var(--line);border-radius:12px;padding:.65rem .8rem;min-height:46px;background:#fff">
             <button class="btn teal" [disabled]="asking() || q.trim().length < 2">{{ 'اسأل' | t:'Ask' }}</button></form>
+          @if (checkConcept(); as cc) { <div class="note" role="status">{{ 'عايز سؤال يتأكد إنك فهمت؟' | t:'Want a question to check you understood?' }} <button class="btn teal small" (click)="checkNow(cc)">{{ 'اسألني سؤال عن' | t:'Ask me a question about' }} «{{ cc }}»</button></div> }
           @if (err()) { <div class="err">{{ err() }}</div> }
           <p class="small muted">{{ 'الإجابات من نص المحاضرة بس. لو الإجابة مش موجودة فيها هنقولك كده.' | t:'Answers come from the lecture text only. If the answer is not in it, we will say so.' }}</p>
         }
@@ -136,6 +139,18 @@ export class LecturePage implements OnInit, OnDestroy {
   levelText(l: string) { if (this.prefs.lang() === 'en') return ({ foundation: 'foundation', application: 'application', challenge: 'challenge' } as Record<string, string>)[l] ?? l; return ({ foundation: 'أساسي', application: 'تطبيق', challenge: 'تحدي' } as Record<string, string>)[l] ?? l; }
   async mark(c: string, ok: boolean) { this.prog.set(await this.api.mark(+this.id(), c, ok)); await this.refreshNext(); }
   async refreshNext() { try { this.nextHint.set((await this.api.next(+this.id())).next); } catch { this.nextHint.set(null); } }
+  checkConcept = signal<string | null>(null);
+  async unclear(i: number) {
+    this.err.set(''); this.asking.set(true); this.checkConcept.set(null);
+    try {
+      const a = await this.api.clarify(+this.id(), i);
+      this.msgs.update(m => [...m, { ...a, role: 'assistant' }]); this.tab.set('ask');
+      if (a.concept && !a.abstained) this.checkConcept.set(a.concept);
+      this.prog.set(await this.api.progress(+this.id())); await this.refreshNext();
+    } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    this.asking.set(false);
+  }
+  async checkNow(c: string) { this.checkConcept.set(null); this.tab.set('prog'); await this.startQuiz(c); }
   seg(n: number) { this.shown.set(n); }
   async ngOnInit() { await this.load(); this.poll(); }
   ngOnDestroy() { clearTimeout(this.t); }

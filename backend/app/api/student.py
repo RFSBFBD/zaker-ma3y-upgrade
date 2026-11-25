@@ -251,3 +251,37 @@ def answer_quiz(item_id: int, body: ChoiceBody, db: Session = Depends(get_db), u
     if lec:
         mastery.record(db, user.id, lec, q.concept, ok)
     return {"correct": ok, "answer_idx": q.answer_idx, "explanation": q.explanation, "cites": q.cites}
+
+
+class ClarifyBody(BaseModel):
+    section: int
+    request_id: str
+
+
+@router.post("/lectures/{lecture_id}/clarify")
+def clarify(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """The student marks one explanation section as unclear. The section text comes from the stored pack, never
+    from the client. Effects: the closest concept is marked not-understood (self-rating), a simpler grounded
+    re-explanation is asked through the normal answer path (cited, abstains if unsupported), and the client
+    is told which concept to run the check question on."""
+    if not rate_limit(db, f"ask:{user.id}", 30, 60):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    lec = db.get(Lecture, lecture_id)
+    if not lec or lec.user_id != user.id or lec.status != "ready" or not lec.pack:
+        raise HTTPException(404, "not_found")
+    secs = lec.pack.get("explanation", [])
+    if not 0 <= body.section < len(secs):
+        raise HTTPException(422, "unknown_section")
+    sec = secs[body.section]
+    from ..learning import clarify as clarify_mod, mastery as mastery_mod
+    items = mastery_mod.progress(db, user.id, lec)["items"]
+    concept = clarify_mod.pick_concept(sec.get("title", ""), sec.get("text", ""), [i["concept"] for i in items])
+    if concept:
+        mastery_mod.record(db, user.id, lec, concept, False)
+    q = f"بسّطلي الجزء ده من الشرح: {sec.get('title', '')}"[:600]
+    run = run_goal(db, get_provider(), user, "answer", f"clarify:{user.id}:{lecture_id}:{body.section}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": "simplify"})
+    if run.status == "failed":
+        raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
+    last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
+    return {"id": last.id, "content": last.content, "cites": last.cites, "abstained": last.abstained, "intent": "simplify", "concept": concept}

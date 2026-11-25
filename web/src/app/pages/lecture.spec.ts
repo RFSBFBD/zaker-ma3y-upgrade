@@ -95,4 +95,17 @@ describe('LecturePage illustrations', () => {
     expect(c.illustrationsOn()).toBe(false);
     expect(el.textContent).toContain('مش متاحة دلوقتي');
   });
+
+  it('unclear: shows the answer in the ask tab, offers a check question for the concept, and a refusal shows no check', async () => {
+    const { api, c } = await mount();
+    vi.spyOn(api, 'clarify').mockResolvedValue({ id: 9, role: 'assistant', content: 'ببساطة', cites: [1], abstained: false, concept: 'ج' } as any);
+    await c.unclear(0);
+    expect(c.tab()).toBe('ask'); expect(c.msgs().at(-1)?.content).toBe('ببساطة'); expect(c.checkConcept()).toBe('ج');
+    const quiz = vi.spyOn(api, 'quiz').mockResolvedValue({ id: 1, concept: 'ج', question: 'س', options: ['1', '2', '3', '4'] } as any);
+    await c.checkNow('ج');
+    expect(quiz).toHaveBeenCalledWith(5, 'ج'); expect(c.tab()).toBe('prog'); expect(c.checkConcept()).toBeNull();
+    vi.spyOn(api, 'clarify').mockRejectedValue(new ApiError(422, 'ai_not_connected', 'مش متوصلة'));
+    await c.unclear(0);
+    expect(c.err()).toContain('مش متوصلة'); expect(c.checkConcept()).toBeNull();
+  });
 });

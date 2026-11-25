@@ -72,6 +72,7 @@ export class Api {
   remove(id: number) { return this.call('DELETE', `/api/lectures/${id}`); }
   ask(id: number, question: string) { return this.call<Msg>('POST', `/api/lectures/${id}/ask`, { question, request_id: crypto.randomUUID() }); }
   next(id: number) { return this.call<{ next: { concept: string; reason: string; level: string; box: number } | null }>('GET', `/api/lectures/${id}/next`); }
+  clarify(id: number, section: number) { return this.call<Msg & { concept: string | null }>('POST', `/api/lectures/${id}/clarify`, { section, request_id: crypto.randomUUID() }); }
   progress(id: number) { return this.call<Progress>('GET', `/api/lectures/${id}/progress`); }
   mark(id: number, concept: string, correct: boolean) { return this.call<Progress>('POST', `/api/lectures/${id}/progress`, { concept, correct }); }
   quiz(id: number, concept: string) { return this.call<Quiz>('POST', `/api/lectures/${id}/quiz`, { concept, request_id: crypto.randomUUID() }); }

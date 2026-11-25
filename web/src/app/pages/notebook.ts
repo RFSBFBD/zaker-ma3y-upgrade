@@ -23,8 +23,9 @@ import { T } from '../i18n';
       </aside>
       @if (cur(); as c) {
         <section class="card editor" id="print-area">
-          <div class="field"><label for="nt">{{ 'العنوان' | t:'Title' }}</label><input id="nt" dir="auto" [value]="title()" (input)="title.set(val($event))" maxlength="120"></div>
-          <div class="field"><label for="nb">{{ 'الملاحظة' | t:'Note' }}</label><textarea id="nb" dir="auto" rows="8" [value]="body()" (input)="body.set(val($event))" (paste)="onPaste($event)" maxlength="20000"></textarea></div>
+          <div class="print-only" dir="auto"><h2>{{ title() || ('من غير عنوان' | t:'Untitled') }}</h2><div class="pbody">{{ body() }}</div></div>
+          <div class="field no-print"><label for="nt">{{ 'العنوان' | t:'Title' }}</label><input id="nt" dir="auto" [value]="title()" (input)="title.set(val($event))" maxlength="120"></div>
+          <div class="field no-print"><label for="nb">{{ 'الملاحظة' | t:'Note' }}</label><textarea id="nb" dir="auto" rows="8" [value]="body()" (input)="body.set(val($event))" (paste)="onPaste($event)" maxlength="20000"></textarea></div>
           <div class="no-print">
             <h3>{{ 'رسم' | t:'Drawing' }}</h3>
             <canvas #cv width="640" height="320" class="cv" role="img" [attr.aria-label]="'مساحة الرسم' | t:'Drawing area'"
@@ -76,7 +77,15 @@ import { T } from '../i18n';
     .thumb{border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:0;cursor:zoom-in;overflow:hidden}
     .thumb img{display:block;width:140px;height:100px;object-fit:cover}
     textarea{min-height:10rem}
-    @media print{.layout{display:block}.thumb img{width:260px;height:auto}.thumb{border:0}}
+    .print-only{display:none}
+    @media print{
+      .layout{display:block}.print-only{display:block}
+      .pbody{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12pt;line-height:1.7}
+      .editor{display:block;overflow:visible}
+      figure{break-inside:avoid;page-break-inside:avoid;margin:0 0 .6rem}
+      .thumb{border:0;overflow:visible}.thumb img{width:auto;height:auto;max-width:100%;max-height:230mm;object-fit:contain}
+      .imgs{display:block}
+    }
   `],
 })
 export class NotebookPage implements OnInit {
