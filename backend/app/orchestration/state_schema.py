@@ -1,0 +1,98 @@
+"""Typed step outputs for the bounded agent. Every tool declares exactly which keys it may add to the run state and their types.
+An output with an unknown key or a wrong type fails the step closed (bad_step_output) instead of drifting into later steps.
+This validates shape only: it does not make the content correct."""
+from __future__ import annotations
+from typing import Any, Optional
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+
+class _Out(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class NChars(_Out):
+    n_chars: int
+
+
+class NSegs(_Out):
+    n_segs: int
+
+
+class Empty(_Out):
+    pass
+
+
+class CacheOut(_Out):
+    cached: bool
+    pack: Optional[dict[str, Any]] = None
+
+
+class Est(_Out):
+    est_cost: float
+
+
+class PackOut(_Out):
+    pack: Optional[dict[str, Any]]
+
+
+class VerifyPackOut(_Out):
+    needs_repair: bool
+    repair_reason: Optional[str] = None
+    weak: Optional[int] = None
+
+
+class RepairOut(_Out):
+    pack: dict[str, Any]
+    repaired: bool
+
+
+class Hits(_Out):
+    hits: list[int]
+
+
+class AnswerOut(_Out):
+    answer: Optional[dict[str, Any]]
+
+
+class VerifyAnswerOut(_Out):
+    cross: Optional[bool] = None
+    support: Optional[float] = None
+
+
+class Judged(_Out):
+    judged: bool
+
+
+class QuizOut(_Out):
+    quiz: Optional[dict[str, Any]]
+
+
+class Support(_Out):
+    support: float
+
+
+class QuizItemOut(_Out):
+    quiz_item_id: int
+
+
+SCHEMAS: dict[str, type[_Out]] = {
+    "load_lecture": NChars, "segment": NSegs, "cache_lookup": CacheOut, "require_provider": Empty, "estimate_cost": Est,
+    "approval_gate": Empty, "generate_pack": PackOut, "verify_pack": VerifyPackOut, "repair_pack": RepairOut, "persist_pack": Empty,
+    "retrieve_segments": Hits, "generate_answer": AnswerOut, "verify_answer": VerifyAnswerOut, "verify_cross_language": Judged,
+    "persist_answer": Empty, "retrieve_concept": Hits, "generate_quiz": QuizOut, "verify_quiz": Support, "persist_quiz": QuizItemOut,
+}
+
+
+def validate_output(tool_name: str, out: dict[str, Any]) -> None:
+    """Raise ValueError if the output does not match the tool's declared schema. A skipped step (_skip) must be only that marker."""
+    if "_skip" in out:
+        if set(out) != {"_skip"} or not isinstance(out["_skip"], str):
+            raise ValueError("skip_with_data")
+        return
+    schema = SCHEMAS.get(tool_name)
+    if schema is None:
+        raise ValueError("no_schema")
+    try:
+        schema(**{k: v for k, v in out.items() if not k.startswith("_")})
+    except ValidationError as e:
+        raise ValueError("bad_output") from e

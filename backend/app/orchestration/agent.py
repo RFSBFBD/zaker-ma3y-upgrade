@@ -25,6 +25,7 @@ from ..core.settings_store import get_num
 from ..faculties.registry import POLICY_VERSION, Profile, policy_for
 from ..models import AgentRun, AgentStep, AiCache, ChatMessage, Lecture, User
 from . import budget
+from .state_schema import validate_output
 from .provider import AiProvider, ProviderError, TransientProviderError
 from .study import (parse_quiz, Segment, cache_key, estimate_tokens, numbered, parse_answer, parse_pack, retrieve,
                     segment_transcript, support_ratio)
@@ -470,6 +471,10 @@ def run_goal(db: Session, provider: AiProvider | None, user: User, goal: str, id
         ctx.step_cost = 0.0
         try:
             out = tl.fn(ctx)
+            try:
+                validate_output(name, out)
+            except ValueError:
+                raise StepFailed("bad_step_output")  # a tool returned keys or types it did not declare: stop, do not carry it forward
             status = "skipped" if "_skip" in out else "ok"
             _save_step(db, run, idx, name, status, out, ctx.step_cost, started, None)
             state.update({k: v for k, v in out.items() if not k.startswith("_")})
