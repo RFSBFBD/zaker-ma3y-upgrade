@@ -1,5 +1,6 @@
 from __future__ import annotations
 import logging
+import signal
 import time
 from sqlalchemy.orm import Session
 
@@ -35,7 +36,15 @@ def main(poll_seconds: float = 2.0, cleanup_every: int = 300) -> None:  # pragma
     provider = get_provider()
     log.info("worker started; AI provider: %s", provider.name if provider else "NOT CONNECTED")
     last_cleanup = 0.0
-    while True:
+    stop = {"now": False}
+
+    def _stop(*_: object) -> None:  # finish the current job, then exit: no job is cut in half
+        stop["now"] = True
+        log.info("shutdown requested; finishing current job")
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    while not stop["now"]:
         db = new_session()
         try:
             if time.time() - last_cleanup > cleanup_every:
@@ -45,8 +54,9 @@ def main(poll_seconds: float = 2.0, cleanup_every: int = 300) -> None:  # pragma
             busy = run_once(db, provider)
         finally:
             db.close()
-        if not busy:
+        if not busy and not stop["now"]:
             time.sleep(poll_seconds)
+    log.info("worker stopped cleanly")
 
 
 if __name__ == "__main__":  # pragma: no cover

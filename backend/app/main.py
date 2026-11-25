@@ -19,7 +19,19 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health")
     def health() -> dict:
-        return {"ok": True}
+        return {"ok": True}  # liveness: the process is up
+
+    @app.get("/api/ready")
+    def ready() -> dict:
+        from sqlalchemy import text
+        from .core.db import get_engine
+        try:
+            with get_engine().connect() as c:
+                c.execute(text("select 1"))
+                rev = c.execute(text("select version_num from alembic_version")).scalar()
+        except Exception:
+            raise HTTPException(503, "not_ready")
+        return {"ready": True, "schema": rev}
 
     dist = Path(os.environ.get("MSP_WEB_DIST", Path(__file__).resolve().parents[2] / "web" / "dist" / "web" / "browser"))
     if dist.is_dir():

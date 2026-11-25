@@ -1,0 +1,53 @@
+# Base stack: Postgres, one-shot migration, API, worker, web. No secrets live here: values come from .env (see .env.example).
+name: nibras
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-msp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-msp}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-msp} -d ${POSTGRES_DB:-msp}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    build: ./backend
+    command: ["alembic", "upgrade", "head"]
+    environment: &appenv
+      MSP_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-msp}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-msp}
+      MSP_SECURE_COOKIES: ${MSP_SECURE_COOKIES:-false}
+      MSP_CORS_ORIGINS: ${MSP_CORS_ORIGINS:-http://localhost:8080}
+      MSP_AI_TIER: ${MSP_AI_TIER:-free}
+      MSP_GEMINI_API_KEY: ${MSP_GEMINI_API_KEY:-}
+    depends_on: {db: {condition: service_healthy}}
+    restart: "no"
+  api:
+    build: ./backend
+    environment: *appenv
+    volumes: [media:/data/media]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/ready').status==200 else 1)"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    restart: unless-stopped
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.jobs.worker"]
+    environment: *appenv
+    volumes: [media:/data/media]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    stop_grace_period: 60s
+    restart: unless-stopped
+  web:
+    build: ./web
+    ports: ["${WEB_PORT:-8080}:8080"]
+    depends_on: {api: {condition: service_healthy}}
+    restart: unless-stopped
+volumes:
+  pgdata:
+  media:

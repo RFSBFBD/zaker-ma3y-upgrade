@@ -13,7 +13,8 @@ const CSS = `
   .steps li{display:flex;gap:.8rem;align-items:flex-start}
   .steps b{flex:none;width:2rem;height:2rem;border-radius:50%;display:grid;place-items:center;color:#fff}
   .two{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
-  @media (max-width:820px){.wrap{grid-template-columns:1fr}.two{grid-template-columns:1fr}}
+  .wrap>*,.two>*{min-width:0}
+  @media (max-width:820px){.wrap{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}}
 `;
 
 @Component({

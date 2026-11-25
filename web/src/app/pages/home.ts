@@ -7,9 +7,11 @@ import { Api, ApiError, Card, mb, STATUS } from '../api';
   selector: 'home-page',
   imports: [FormsModule, RouterLink],
   styles: [`
-    .grid{display:grid;grid-template-columns:2fr 1fr;gap:1.2rem;align-items:start}
-    @media (max-width:860px){.grid{grid-template-columns:1fr}}
-    .lec{display:flex;gap:.8rem;align-items:center;padding:.8rem 0;border-top:1px solid var(--line)}
+    .grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:1.2rem;align-items:start}
+    .grid>*,.grid section,.grid aside{min-width:0}
+    @media (max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+    .lec{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.8rem 0;border-top:1px solid var(--line)}
+    .lec .grow{min-width:9rem}
     .lec:first-child{border-top:0}
     .lec a.t{font-weight:700;color:var(--ink);text-decoration:none}
     .dot{flex:none;width:12px;height:12px;border-radius:50%}
