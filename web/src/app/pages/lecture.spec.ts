@@ -11,6 +11,7 @@ async function mount() {
   const api = TestBed.inject(Api);
   vi.spyOn(api, 'lecture').mockResolvedValue(DETAIL as any);
   vi.spyOn(api, 'progress').mockResolvedValue(PROG as any);
+  vi.spyOn(api, 'next').mockResolvedValue({ next: null });
   const f = TestBed.createComponent(LecturePage);
   f.componentRef.setInput('id', '5');
   f.detectChanges();
@@ -67,5 +68,20 @@ describe('LecturePage quiz and ask states', () => {
     await c.ask();
     expect(c.err()).toContain('مش متوصلة');
     expect(c.asking()).toBe(false);
+  });
+
+  it('quiz_me intent switches to the progress tab and starts a quiz on the routed concept', async () => {
+    const { api, c } = await mount();
+    vi.spyOn(api, 'ask').mockResolvedValue({ id: 0, role: 'assistant', content: 'تمام', cites: [], abstained: false, intent: 'quiz_me', action: 'quiz', concept: 'ج' } as any);
+    const quiz = vi.spyOn(api, 'quiz').mockResolvedValue({ id: 3, concept: 'ج', question: 'س؟', options: ['1', '2'] });
+    c.q = 'اختبرني'; await c.ask();
+    expect(c.tab()).toBe('prog'); expect(quiz).toHaveBeenCalledWith(5, 'ج'); expect(c.asking()).toBe(false);
+  });
+
+  it('shows why the next concept was chosen', async () => {
+    const { api, c } = await mount();
+    vi.spyOn(api, 'next').mockResolvedValue({ next: { concept: 'ج', reason: 'missed_recently', level: 'foundation', box: 0 } });
+    await c.refreshNext();
+    expect(c.nextHint()?.concept).toBe('ج'); expect(c.reasonText('missed_recently')).toContain('غلطت'); expect(c.levelText('challenge')).toBe('تحدي');
   });
 });

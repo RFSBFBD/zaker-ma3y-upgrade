@@ -125,11 +125,18 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
-    run = run_goal(db, get_provider(), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q})
+    from ..learning import adaptive, intent as intents, mastery as mastery_mod
+    intent = intents.classify(q)
+    if intent == "quiz_me":  # no model call: route to the adaptive quiz on the weakest concept
+        nxt = adaptive.next_concept(mastery_mod.progress(db, user.id, lec)["items"])
+        if not nxt:
+            raise HTTPException(422, {"code": "no_concepts", "message": "مفيش مفاهيم في المحاضرة دي لسه."})
+        return {"id": 0, "content": "تمام، هنختبرك على المفهوم ده.", "cites": [], "abstained": False, "intent": "quiz_me", "action": "quiz", "concept": nxt["concept"]}
+    run = run_goal(db, get_provider(), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": intent})
     if run.status == "failed":
         raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
-    return {"id": last.id, "content": last.content, "cites": last.cites, "abstained": last.abstained}
+    return {"id": last.id, "content": last.content, "cites": last.cites, "abstained": last.abstained, "intent": intent}
 
 
 @router.get("/storage")
@@ -153,6 +160,16 @@ def lecture_progress(lecture_id: int, db: Session = Depends(get_db), user: User 
     if not lec or lec.user_id != user.id:
         raise HTTPException(404, "not_found")
     return mastery.progress(db, user.id, lec)
+
+
+@router.get("/lectures/{lecture_id}/next")
+def next_step(lecture_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    from ..learning import adaptive, mastery as mastery_mod
+    lec = db.get(Lecture, lecture_id)
+    if not lec or lec.user_id != user.id or lec.status != "ready":
+        raise HTTPException(404, "not_found")
+    nxt = adaptive.next_concept(mastery_mod.progress(db, user.id, lec)["items"])
+    return {"next": nxt and {k: nxt[k] for k in ("concept", "reason", "level", "box")}}
 
 
 @router.post("/lectures/{lecture_id}/progress")
@@ -190,7 +207,11 @@ def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), us
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
-    run = run_goal(db, get_provider(), user, "quiz", f"quiz:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"concept": body.concept})
+    from ..learning import adaptive
+    from ..models import Mastery
+    m = db.scalar(select(Mastery).where(Mastery.user_id == user.id, Mastery.lecture_id == lecture_id, Mastery.concept == body.concept))
+    level = adaptive.level_for(m.box, m.wrong, m.right) if m else "foundation"
+    run = run_goal(db, get_provider(), user, "quiz", f"quiz:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"concept": body.concept, "level": level})
     if run.status == "abstained":
         raise HTTPException(422, {"code": "no_grounded_question", "message": "مقدرتش أطلع سؤال مدعوم بنص المحاضرة للمفهوم ده."})
     if run.status != "done":

@@ -1,7 +1,7 @@
 import { Component, inject, input, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Api, ApiError, Detail, mb, Msg, Progress, Quiz, STATUS } from '../api';
+import { Api, ApiError, INTENT_LABEL, Detail, mb, Msg, Progress, Quiz, STATUS } from '../api';
 import { MindMap } from './mindmap';
 
 @Component({
@@ -43,6 +43,7 @@ import { MindMap } from './mindmap';
         @case ('exp') { @for (s of p.explanation; track $index) { <div class="sec" [class.weak]="s.weak"><h3>{{ s.title }}</h3><p style="margin:0">{{ s.text }} @for (c of s.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p></div> } }
         @case ('map') { <nb-map [data]="p.map" /> }
         @case ('prog') {
+          @if (nextHint(); as nx) { <div class="note" role="status"><b>الأنسب دلوقتي:</b> {{ nx.concept }} <span class="small muted">({{ reasonText(nx.reason) }} · مستوى {{ levelText(nx.level) }})</span> <button class="btn ghost small" (click)="startQuiz(nx.concept)">اختبرني فيه</button></div> }
           @if (prog(); as g) {
             <p>قيّمت نفسك إنك فاهم <b>{{ g.mastered }}</b> من {{ g.total }} مفهوم. ده تقييم ذاتي منك، مش قياس لمستواك. المفاهيم اللي محتاجة مراجعة بتظهر الأول.</p>
             <div class="bar" style="margin-bottom:1rem"><i [style.width.%]="g.total ? 100 * g.mastered / g.total : 0"></i></div>
@@ -79,7 +80,7 @@ import { MindMap } from './mindmap';
         }
         @case ('ask') {
           <div class="chat">
-            @for (m of msgs(); track m.id) { <div class="bub" [class.me]="m.role === 'user'" [class.ai]="m.role !== 'user'">{{ m.content }}
+            @for (m of msgs(); track m.id) { <div class="bub" [class.me]="m.role === 'user'" [class.ai]="m.role !== 'user'">{{ m.content }}@if (m.intent && m.role !== 'user' && !m.abstained) { <span class="small muted"> · فهمت إنك عايز: {{ intentLabel(m.intent) }}</span> }
               @if (m.cites.length) { <div style="margin-top:.3rem">@for (c of m.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</div> } </div> }
             @if (asking()) { <div class="bub ai pulse">بيفكر…</div> }
           </div>
@@ -119,18 +120,26 @@ export class LecturePage implements OnInit, OnDestroy {
   }
   async choose(i: number) {
     const q = this.quiz(); if (!q) return;
-    try { this.result.set(await this.api.answerQuiz(q.id, i)); this.prog.set(await this.api.progress(+this.id())); } catch (e) { this.quizErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    try { this.result.set(await this.api.answerQuiz(q.id, i)); this.prog.set(await this.api.progress(+this.id())); await this.refreshNext(); } catch (e) { this.quizErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
   }
-  async mark(c: string, ok: boolean) { this.prog.set(await this.api.mark(+this.id(), c, ok)); }
+  intentLabel(i: string) { return INTENT_LABEL[i] ?? i; }
+  nextHint = signal<{ concept: string; reason: string; level: string } | null>(null);
+  reasonText(r: string) { return ({ never_seen: 'لسه ما بدأتش فيه', missed_recently: 'غلطت فيه قريب', due_for_review: 'جه ميعاد مراجعته', all_caught_up: 'كل حاجة متراجعة' } as Record<string, string>)[r] ?? r; }
+  levelText(l: string) { return ({ foundation: 'أساسي', application: 'تطبيق', challenge: 'تحدي' } as Record<string, string>)[l] ?? l; }
+  async mark(c: string, ok: boolean) { this.prog.set(await this.api.mark(+this.id(), c, ok)); await this.refreshNext(); }
+  async refreshNext() { try { this.nextHint.set((await this.api.next(+this.id())).next); } catch { this.nextHint.set(null); } }
   seg(n: number) { this.shown.set(n); }
   async ngOnInit() { await this.load(); this.poll(); }
   ngOnDestroy() { clearTimeout(this.t); }
   private poll() { this.t = setTimeout(async () => { if (this.busy()) await this.load(); this.poll(); }, 3000); }
-  async load() { try { const x = await this.api.lecture(+this.id()); this.d.set(x); this.msgs.set(x.chat); if (x.pack) this.prog.set(await this.api.progress(+this.id())); } catch { this.router.navigate(['/']); } }
+  async load() { try { const x = await this.api.lecture(+this.id()); this.d.set(x); this.msgs.set(x.chat); if (x.pack) { this.prog.set(await this.api.progress(+this.id())); await this.refreshNext(); } } catch { this.router.navigate(['/']); } }
   async ask() {
     const text = this.q.trim(); this.q = ''; this.err.set(''); this.asking.set(true);
     this.msgs.update(m => [...m, { id: -Date.now(), role: 'user', content: text, cites: [], abstained: false }]);
-    try { const a = await this.api.ask(+this.id(), text); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]); }
+    try {
+      const a = await this.api.ask(+this.id(), text); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]);
+      if (a.action === 'quiz' && a.concept) { this.tab.set('prog'); this.asking.set(false); await this.startQuiz(a.concept); return; }
+    }
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
     this.asking.set(false);
   }

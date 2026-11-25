@@ -46,6 +46,7 @@ class FakeProvider:
     def __init__(self, replies, fail_times=0, transient=True):
         self.replies = list(replies) if isinstance(replies, list) else [replies]
         self.calls = 0
+        self.prompts: list[str] = []
         self.fail_times = fail_times
         self.transient = transient
 
@@ -55,6 +56,7 @@ class FakeProvider:
     def generate(self, system, prompt, json_mode=False):
         from app.orchestration.provider import TransientProviderError, ProviderError
         self.calls += 1
+        self.prompts.append(prompt)
         if self.calls <= self.fail_times:
             raise (TransientProviderError("x") if self.transient else ProviderError("x"))
         r = self.replies[min(self.calls - 1 - self.fail_times, len(self.replies) - 1)]
