@@ -51,3 +51,11 @@ Real-provider test (key via vault after terms review), container smoke on the la
 | Notebook [Dashboard] User, save + print | Built (see above). Images are checked by file signature (PNG/JPEG/WebP only), max 1.5 MB, 10 per note, counted in the quota, deleted with the note or the account. Note text is capped at 20k characters. Private per user. "هنصنف كل..." is unread, no classification built. |
 | Buttons: print, translate/language Arabic<->English | Print button and language switch built. Item wording uncertain, not settled requirements. |
 | Logo + all details | Unclear. |
+
+## Added after the handwritten note (8:00 PM clarifications)
+| Item | Status |
+|---|---|
+| "This part is unclear" loop (explanation section -> concept marked not-understood -> simpler grounded re-explanation -> check question) | Built end to end. Section text comes from the stored pack, not the client. Re-explanation goes through the normal answer path (cited, abstains if unsupported or no key). Tested with scripted provider only; real-model quality unknown. The concept is picked by word overlap, so it can be missing or wrong. |
+| Lecturer emphasis from past exams (user: "based on the exams the lecturer wrote, what he may focus on") | Built as a deterministic count, NOT a prediction and NOT AI: the student pastes past-exam questions for a subject; each lecture concept shows how many of those questions contain its words, with up to two quoted examples and a small-sample warning (<30 questions). Private to the student and same subject only, never pooled. Counts toward quota, erased with the account. Limits: text paste only (no PDF/photo of exams yet), word matching misses synonyms, and a small sample says little. No claim about future exams. |
+| Cross-user "Local knowledge / API trains from it" | NOT built, meaning unresolved. Nothing pools or trains on student content. |
+| Notebook printing | Long multi-page note (60 paragraphs + 3 images + a drawing) printed to A4 PDF: 4 pages, all 60 paragraphs present in the PDF text, images and drawing whole and unclipped. Print uses a plain-text mirror, not the textarea. Tested in headless Chrome only, not a physical printer or Safari. |

@@ -108,4 +108,17 @@ describe('LecturePage illustrations', () => {
     await c.unclear(0);
     expect(c.err()).toContain('مش متوصلة'); expect(c.checkConcept()).toBeNull();
   });
+
+  it('past exams: add clears the form and reloads; a refusal keeps the text and shows the message', async () => {
+    const { api, c } = await mount();
+    const add = vi.spyOn(api, 'addExam').mockResolvedValue({ id: 1, subject_id: 1, title: 't', lecturer: '', chars: 30, questions: 2 });
+    vi.spyOn(api, 'emphasis').mockResolvedValue({ exams: 1, total_questions: 2, small_sample: true, concepts: [], no_match: [] });
+    vi.spyOn(api, 'exams').mockResolvedValue([]); vi.spyOn(api, 'refresh').mockResolvedValue(undefined as any);
+    c.exTitle = 'امتحان'; c.exBody = 'سؤال طويل كفاية للاختبار';
+    await c.addExam();
+    expect(add).toHaveBeenCalled(); expect(c.exBody).toBe(''); expect(c.emp()?.small_sample).toBe(true);
+    add.mockRejectedValue(new ApiError(409, 'quota_exceeded', 'مساحتك مش مكفية.'));
+    c.exTitle = 'ب'; c.exBody = 'نص'; await c.addExam();
+    expect(c.exErr()).toContain('مساحتك'); expect(c.exBody).toBe('نص');
+  });
 });

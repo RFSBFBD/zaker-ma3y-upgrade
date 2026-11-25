@@ -131,3 +131,64 @@ def delete_image(note_id: int, image_id: int, db: Session = Depends(get_db), use
     if not im or im.note_id != note_id:
         raise HTTPException(404, "image_not_found")
     db.delete(im); db.commit()
+
+
+# ---- past exams used as reference material (private, per student, never pooled) ----
+from ..learning import emphasis as emphasis_mod, mastery as mastery_mod  # noqa: E402
+from ..models import ExamRef, Subject  # noqa: E402
+
+MAX_EXAM_BODY = 60_000
+MAX_EXAMS = 20
+
+
+class ExamBody(BaseModel):
+    subject_id: int
+    title: str
+    lecturer: str = ""
+    body: str
+
+
+def _exam_card(e: ExamRef) -> dict:
+    return {"id": e.id, "subject_id": e.subject_id, "title": e.title, "lecturer": e.lecturer, "chars": len(e.body),
+            "questions": len(emphasis_mod.split_questions(e.body))}
+
+
+@router.get("/exams")
+def list_exams(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict]:
+    return [_exam_card(e) for e in db.scalars(select(ExamRef).where(ExamRef.user_id == user.id).order_by(ExamRef.id.desc()))]
+
+
+@router.post("/exams", status_code=201)
+def add_exam(b: ExamBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    title, lecturer, body = b.title.strip(), b.lecturer.strip(), b.body.strip()
+    if not 2 <= len(title) <= 120 or len(lecturer) > 80:
+        raise HTTPException(422, "exam_title")
+    if not 20 <= len(body) <= MAX_EXAM_BODY:
+        raise HTTPException(422, "exam_body_size")
+    sub = db.get(Subject, b.subject_id)
+    if not sub or sub.user_id != user.id:
+        raise HTTPException(404, "subject_not_found")
+    storage.lock_user(db, user.id)
+    if db.scalar(select(func.count()).select_from(ExamRef).where(ExamRef.user_id == user.id)) >= MAX_EXAMS:
+        raise HTTPException(409, "too_many_exams")
+    _room(db, user, len(body.encode()))
+    e = ExamRef(user_id=user.id, subject_id=sub.id, title=title, lecturer=lecturer, body=body)
+    db.add(e); db.commit()
+    return _exam_card(e)
+
+
+@router.delete("/exams/{exam_id}", status_code=204)
+def delete_exam(exam_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> None:
+    e = db.get(ExamRef, exam_id)
+    if not e or e.user_id != user.id:
+        raise HTTPException(404, "exam_not_found")
+    db.delete(e); db.commit()
+
+
+@router.get("/lectures/{lecture_id}/emphasis")
+def lecture_emphasis(lecture_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    lec = db.get(Lecture, lecture_id)
+    if not lec or lec.user_id != user.id or not lec.pack:
+        raise HTTPException(404, "not_found")
+    exams = [(e.title, e.body) for e in db.scalars(select(ExamRef).where(ExamRef.user_id == user.id, ExamRef.subject_id == lec.subject_id).order_by(ExamRef.id))]
+    return {**emphasis_mod.analyse(exams, mastery_mod.concepts_of(lec)), "basis": "your_own_pasted_exams_same_subject"}

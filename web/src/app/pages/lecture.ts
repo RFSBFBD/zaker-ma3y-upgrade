@@ -2,7 +2,7 @@ import { Component, inject, input, OnDestroy, OnInit, signal } from '@angular/co
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { T } from '../i18n';
-import { Api, ApiError, INTENT_LABEL, Detail, mb, Msg, Progress, Quiz, STATUS } from '../api';
+import { Api, ApiError, Emphasis, ExamCard, INTENT_LABEL, Detail, mb, Msg, Progress, Quiz, STATUS } from '../api';
 import { MindMap } from './mindmap';
 import { Prefs } from '../i18n';
 
@@ -37,7 +37,7 @@ import { Prefs } from '../i18n';
     @if (l.status === 'awaiting_approval') { <div class="note">{{ 'المعالجة دي كبيرة وبتستنى موافقة الإدارة.' | t:'This job is large and is waiting for admin approval.' }}</div> }
     @if (l.pack; as p) {
       <div class="tabs" role="tablist">
-        @for (t of tabs; track t.id) { <button class="tab" role="tab" [attr.aria-selected]="tab() === t.id" (click)="tab.set(t.id)">{{ t.name | t:t.en }}</button> }
+        @for (t of tabs; track t.id) { <button class="tab" role="tab" [attr.aria-selected]="tab() === t.id" (click)="pickTab(t.id)">{{ t.name | t:t.en }}</button> }
       </div>
       <section class="card">
       @switch (tab()) {
@@ -85,6 +85,30 @@ import { Prefs } from '../i18n';
             <p class="small muted">{{ 'التقييم الذاتي بيرتّب مراجعتك بس. مش اختبار ولا دليل إنك أتقنت المفهوم.' | t:'Self-rating only orders your review. It is not a test and not proof that you mastered the concept.' }}</p>
           }
         }
+        @case ('exams') {
+          <h3>{{ 'اللي ظهر في امتحانات سابقة' | t:'What appeared in past exams' }}</h3>
+          <p class="small muted">{{ 'ده عدّ لعدد مرات ظهور كلمات كل مفهوم في الأسئلة اللي إنت لصقتها من امتحانات سابقة لنفس المادة. مش توقّع لامتحان جاي، وبيعتمد على كمية الأسئلة اللي حطيتها.' | t:'This counts how often the words of each concept appear in the questions you pasted from past exams of this subject. It is not a prediction of a coming exam, and it depends on how many questions you added.' }}</p>
+          @if (emp(); as e) {
+            @if (e.total_questions === 0) { <div class="note">{{ 'لسه ما ضفتش امتحانات. الصق أسئلة امتحان سابق تحت.' | t:'No exams added yet. Paste a past exam below.' }}</div> }
+            @else {
+              <p>{{ e.exams }} {{ 'امتحان' | t:'exam(s)' }} · {{ e.total_questions }} {{ 'سؤال' | t:'questions' }}</p>
+              @if (e.small_sample) { <div class="note" role="status">{{ 'العينة صغيرة (أقل من 30 سؤال)، فخد الأرقام بحذر.' | t:'The sample is small (under 30 questions), so take the numbers with care.' }}</div> }
+              @for (c of e.concepts; track c.concept) {
+                <div class="crow"><div class="cname" dir="auto">{{ c.concept }} <span class="pill info">{{ c.questions }} {{ 'سؤال' | t:'questions' }}</span></div>
+                  @for (x of c.examples; track $index) { <div class="small muted" dir="auto">«{{ x.text }}» ({{ x.exam }})</div> }</div>
+              }
+              @if (e.no_match.length) { <p class="small muted">{{ 'مفاهيم مالقيناش لها أسئلة في العينة:' | t:'Concepts with no matching question in the sample:' }} {{ e.no_match.join('، ') }}</p> }
+            }
+          }
+          <h3 style="margin-top:1rem">{{ 'ضيف امتحان سابق' | t:'Add a past exam' }}</h3>
+          <div class="field"><label for="et">{{ 'عنوان الامتحان' | t:'Exam title' }}</label><input id="et" dir="auto" [(ngModel)]="exTitle" name="et"></div>
+          <div class="field"><label for="el">{{ 'الدكتور (اختياري)' | t:'Lecturer (optional)' }}</label><input id="el" dir="auto" [(ngModel)]="exLect" name="el"></div>
+          <div class="field"><label for="eb">{{ 'الأسئلة (الصقها هنا، سؤال في كل فقرة)' | t:'Questions (paste here, one per paragraph)' }}</label><textarea id="eb" rows="6" dir="auto" [(ngModel)]="exBody" name="eb"></textarea></div>
+          <button class="btn teal small" (click)="addExam()" [disabled]="exBusy()">{{ 'ضيف الامتحان' | t:'Add exam' }}</button>
+          @if (exErr()) { <div class="err" role="alert">{{ exErr() }}</div> }
+          @for (x of exams(); track x.id) { <div class="row small" style="margin-top:.5rem"><span class="grow" dir="auto">{{ x.title }} · {{ x.questions }} {{ 'سؤال' | t:'questions' }}</span><button class="btn ghost small" (click)="dropExam(x)">{{ 'مسح' | t:'Delete' }}</button></div> }
+          <p class="small muted">{{ 'الامتحانات دي ليك إنت بس ومبتتحسبش على طلاب تانيين.' | t:'These exams are only yours and are never pooled with other students.' }}</p>
+        }
         @case ('ask') {
           <div class="chat">
             @for (m of msgs(); track m.id) { <div class="bub" [class.me]="m.role === 'user'" [class.ai]="m.role !== 'user'">{{ m.content }}@if (m.intent && m.role !== 'user' && !m.abstained) { <span class="small muted"> · {{ 'فهمت إنك عايز:' | t:'I understood you want:' }} {{ intentLabel(m.intent) | t:intentEn(m.intent) }}</span> }
@@ -110,7 +134,7 @@ export class LecturePage implements OnInit, OnDestroy {
   private api = inject(Api); private router = inject(Router); private prefs = inject(Prefs);
   d = signal<Detail | null>(null); msgs = signal<Msg[]>([]); tab = signal('sum'); asking = signal(false); err = signal(''); shown = signal(0);
   q = ''; mbv = mb; private t: any;
-  tabs = [{ id: 'sum', name: 'الملخص', en: 'Summary' }, { id: 'exp', name: 'الشرح', en: 'Explanation' }, { id: 'map', name: 'خريطة المحتوى', en: 'Content map' }, { id: 'ask', name: 'اسأل وفكّر', en: 'Ask and think' }, { id: 'prog', name: 'راجع تقدمك', en: 'Review progress' }];
+  tabs = [{ id: 'sum', name: 'الملخص', en: 'Summary' }, { id: 'exp', name: 'الشرح', en: 'Explanation' }, { id: 'map', name: 'خريطة المحتوى', en: 'Content map' }, { id: 'ask', name: 'اسأل وفكّر', en: 'Ask and think' }, { id: 'prog', name: 'راجع تقدمك', en: 'Review progress' }, { id: 'exams', name: 'امتحانات سابقة', en: 'Past exams' }];
   busy() { return STATUS[this.d()?.status ?? '']?.busy ?? false; }
   enLabel() { return ({ queued: 'Queued', transcribing: 'Transcribing', converting: 'Converting to text', processing: 'Studying it', awaiting_approval: 'Waiting for admin approval', ready: 'Ready', failed: 'Failed', needs_ai: 'Waiting for AI' } as Record<string, string>)[this.d()?.status ?? ''] ?? ''; }
   intentEn(i: string) { return ({ quiz_me: 'a quiz', memorize: 'to memorize', compare: 'a comparison', simplify: 'simpler', example: 'an example', clinical: 'application', summarize: 'a summary', explain: 'an explanation', define: 'a definition' } as Record<string, string>)[i] ?? i; }
@@ -139,6 +163,16 @@ export class LecturePage implements OnInit, OnDestroy {
   levelText(l: string) { if (this.prefs.lang() === 'en') return ({ foundation: 'foundation', application: 'application', challenge: 'challenge' } as Record<string, string>)[l] ?? l; return ({ foundation: 'أساسي', application: 'تطبيق', challenge: 'تحدي' } as Record<string, string>)[l] ?? l; }
   async mark(c: string, ok: boolean) { this.prog.set(await this.api.mark(+this.id(), c, ok)); await this.refreshNext(); }
   async refreshNext() { try { this.nextHint.set((await this.api.next(+this.id())).next); } catch { this.nextHint.set(null); } }
+  emp = signal<Emphasis | null>(null); exams = signal<ExamCard[]>([]); exTitle = ''; exLect = ''; exBody = ''; exErr = signal(''); exBusy = signal(false);
+  async loadExams() { try { const [e, l] = await Promise.all([this.api.emphasis(+this.id()), this.api.exams()]); this.emp.set(e); this.exams.set(l.filter(x => x.subject_id === this.d()?.subject_id)); } catch { /* keep last */ } }
+  async addExam() {
+    this.exErr.set(''); this.exBusy.set(true);
+    try { await this.api.addExam({ subject_id: this.d()!.subject_id, title: this.exTitle, lecturer: this.exLect, body: this.exBody }); this.exTitle = this.exLect = this.exBody = ''; await this.loadExams(); await this.api.refresh(); }
+    catch (e) { this.exErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    this.exBusy.set(false);
+  }
+  async dropExam(x: ExamCard) { await this.api.deleteExam(x.id); await this.loadExams(); await this.api.refresh(); }
+  pickTab(id: string) { this.tab.set(id); if (id === 'exams') this.loadExams(); }
   checkConcept = signal<string | null>(null);
   async unclear(i: number) {
     this.err.set(''); this.asking.set(true); this.checkConcept.set(null);

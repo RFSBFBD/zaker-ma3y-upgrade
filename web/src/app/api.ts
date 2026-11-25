@@ -73,6 +73,10 @@ export class Api {
   ask(id: number, question: string) { return this.call<Msg>('POST', `/api/lectures/${id}/ask`, { question, request_id: crypto.randomUUID() }); }
   next(id: number) { return this.call<{ next: { concept: string; reason: string; level: string; box: number } | null }>('GET', `/api/lectures/${id}/next`); }
   clarify(id: number, section: number) { return this.call<Msg & { concept: string | null }>('POST', `/api/lectures/${id}/clarify`, { section, request_id: crypto.randomUUID() }); }
+  exams() { return this.call<ExamCard[]>('GET', '/api/exams'); }
+  addExam(b: { subject_id: number; title: string; lecturer: string; body: string }) { return this.call<ExamCard>('POST', '/api/exams', b); }
+  deleteExam(id: number) { return this.call('DELETE', `/api/exams/${id}`); }
+  emphasis(id: number) { return this.call<Emphasis>('GET', `/api/lectures/${id}/emphasis`); }
   progress(id: number) { return this.call<Progress>('GET', `/api/lectures/${id}/progress`); }
   mark(id: number, concept: string, correct: boolean) { return this.call<Progress>('POST', `/api/lectures/${id}/progress`, { concept, correct }); }
   quiz(id: number, concept: string) { return this.call<Quiz>('POST', `/api/lectures/${id}/quiz`, { concept, request_id: crypto.randomUUID() }); }
@@ -109,6 +113,7 @@ const MESSAGES: Record<string, string> = {
   note_not_found: 'الملاحظة مش موجودة.', note_too_long: 'الملاحظة أطول من الحد المسموح.', too_many_notes: 'وصلت للحد الأقصى من الملاحظات.',
   too_many_images: 'الملاحظة دي وصلت للحد الأقصى من الصور (10).', image_too_large: 'الصورة أكبر من 1.5 م.ب.', unsupported_image: 'المدعوم صور PNG أو JPEG أو WebP بس.',
   quota_exceeded: 'مساحتك مش مكفية. امسح حاجة قديمة.', bad_kind: 'نوع غير صالح.',
+  exam_title: 'عنوان الامتحان لازم يكون من حرفين لـ120 حرف.', exam_body_size: 'نص الامتحان لازم يكون من 20 لـ60 ألف حرف.', too_many_exams: 'وصلت للحد الأقصى من الامتحانات (20).', exam_not_found: 'الامتحان مش موجود.', subject_not_found: 'المادة مش موجودة.', unknown_section: 'الجزء ده مش موجود.',
   unknown_concept: 'المفهوم ده مش في خريطة المحاضرة.',
 };
 
@@ -127,3 +132,6 @@ export function mb(n: number) { const en = typeof document !== 'undefined' && do
 
 export interface NoteImg { id: number; kind: 'drawing' | 'image'; bytes: number; url: string }
 export interface NoteCard { id: number; title: string; body: string; lecture_id: number | null; updated_at: string; images: NoteImg[] }
+
+export interface ExamCard { id: number; subject_id: number; title: string; lecturer: string; chars: number; questions: number }
+export interface Emphasis { exams: number; total_questions: number; small_sample: boolean; concepts: { concept: string; questions: number; examples: { exam: string; text: string }[] }[]; no_match: string[] }
