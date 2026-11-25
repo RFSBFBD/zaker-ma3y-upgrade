@@ -18,7 +18,7 @@ Production overlay: `-f docker-compose.yml -f docker-compose.prod.yml` (secure c
 
 ## Tests
     cd backend && pip install -e ".[dev]" && pytest      # real PostgreSQL via pgserver
-    ./scripts/smoke.sh                                    # container smoke test (needs Docker); CI runs it
+    ./scripts/smoke.sh                                    # container smoke test (needs Docker); CI ran it once (schema 0001 only); Actions is currently paused, see docs/OPERATIONS.md
 CI: .github/workflows/ci.yml (backend tests, Angular build, container smoke).
 
 ## Secrets

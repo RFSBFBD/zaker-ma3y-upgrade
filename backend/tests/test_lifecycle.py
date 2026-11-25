@@ -185,3 +185,45 @@ def test_mixed_pdf_fails_until_student_accepts_image_loss_then_converts(db):
         pass
     db.refresh(lec)
     assert lec.error != "image_content_not_converted" and "Zorb" in lec.transcript
+
+
+def test_retention_journey_abandoned_orphan_and_retry_after_purge(db):
+    from app.lectures import storage as st
+    u = make_user(db)
+    s = subj(db, u)
+    lec, _ = service.ingest(db, u, s.id, "t", LECTURE.encode())
+    db.commit()
+    up = db.scalar(select(Upload).where(Upload.lecture_id == lec.id))
+    path = up.temp_path
+    # an upload nobody converted for longer than the abandoned window is removed
+    r = st.purge_expired(db, now=datetime.now(timezone.utc) + timedelta(hours=2))
+    db.commit()
+    assert r["abandoned"] == 1 and not os.path.exists(path)
+    # an unreferenced file older than 10 minutes is removed, a fresh one is kept
+    old, fresh = st.media_dir() / "orphan-old.bin", st.media_dir() / "orphan-new.bin"
+    old.write_bytes(b"x"); fresh.write_bytes(b"x")
+    os.utime(old, (1, 1))
+    r = st.purge_expired(db)
+    assert r["orphans"] >= 1 and not old.exists() and fresh.exists()
+    fresh.unlink()
+    # after a failed original is purged, retry is refused (the student must upload again)
+    db.refresh(lec)
+    lec.status = "failed"
+    db.commit()
+    assert service.retry_lecture(db, u, lec.id) is False
+
+
+def test_purge_never_touches_converted_markdown(db):
+    from app.lectures import storage as st
+    u = make_user(db)
+    s = subj(db, u)
+    lec, _ = service.ingest(db, u, s.id, "t", LECTURE.encode())
+    db.commit()
+    while worker.run_once(db, None):
+        pass
+    db.refresh(lec)
+    assert lec.transcript
+    st.purge_expired(db, now=datetime.now(timezone.utc) + timedelta(days=30))
+    db.commit()
+    db.refresh(lec)
+    assert lec.transcript and lec.md_bytes > 0

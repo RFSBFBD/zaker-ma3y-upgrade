@@ -15,5 +15,5 @@
 | `POSTGRES_PASSWORD` | Required by compose (`:?`), no default. | Set a strong value in `.env`. |
 | HTTPS / `MSP_SECURE_COOKIES` | `true` in the prod overlay. | Terminate TLS in front of the web container; cookies will not work over plain HTTP in prod. |
 | Backups | None configured. | Schedule `pg_dump` of the database and a snapshot of the `media` volume before real students use it. |
-| Latest container smoke | Last passing CI container smoke was schema 0002. Schema 0003 has not been smoke-run in containers (Actions paused, no Docker engine in the build sandbox). | Run `scripts/smoke.sh` on a machine with Docker, or re-enable Actions once cost is cleared. |
+| Latest container smoke | The only container smoke that ever passed (CI run 45658828596, commit dfbe826) ran at schema 0001; migrations 0002 and 0003 and everything after were never smoke-run in containers (Actions paused, no Docker engine in the build sandbox). | Run `scripts/smoke.sh` on a machine with Docker, or re-enable Actions once cost is cleared. |
 | Recorder | Tested in desktop Chrome with a fake microphone only. | Test real microphones and Safari/iOS (MP4 recording) before launch. |
