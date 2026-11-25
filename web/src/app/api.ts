@@ -122,7 +122,7 @@ export const STATUS: Record<string, { label: string; tone: string; busy: boolean
   needs_ai: { label: 'مستني الذكاء الاصطناعي', tone: 'warn', busy: false },
 };
 
-export function mb(n: number) { return n < 1048576 ? (n / 1024).toFixed(0) + ' ك.ب' : (n / 1048576).toFixed(n < 1048576 * 10 ? 1 : 0) + ' م.ب'; }
+export function mb(n: number) { const en = typeof document !== 'undefined' && document.documentElement.lang === 'en'; return n < 1048576 ? (n / 1024).toFixed(0) + (en ? ' KB' : ' ك.ب') : (n / 1048576).toFixed(n < 1048576 * 10 ? 1 : 0) + (en ? ' MB' : ' م.ب'); }
 
 export interface NoteImg { id: number; kind: 'drawing' | 'image'; bytes: number; url: string }
 export interface NoteCard { id: number; title: string; body: string; lecture_id: number | null; updated_at: string; images: NoteImg[] }

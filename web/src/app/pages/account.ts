@@ -1,11 +1,12 @@
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { T, EN_NAMES } from '../i18n';
 import { Api, ApiError } from '../api';
 
 @Component({
   selector: 'account-page',
-  imports: [FormsModule],
+  imports: [FormsModule, T],
   styles: [`
     .stack{display:grid;gap:1.2rem;max-width:620px;margin:1rem auto}
     .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.8rem}
@@ -17,46 +18,47 @@ import { Api, ApiError } from '../api';
   @if (api.me(); as m) {
   <div class="stack">
     <form class="card" (ngSubmit)="saveProfile()">
-      <h2>بياناتي</h2>
-      <div class="field"><label for="an">الاسم</label><input id="an" name="n" [(ngModel)]="f.name" required></div>
-      <div class="field"><label>رقم الموبايل</label><div class="muted">مش بيتغيّر من هنا: هو هوية الحساب.</div></div>
-      <div class="field"><label for="ac">الكلية</label>
-        <select id="ac" name="c" [(ngModel)]="f.faculty_id">@for (x of faculties(); track x.id) { <option [value]="x.id">{{ x.name }}</option> }</select></div>
-      @if (isOther()) { <div class="field"><label for="ao">اسم الكلية أو التخصص</label><input id="ao" name="o" [(ngModel)]="f.faculty_other"></div> }
+      <h2>{{ 'بياناتي' | t:'My details' }}</h2>
+      <div class="field"><label for="an">{{ 'الاسم' | t:'Name' }}</label><input id="an" name="n" [(ngModel)]="f.name" required></div>
+      <div class="field"><label>{{ 'رقم الموبايل' | t:'Mobile number' }}</label><div class="muted">{{ 'مش بيتغيّر من هنا: هو هوية الحساب.' | t:'Cannot be changed here: it is the account identity.' }}</div></div>
+      <div class="field"><label for="ac">{{ 'الكلية' | t:'Faculty' }}</label>
+        <select id="ac" name="c" [(ngModel)]="f.faculty_id">@for (x of faculties(); track x.id) { <option [value]="x.id">{{ x.name | t:EN[x.id] }}</option> }</select></div>
+      @if (isOther()) { <div class="field"><label for="ao">{{ 'اسم الكلية أو التخصص' | t:'Faculty or specialty name' }}</label><input id="ao" name="o" [(ngModel)]="f.faculty_other"></div> }
       <div class="two">
-        <div class="field"><label for="al">الفرقة</label><select id="al" name="l" [(ngModel)]="f.level">@for (x of levels(); track x) { <option [ngValue]="x">{{ x }}</option> }</select></div>
-        <div class="field"><label for="as">المرحلة</label><select id="as" name="s" [(ngModel)]="f.stage">@for (x of stages(); track x.id) { <option [value]="x.id">{{ x.name }}</option> }</select></div>
+        <div class="field"><label for="al">{{ 'الفرقة' | t:'Year' }}</label><select id="al" name="l" [(ngModel)]="f.level">@for (x of levels(); track x) { <option [ngValue]="x">{{ x }}</option> }</select></div>
+        <div class="field"><label for="as">{{ 'المرحلة' | t:'Stage' }}</label><select id="as" name="s" [(ngModel)]="f.stage">@for (x of stages(); track x.id) { <option [value]="x.id">{{ x.name | t:EN[x.id] }}</option> }</select></div>
       </div>
       @if (pErr()) { <div class="err" role="alert">{{ pErr() }}</div> }
       @if (pOk()) { <div class="ok" role="status">{{ pOk() }}</div> }
-      <button class="btn teal">حفظ البيانات</button>
+      <button class="btn teal">{{ 'حفظ البيانات' | t:'Save details' }}</button>
     </form>
 
     <form class="card" (ngSubmit)="changePw()">
-      <h2>تغيير كلمة السر</h2>
-      <div class="field"><label for="cp">كلمة السر الحالية</label><input id="cp" name="cp" type="password" [(ngModel)]="cur" autocomplete="current-password"></div>
-      <div class="field"><label for="np">كلمة السر الجديدة (٨ حروف على الأقل)</label><input id="np" name="np" type="password" [(ngModel)]="nw" autocomplete="new-password"></div>
+      <h2>{{ 'تغيير كلمة السر' | t:'Change password' }}</h2>
+      <div class="field"><label for="cp">{{ 'كلمة السر الحالية' | t:'Current password' }}</label><input id="cp" name="cp" type="password" [(ngModel)]="cur" autocomplete="current-password"></div>
+      <div class="field"><label for="np">{{ 'كلمة السر الجديدة (٨ حروف على الأقل)' | t:'New password (at least 8 characters)' }}</label><input id="np" name="np" type="password" [(ngModel)]="nw" autocomplete="new-password"></div>
       @if (wErr()) { <div class="err" role="alert">{{ wErr() }}</div> }
       @if (wOk()) { <div class="ok" role="status">{{ wOk() }}</div> }
-      <button class="btn teal">غيّر كلمة السر</button>
-      <p class="small muted">بعد التغيير بتخرج من أي جهاز تاني.</p>
+      <button class="btn teal">{{ 'غيّر كلمة السر' | t:'Change password' }}</button>
+      <p class="small muted">{{ 'بعد التغيير بتخرج من أي جهاز تاني.' | t:'After the change you are logged out of every other device.' }}</p>
     </form>
 
     @if (m.user.role !== 'admin') {
     <form class="card danger" (ngSubmit)="del()">
-      <h2>مسح الحساب</h2>
-      <p>هيتمسح كل حاجة: المحاضرات والنصوص والملخصات والمحادثات والتقدم. مش هتقدر ترجّعها.</p>
-      <p class="small muted">هنحتفظ بقيمة مشفّرة من رقم موبايلك مع تواريخ التجربة بس، عشان مسح الحساب والتسجيل من جديد ما يبدأش تجربة جديدة. مفيش اسم ولا محتوى بيتحفظ.</p>
-      <div class="field"><label for="dp">كلمة السر</label><input id="dp" name="dp" type="password" [(ngModel)]="delPw" autocomplete="current-password"></div>
-      <div class="field"><label for="dc">اكتب «احذف حسابي» للتأكيد</label><input id="dc" name="dc" [(ngModel)]="delConfirm"></div>
+      <h2>{{ 'مسح الحساب' | t:'Delete account' }}</h2>
+      <p>{{ 'هيتمسح كل حاجة: المحاضرات والنصوص والملخصات والمحادثات والتقدم. مش هتقدر ترجّعها.' | t:'Everything is deleted: lectures, texts, summaries, chats and progress. You cannot get it back.' }}</p>
+      <p class="small muted">{{ 'هنحتفظ بقيمة مشفّرة من رقم موبايلك مع تواريخ التجربة بس، عشان مسح الحساب والتسجيل من جديد ما يبدأش تجربة جديدة. مفيش اسم ولا محتوى بيتحفظ.' | t:'We keep only an encoded value of your mobile number with the trial dates, so deleting and signing up again does not start a new trial. No name or content is kept.' }}</p>
+      <div class="field"><label for="dp">{{ 'كلمة السر' | t:'Password' }}</label><input id="dp" name="dp" type="password" [(ngModel)]="delPw" autocomplete="current-password"></div>
+      <div class="field"><label for="dc">{{ 'اكتب «احذف حسابي» للتأكيد' | t:'Type «احذف حسابي» to confirm' }}</label><input id="dc" name="dc" [(ngModel)]="delConfirm"></div>
       @if (dErr()) { <div class="err" role="alert">{{ dErr() }}</div> }
-      <button class="btn coral" [disabled]="busy()">مسح الحساب نهائيًا</button>
+      <button class="btn coral" [disabled]="busy()">{{ 'مسح الحساب نهائيًا' | t:'Delete account permanently' }}</button>
     </form>
     }
   </div>
   }`,
 })
 export class AccountPage implements OnInit {
+  EN = EN_NAMES;
   api = inject(Api); private router = inject(Router);
   faculties = signal<{ id: string; name: string; free_text: boolean }[]>([]); stages = signal<{ id: string; name: string }[]>([]); levels = signal<number[]>([]);
   f = { name: '', faculty_id: '', faculty_other: '', level: 1, stage: '' };

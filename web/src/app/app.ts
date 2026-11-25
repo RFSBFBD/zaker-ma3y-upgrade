@@ -9,7 +9,7 @@ import { Prefs, T } from './i18n';
   imports: [RouterOutlet, RouterLink, Logo, T],
   template: `
     <header class="top">
-      <a routerLink="/" class="brand" aria-label="نبراس"><nb-logo [size]="34" /><b>نبراس</b></a>
+      <a routerLink="/" class="brand" aria-label="نبراس"><nb-logo [size]="34" /><b>{{ 'نبراس' | t:'Nibras' }}</b></a>
       <span class="grow"></span>
       <button class="btn ghost small" (click)="prefs.setLang(prefs.lang() === 'ar' ? 'en' : 'ar')" [attr.aria-label]="'تغيير اللغة' | t:'Change language'">{{ prefs.lang() === 'ar' ? 'English' : 'عربي' }}</button>
       <select class="theme" [value]="prefs.theme()" (change)="prefs.setTheme($any($event.target).value)" [attr.aria-label]="'شكل الواجهة' | t:'Theme'">

@@ -16,15 +16,15 @@ import { T } from '../i18n';
       <aside class="list no-print" [attr.aria-label]="'الملاحظات' | t:'Notes'">
         @for (n of notes(); track n.id) {
           <button class="item" [class.on]="cur()?.id === n.id" (click)="open(n)">
-            <b>{{ n.title || ('من غير عنوان' | t:'Untitled') }}</b>
-            <span class="muted small">{{ n.body.slice(0, 40) }}</span>
+            <b dir="auto">{{ n.title || ('من غير عنوان' | t:'Untitled') }}</b>
+            <span class="muted small" dir="auto">{{ n.body.slice(0, 40) }}</span>
           </button>
         } @empty { <p class="muted">{{ 'لسه مفيش ملاحظات.' | t:'No notes yet.' }}</p> }
       </aside>
       @if (cur(); as c) {
         <section class="card editor" id="print-area">
-          <div class="field"><label for="nt">{{ 'العنوان' | t:'Title' }}</label><input id="nt" [value]="title()" (input)="title.set(val($event))" maxlength="120"></div>
-          <div class="field"><label for="nb">{{ 'الملاحظة' | t:'Note' }}</label><textarea id="nb" rows="8" [value]="body()" (input)="body.set(val($event))" (paste)="onPaste($event)" maxlength="20000"></textarea></div>
+          <div class="field"><label for="nt">{{ 'العنوان' | t:'Title' }}</label><input id="nt" dir="auto" [value]="title()" (input)="title.set(val($event))" maxlength="120"></div>
+          <div class="field"><label for="nb">{{ 'الملاحظة' | t:'Note' }}</label><textarea id="nb" dir="auto" rows="8" [value]="body()" (input)="body.set(val($event))" (paste)="onPaste($event)" maxlength="20000"></textarea></div>
           <div class="no-print">
             <h3>{{ 'رسم' | t:'Drawing' }}</h3>
             <canvas #cv width="640" height="320" class="cv" role="img" [attr.aria-label]="'مساحة الرسم' | t:'Drawing area'"

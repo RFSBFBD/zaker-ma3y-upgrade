@@ -1,12 +1,14 @@
 import { Component, inject, input, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { T } from '../i18n';
 import { Api, ApiError, INTENT_LABEL, Detail, mb, Msg, Progress, Quiz, STATUS } from '../api';
 import { MindMap } from './mindmap';
+import { Prefs } from '../i18n';
 
 @Component({
   selector: 'lecture-page',
-  imports: [FormsModule, RouterLink, MindMap],
+  imports: [FormsModule, RouterLink, MindMap, T],
   styles: [`
     .tabs{display:flex;gap:.4rem;flex-wrap:wrap;margin:1rem 0}
     .tab{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:.4rem 1rem;cursor:pointer;font-weight:600}
@@ -25,17 +27,17 @@ import { MindMap } from './mindmap';
     pre.seg{white-space:pre-wrap;background:#f1ead9;border-radius:12px;padding:.8rem;font-family:inherit;font-size:.92rem;max-height:340px;overflow:auto}
   `],
   template: `
-  <a routerLink="/" class="small">← محاضراتك</a>
+  <a routerLink="/" class="small">{{ '← محاضراتك' | t:'← Your lectures' }}</a>
   @if (d(); as l) {
     <div class="row" style="margin-top:.4rem"><h1 class="grow" style="margin:0">{{ l.title }}</h1>
-      <span class="pill" [class]="'pill ' + tone()">{{ label() }}</span></div>
-    @if (busy()) { <div class="note pulse" role="status">بنجهّز المحاضرة في الخلفية. تقدر تقفل الصفحة وترجع، مش هتضيع.</div> }
+      <span class="pill" [class]="'pill ' + tone()">{{ label() | t:enLabel() }}</span></div>
+    @if (busy()) { <div class="note pulse" role="status">{{ 'بنجهّز المحاضرة في الخلفية. تقدر تقفل الصفحة وترجع، مش هتضيع.' | t:'We are preparing the lecture in the background. You can close the page and come back, nothing is lost.' }}</div> }
     @if (l.error_ar) { <div class="err">{{ l.error_ar }}</div> }
-    @if (l.status === 'needs_ai') { <div class="note">النص جاهز، لكن خدمة الذكاء الاصطناعي لسه مش متوصلة عند الإدارة. الملخص هيتعمل أول ما تتوصل.</div> }
-    @if (l.status === 'awaiting_approval') { <div class="note">المعالجة دي كبيرة وبتستنى موافقة الإدارة.</div> }
+    @if (l.status === 'needs_ai') { <div class="note">{{ 'النص جاهز، لكن خدمة الذكاء الاصطناعي لسه مش متوصلة عند الإدارة. الملخص هيتعمل أول ما تتوصل.' | t:'The text is ready, but the AI service is not connected by the admin yet. The summary will be made as soon as it is.' }}</div> }
+    @if (l.status === 'awaiting_approval') { <div class="note">{{ 'المعالجة دي كبيرة وبتستنى موافقة الإدارة.' | t:'This job is large and is waiting for admin approval.' }}</div> }
     @if (l.pack; as p) {
       <div class="tabs" role="tablist">
-        @for (t of tabs; track t.id) { <button class="tab" role="tab" [attr.aria-selected]="tab() === t.id" (click)="tab.set(t.id)">{{ t.name }}</button> }
+        @for (t of tabs; track t.id) { <button class="tab" role="tab" [attr.aria-selected]="tab() === t.id" (click)="tab.set(t.id)">{{ t.name | t:t.en }}</button> }
       </div>
       <section class="card">
       @switch (tab()) {
@@ -43,27 +45,27 @@ import { MindMap } from './mindmap';
         @case ('exp') { @for (s of p.explanation; track $index) { <div class="sec" [class.weak]="s.weak"><h3>{{ s.title }}</h3><p style="margin:0">{{ s.text }} @for (c of s.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p></div> } }
         @case ('map') {
           <nb-map [data]="p.map" />
-          @if (!illustrationsOn()) { <div class="note" role="status" style="margin-top:1rem"><b>رسومات توضيحية مولّدة:</b> مش متاحة دلوقتي. الخريطة اللي فوق مرسومة بالكود من محتوى المحاضرة ومش بديل عن رسم طبي حقيقي. رجّع للمراجع المعتمدة في أي شكل أو تشريح.</div> }
+          @if (!illustrationsOn()) { <div class="note" role="status" style="margin-top:1rem"><b>{{ 'رسومات توضيحية مولّدة:' | t:'Generated illustrations:' }}</b> {{ 'مش متاحة دلوقتي. الخريطة اللي فوق مرسومة بالكود من محتوى المحاضرة ومش بديل عن رسم طبي حقيقي. رجّع للمراجع المعتمدة في أي شكل أو تشريح.' | t:'not available right now. The map above is drawn by code from the lecture content and is not a substitute for a real medical drawing. Use approved references for any figure or anatomy.' }}</div> }
         }
         @case ('prog') {
-          @if (nextHint(); as nx) { <div class="note" role="status"><b>الأنسب دلوقتي:</b> {{ nx.concept }} <span class="small muted">({{ reasonText(nx.reason) }} · مستوى {{ levelText(nx.level) }})</span> <button class="btn ghost small" (click)="startQuiz(nx.concept)">اختبرني فيه</button></div> }
+          @if (nextHint(); as nx) { <div class="note" role="status"><b>{{ 'الأنسب دلوقتي:' | t:'Best next:' }}</b> {{ nx.concept }} <span class="small muted">({{ reasonText(nx.reason) }} · {{ 'مستوى' | t:'level' }} {{ levelText(nx.level) }})</span> <button class="btn ghost small" (click)="startQuiz(nx.concept)">{{ 'اختبرني فيه' | t:'Quiz me on it' }}</button></div> }
           @if (prog(); as g) {
-            <p>قيّمت نفسك إنك فاهم <b>{{ g.mastered }}</b> من {{ g.total }} مفهوم. ده تقييم ذاتي منك، مش قياس لمستواك. المفاهيم اللي محتاجة مراجعة بتظهر الأول.</p>
+            <p>{{ 'قيّمت نفسك إنك فاهم' | t:'You rated yourself as understanding' }} <b>{{ g.mastered }}</b> {{ 'من' | t:'of' }} {{ g.total }} {{ 'مفهوم. ده تقييم ذاتي منك، مش قياس لمستواك. المفاهيم اللي محتاجة مراجعة بتظهر الأول.' | t:'concepts. This is your own rating, not a measure of your level. Concepts that need review show first.' }}</p>
             <div class="bar" role="progressbar" aria-label="المفاهيم اللي فهمتها" [attr.aria-valuenow]="g.total ? 100 * g.mastered / g.total : 0" aria-valuemin="0" aria-valuemax="100" style="margin-bottom:1rem"><i [style.width.%]="g.total ? 100 * g.mastered / g.total : 0"></i></div>
             @for (i of g.items; track i.concept) {
               <div class="crow">
                 <div class="cname">{{ i.concept }}</div>
-                <div class="small muted">{{ i.due ? 'محتاجة مراجعة' : 'مؤجّلة' }} · مستوى {{ i.box }} من 4</div>
-                <div class="cbtn"><button class="btn small teal" (click)="mark(i.concept, true)">أنا فاهمها</button>
-                <button class="btn small ghost" (click)="mark(i.concept, false)">مش فاهمها</button>
-                <button class="btn small" (click)="startQuiz(i.concept)" [disabled]="quizBusy()">اختبرني</button></div>
+                <div class="small muted">{{ i.due ? ('محتاجة مراجعة' | t:'Needs review') : ('مؤجّلة' | t:'Postponed') }} · {{ 'مستوى' | t:'level' }} {{ i.box }} {{ 'من' | t:'of' }} 4</div>
+                <div class="cbtn"><button class="btn small teal" (click)="mark(i.concept, true)">{{ 'أنا فاهمها' | t:'I understand it' }}</button>
+                <button class="btn small ghost" (click)="mark(i.concept, false)">{{ 'مش فاهمها' | t:'I do not understand it' }}</button>
+                <button class="btn small" (click)="startQuiz(i.concept)" [disabled]="quizBusy()">{{ 'اختبرني' | t:'Quiz me' }}</button></div>
               </div>
             }
-            @if (quizBusy()) { <div class="note pulse" role="status">بنجهّز سؤال من نص المحاضرة…</div> }
+            @if (quizBusy()) { <div class="note pulse" role="status">{{ 'بنجهّز سؤال من نص المحاضرة…' | t:'Preparing a question from the lecture text…' }}</div> }
             @if (quizErr()) { <div class="err" role="alert">{{ quizErr() }}</div> }
             @if (quiz(); as z) {
               <div class="card" style="margin-top:1rem;border-color:var(--teal)">
-                <h3>سؤال عن «{{ z.concept }}»</h3>
+                <h3>{{ 'سؤال عن' | t:'Question about' }} «{{ z.concept }}»</h3>
                 <p>{{ z.question }}</p>
                 <div style="display:grid;gap:.5rem">
                   @for (o of z.options; track $index) {
@@ -72,41 +74,43 @@ import { MindMap } from './mindmap';
                   }
                 </div>
                 @if (result(); as r) {
-                  <p [style.color]="r.correct ? 'var(--ok)' : 'var(--bad)'"><b>{{ r.correct ? 'إجابتك صح.' : 'إجابتك غلط.' }}</b> {{ r.explanation }}
+                  <p [style.color]="r.correct ? 'var(--ok)' : 'var(--bad)'"><b>{{ r.correct ? ('إجابتك صح.' | t:'Your answer is correct.') : ('إجابتك غلط.' | t:'Your answer is wrong.') }}</b> {{ r.explanation }}
                     @for (c of r.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p>
-                  <p class="small muted">السؤال اتولّد بالذكاء الاصطناعي من نص محاضرتك ومتراجع بفحص آلي بسيط، مش من دكتور. راجع مصدرك.</p>
+                  <p class="small muted">{{ 'السؤال اتولّد بالذكاء الاصطناعي من نص محاضرتك ومتراجع بفحص آلي بسيط، مش من دكتور. راجع مصدرك.' | t:'The question was generated by AI from your lecture text and checked only by a simple automatic check, not by a doctor. Check your source.' }}</p>
                 }
               </div>
             }
-            <p class="small muted">التقييم الذاتي بيرتّب مراجعتك بس. مش اختبار ولا دليل إنك أتقنت المفهوم.</p>
+            <p class="small muted">{{ 'التقييم الذاتي بيرتّب مراجعتك بس. مش اختبار ولا دليل إنك أتقنت المفهوم.' | t:'Self-rating only orders your review. It is not a test and not proof that you mastered the concept.' }}</p>
           }
         }
         @case ('ask') {
           <div class="chat">
-            @for (m of msgs(); track m.id) { <div class="bub" [class.me]="m.role === 'user'" [class.ai]="m.role !== 'user'">{{ m.content }}@if (m.intent && m.role !== 'user' && !m.abstained) { <span class="small muted"> · فهمت إنك عايز: {{ intentLabel(m.intent) }}</span> }
+            @for (m of msgs(); track m.id) { <div class="bub" [class.me]="m.role === 'user'" [class.ai]="m.role !== 'user'">{{ m.content }}@if (m.intent && m.role !== 'user' && !m.abstained) { <span class="small muted"> · {{ 'فهمت إنك عايز:' | t:'I understood you want:' }} {{ intentLabel(m.intent) | t:intentEn(m.intent) }}</span> }
               @if (m.cites.length) { <div style="margin-top:.3rem">@for (c of m.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</div> } </div> }
-            @if (asking()) { <div class="bub ai pulse">بيفكر…</div> }
+            @if (asking()) { <div class="bub ai pulse">{{ 'بيفكر…' | t:'Thinking…' }}</div> }
           </div>
           @for (b of p.brainstorm; track $index) { <div class="idea"><i>؟</i><button class="btn ghost small" (click)="q = b">{{ b }}</button></div> }
-          <form class="row" (ngSubmit)="ask()"><input class="grow" name="q" [(ngModel)]="q" placeholder="اسأل عن حاجة في المحاضرة" style="border:1.5px solid var(--line);border-radius:12px;padding:.65rem .8rem;min-height:46px;background:#fff">
-            <button class="btn teal" [disabled]="asking() || q.trim().length < 2">اسأل</button></form>
+          <form class="row" (ngSubmit)="ask()"><input class="grow" name="q" [(ngModel)]="q" [placeholder]="'اسأل عن حاجة في المحاضرة' | t:'Ask about something in the lecture'" style="border:1.5px solid var(--line);border-radius:12px;padding:.65rem .8rem;min-height:46px;background:#fff">
+            <button class="btn teal" [disabled]="asking() || q.trim().length < 2">{{ 'اسأل' | t:'Ask' }}</button></form>
           @if (err()) { <div class="err">{{ err() }}</div> }
-          <p class="small muted">الإجابات من نص المحاضرة بس. لو الإجابة مش موجودة فيها هنقولك كده.</p>
+          <p class="small muted">{{ 'الإجابات من نص المحاضرة بس. لو الإجابة مش موجودة فيها هنقولك كده.' | t:'Answers come from the lecture text only. If the answer is not in it, we will say so.' }}</p>
         }
       }
       </section>
-      @if (shown()) { <section class="card" style="margin-top:1rem"><h3>المقطع {{ shown() }} من المحاضرة</h3><pre class="seg">{{ shownText() }}</pre></section> }
+      @if (shown()) { <section class="card" style="margin-top:1rem"><h3>{{ 'المقطع' | t:'Passage' }} {{ shown() }} {{ 'من المحاضرة' | t:'of the lecture' }}</h3><pre class="seg">{{ shownText() }}</pre></section> }
     }
-    <p class="small muted" style="margin-top:1rem">{{ mbv(l.bytes) }} من مساحتك. <button class="btn ghost small" (click)="del()">مسح المحاضرة</button></p>
-  } @else { <p class="muted pulse">بنحمّل…</p> }`,
+    <p class="small muted" style="margin-top:1rem">{{ mbv(l.bytes) }} {{ 'من مساحتك.' | t:'of your storage.' }} <button class="btn ghost small" (click)="del()">{{ 'مسح المحاضرة' | t:'Delete lecture' }}</button></p>
+  } @else { <p class="muted pulse">{{ 'بنحمّل…' | t:'Loading…' }}</p> }`,
 })
 export class LecturePage implements OnInit, OnDestroy {
   id = input.required<string>();
-  private api = inject(Api); private router = inject(Router);
+  private api = inject(Api); private router = inject(Router); private prefs = inject(Prefs);
   d = signal<Detail | null>(null); msgs = signal<Msg[]>([]); tab = signal('sum'); asking = signal(false); err = signal(''); shown = signal(0);
   q = ''; mbv = mb; private t: any;
-  tabs = [{ id: 'sum', name: 'الملخص' }, { id: 'exp', name: 'الشرح' }, { id: 'map', name: 'خريطة المحتوى' }, { id: 'ask', name: 'اسأل وفكّر' }, { id: 'prog', name: 'راجع تقدمك' }];
+  tabs = [{ id: 'sum', name: 'الملخص', en: 'Summary' }, { id: 'exp', name: 'الشرح', en: 'Explanation' }, { id: 'map', name: 'خريطة المحتوى', en: 'Content map' }, { id: 'ask', name: 'اسأل وفكّر', en: 'Ask and think' }, { id: 'prog', name: 'راجع تقدمك', en: 'Review progress' }];
   busy() { return STATUS[this.d()?.status ?? '']?.busy ?? false; }
+  enLabel() { return ({ queued: 'Queued', transcribing: 'Transcribing', converting: 'Converting to text', processing: 'Studying it', awaiting_approval: 'Waiting for admin approval', ready: 'Ready', failed: 'Failed', needs_ai: 'Waiting for AI' } as Record<string, string>)[this.d()?.status ?? ''] ?? ''; }
+  intentEn(i: string) { return ({ quiz_me: 'a quiz', memorize: 'to memorize', compare: 'a comparison', simplify: 'simpler', example: 'an example', clinical: 'application', summarize: 'a summary', explain: 'an explanation', define: 'a definition' } as Record<string, string>)[i] ?? i; }
   label() { return STATUS[this.d()?.status ?? '']?.label ?? ''; }
   tone() { return STATUS[this.d()?.status ?? '']?.tone ?? ''; }
   shownText() {
@@ -128,8 +132,8 @@ export class LecturePage implements OnInit, OnDestroy {
   illustrationsOn() { return !!this.api.me()?.capabilities?.illustrations; }
   intentLabel(i: string) { return INTENT_LABEL[i] ?? i; }
   nextHint = signal<{ concept: string; reason: string; level: string } | null>(null);
-  reasonText(r: string) { return ({ never_seen: 'لسه ما بدأتش فيه', missed_recently: 'غلطت فيه قريب', due_for_review: 'جه ميعاد مراجعته', all_caught_up: 'كل حاجة متراجعة' } as Record<string, string>)[r] ?? r; }
-  levelText(l: string) { return ({ foundation: 'أساسي', application: 'تطبيق', challenge: 'تحدي' } as Record<string, string>)[l] ?? l; }
+  reasonText(r: string) { if (this.prefs.lang() === 'en') return ({ never_seen: 'not started yet', missed_recently: 'missed recently', due_for_review: 'due for review', all_caught_up: 'all reviewed' } as Record<string, string>)[r] ?? r; return ({ never_seen: 'لسه ما بدأتش فيه', missed_recently: 'غلطت فيه قريب', due_for_review: 'جه ميعاد مراجعته', all_caught_up: 'كل حاجة متراجعة' } as Record<string, string>)[r] ?? r; }
+  levelText(l: string) { if (this.prefs.lang() === 'en') return ({ foundation: 'foundation', application: 'application', challenge: 'challenge' } as Record<string, string>)[l] ?? l; return ({ foundation: 'أساسي', application: 'تطبيق', challenge: 'تحدي' } as Record<string, string>)[l] ?? l; }
   async mark(c: string, ok: boolean) { this.prog.set(await this.api.mark(+this.id(), c, ok)); await this.refreshNext(); }
   async refreshNext() { try { this.nextHint.set((await this.api.next(+this.id())).next); } catch { this.nextHint.set(null); } }
   seg(n: number) { this.shown.set(n); }

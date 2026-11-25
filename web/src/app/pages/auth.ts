@@ -1,6 +1,7 @@
 import { Component, inject, signal, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { T, EN_NAMES } from '../i18n';
 import { Api, ApiError } from '../api';
 import { Logo } from '../logo';
 
@@ -19,26 +20,27 @@ const CSS = `
 
 @Component({
   selector: 'login-page',
-  imports: [FormsModule, RouterLink, Logo],
+  imports: [FormsModule, RouterLink, Logo, T],
   styles: [CSS],
   template: `
   <div class="wrap">
     <section class="hero">
       <nb-logo [size]="56" />
-      <h1>سجّل المحاضرة. <em>نبراس</em> يذاكرها معاك.</h1>
-      <p class="muted">بعد ما التسجيل يخلص بتلاقي ملخص وشرح وخريطة محتوى وأسئلة، وكلها مربوطة بمكانها في المحاضرة.</p>
+      <h1>{{ 'سجّل المحاضرة.' | t:'Record the lecture.' }} <em>{{ 'نبراس' | t:'Nibras' }}</em> {{ 'يذاكرها معاك.' | t:'studies it with you.' }}</h1>
+      <p class="muted">{{ 'بعد ما التسجيل يخلص بتلاقي ملخص وشرح وخريطة محتوى وأسئلة، وكلها مربوطة بمكانها في المحاضرة.' | t:'When the recording ends you get a summary, an explanation, a concept map and questions, each linked to where it comes from in the lecture.' }}</p>
     </section>
     <form class="card" (ngSubmit)="go()" autocomplete="on">
-      <h2>دخول</h2>
-      <div class="field"><label for="p">رقم الموبايل</label><input id="p" name="phone" [(ngModel)]="phone" inputmode="tel" autocomplete="tel" dir="ltr" required></div>
-      <div class="field"><label for="w">كلمة السر</label><input id="w" name="pw" type="password" [(ngModel)]="pw" autocomplete="current-password" required></div>
+      <h2>{{ 'دخول' | t:'Log in' }}</h2>
+      <div class="field"><label for="p">{{ 'رقم الموبايل' | t:'Mobile number' }}</label><input id="p" name="phone" [(ngModel)]="phone" inputmode="tel" autocomplete="tel" dir="ltr" required></div>
+      <div class="field"><label for="w">{{ 'كلمة السر' | t:'Password' }}</label><input id="w" name="pw" type="password" [(ngModel)]="pw" autocomplete="current-password" required></div>
       @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
-      <button class="btn teal" [disabled]="busy()" style="width:100%">{{ busy() ? 'بندخلك…' : 'دخول' }}</button>
-      <p class="small muted">لسه معندكش حساب؟ <a routerLink="/تسجيل">سجّل مجانًا</a></p>
+      <button class="btn teal" [disabled]="busy()" style="width:100%">{{ busy() ? ('بندخلك…' | t:'Logging you in…') : ('دخول' | t:'Log in') }}</button>
+      <p class="small muted">{{ 'لسه معندكش حساب؟' | t:'No account yet?' }} <a routerLink="/تسجيل">{{ 'سجّل مجانًا' | t:'Sign up free' }}</a></p>
     </form>
   </div>`,
 })
 export class LoginPage {
+  EN = EN_NAMES;
   private api = inject(Api); private router = inject(Router);
   phone = ''; pw = ''; busy = signal(false); err = signal('');
   async go() {
@@ -51,39 +53,40 @@ export class LoginPage {
 
 @Component({
   selector: 'signup-page',
-  imports: [FormsModule, RouterLink, Logo],
+  imports: [FormsModule, RouterLink, Logo, T],
   styles: [CSS],
   template: `
   <div class="wrap">
     <section class="hero">
       <nb-logo [size]="56" />
-      <h1>ابدأ <em>3 أيام تجربة</em> من غير فلوس.</h1>
+      <h1>{{ 'ابدأ' | t:'Start' }} <em>{{ '3 أيام تجربة' | t:'a 3-day trial' }}</em> {{ 'من غير فلوس.' | t:'at no cost.' }}</h1>
       <ol class="steps">
-        <li><b style="background:var(--teal)">1</b><span>قولنا كليتك وفرقتك عشان الشرح يطلع على مستواك.</span></li>
-        <li><b style="background:var(--coral)">2</b><span>ارفع تسجيل أو ملف، وكمّل مذاكرتك. المعالجة بتحصل في الخلفية.</span></li>
-        <li><b style="background:var(--plum)">3</b><span>افتح الملخص والخريطة واسأل في اللي مش فاهمه.</span></li>
+        <li><b style="background:var(--teal)">1</b><span>{{ 'قولنا كليتك وفرقتك عشان الشرح يطلع على مستواك.' | t:'Tell us your faculty and year so the explanations fit your level.' }}</span></li>
+        <li><b style="background:var(--coral)">2</b><span>{{ 'ارفع تسجيل أو ملف، وكمّل مذاكرتك. المعالجة بتحصل في الخلفية.' | t:'Upload a recording or a file and keep studying. Processing happens in the background.' }}</span></li>
+        <li><b style="background:var(--plum)">3</b><span>{{ 'افتح الملخص والخريطة واسأل في اللي مش فاهمه.' | t:'Open the summary and the map and ask about what you do not understand.' }}</span></li>
       </ol>
-      <div class="note">الأصل بيتمسح بعد ما التحويل يتأكد. بنحتفظ بالنص المحوَّل والملخص بس، وبيتحسبوا من مساحتك.</div>
+      <div class="note">{{ 'الأصل بيتمسح بعد ما التحويل يتأكد. بنحتفظ بالنص المحوَّل والملخص بس، وبيتحسبوا من مساحتك.' | t:'The original is deleted once conversion is verified. We keep only the converted text and the summary, and they count toward your storage.' }}</div>
     </section>
     <form class="card" (ngSubmit)="go()">
-      <h2>حساب جديد</h2>
-      <div class="field"><label for="n">الاسم</label><input id="n" name="n" [(ngModel)]="f.name" autocomplete="name" required></div>
-      <div class="field"><label for="p">رقم الموبايل</label><input id="p" name="p" [(ngModel)]="f.phone" inputmode="tel" autocomplete="tel" dir="ltr" placeholder="01XXXXXXXXX" required></div>
-      <div class="field"><label for="w">كلمة السر (٨ حروف على الأقل)</label><input id="w" name="w" type="password" [(ngModel)]="f.password" autocomplete="new-password" required></div>
-      <div class="field"><label for="c">الكلية</label>
-        <select id="c" name="c" [(ngModel)]="f.faculty_id">@for (x of faculties(); track x.id) { <option [value]="x.id">{{ x.name }}</option> }</select></div>
-      @if (isOther()) { <div class="field"><label for="o">اسم الكلية أو التخصص</label><input id="o" name="o" [(ngModel)]="f.faculty_other"></div> }
+      <h2>{{ 'حساب جديد' | t:'New account' }}</h2>
+      <div class="field"><label for="n">{{ 'الاسم' | t:'Name' }}</label><input id="n" name="n" [(ngModel)]="f.name" autocomplete="name" required></div>
+      <div class="field"><label for="p">{{ 'رقم الموبايل' | t:'Mobile number' }}</label><input id="p" name="p" [(ngModel)]="f.phone" inputmode="tel" autocomplete="tel" dir="ltr" placeholder="01XXXXXXXXX" required></div>
+      <div class="field"><label for="w">{{ 'كلمة السر (٨ حروف على الأقل)' | t:'Password (at least 8 characters)' }}</label><input id="w" name="w" type="password" [(ngModel)]="f.password" autocomplete="new-password" required></div>
+      <div class="field"><label for="c">{{ 'الكلية' | t:'Faculty' }}</label>
+        <select id="c" name="c" [(ngModel)]="f.faculty_id">@for (x of faculties(); track x.id) { <option [value]="x.id">{{ x.name | t:EN[x.id] }}</option> }</select></div>
+      @if (isOther()) { <div class="field"><label for="o">{{ 'اسم الكلية أو التخصص' | t:'Faculty or specialty name' }}</label><input id="o" name="o" [(ngModel)]="f.faculty_other"></div> }
       <div class="two">
-        <div class="field"><label for="l">الفرقة</label><select id="l" name="l" [(ngModel)]="f.level">@for (x of levels(); track x) { <option [ngValue]="x">{{ x }}</option> }</select></div>
-        <div class="field"><label for="s">المرحلة</label><select id="s" name="s" [(ngModel)]="f.stage">@for (x of stages(); track x.id) { <option [value]="x.id">{{ x.name }}</option> }</select></div>
+        <div class="field"><label for="l">{{ 'الفرقة' | t:'Year' }}</label><select id="l" name="l" [(ngModel)]="f.level">@for (x of levels(); track x) { <option [ngValue]="x">{{ x }}</option> }</select></div>
+        <div class="field"><label for="s">{{ 'المرحلة' | t:'Stage' }}</label><select id="s" name="s" [(ngModel)]="f.stage">@for (x of stages(); track x.id) { <option [value]="x.id">{{ x.name | t:EN[x.id] }}</option> }</select></div>
       </div>
       @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
-      <button class="btn coral" [disabled]="busy()" style="width:100%">{{ busy() ? 'بنجهّز حسابك…' : 'ابدأ التجربة' }}</button>
-      <p class="small muted">عندك حساب؟ <a routerLink="/دخول">دخول</a></p>
+      <button class="btn coral" [disabled]="busy()" style="width:100%">{{ busy() ? ('بنجهّز حسابك…' | t:'Setting up your account…') : ('ابدأ التجربة' | t:'Start the trial') }}</button>
+      <p class="small muted">{{ 'عندك حساب؟' | t:'Have an account?' }} <a routerLink="/دخول">{{ 'دخول' | t:'Log in' }}</a></p>
     </form>
   </div>`,
 })
 export class SignupPage implements OnInit {
+  EN = EN_NAMES;
   private api = inject(Api); private router = inject(Router);
   f: any = { name: '', phone: '', password: '', faculty_id: 'human-medicine', faculty_other: '', level: 1, stage: 'basic' };
   faculties = signal<{ id: string; name: string; free_text: boolean }[]>([]);

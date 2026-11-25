@@ -33,3 +33,9 @@ export class T implements PipeTransform {
   private p = inject(Prefs);
   transform(ar: string, en?: string): string { return this.p.lang() === 'en' && en ? en : ar; }
 }
+
+/** English names for the built-in faculties and stages, keyed by id. The Arabic names come from the server. */
+export const EN_NAMES: Record<string, string> = {
+  'human-medicine': 'Human medicine', dentistry: 'Dentistry', 'physical-therapy': 'Physical therapy', pharmacy: 'Pharmacy', 'other-medical': 'Another medical faculty',
+  basic: 'Basic sciences', clinical: 'Clinical', internship: 'Internship', postgrad: 'Postgraduate', other: 'Other',
+};

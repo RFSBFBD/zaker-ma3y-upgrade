@@ -1,11 +1,12 @@
 import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { T, EN_NAMES } from '../i18n';
 import { Api, ApiError, Card, mb, STATUS } from '../api';
 
 @Component({
   selector: 'home-page',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, T],
   styles: [`
     .grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:1.2rem;align-items:start}
     .grid>*,.grid section,.grid aside{min-width:0}
@@ -26,75 +27,76 @@ import { Api, ApiError, Card, mb, STATUS } from '../api';
   @if (api.me(); as m) {
     @if (m.access.state === 'locked') {
       <section class="card locked">
-        <h2>الحساب مقفول</h2>
-        <p>{{ m.access.reason === 'trial_ended' ? 'التجربة خلصت.' : m.access.reason === 'subscription_ended' ? 'الاشتراك خلص.' : 'الحساب مقفول من الإدارة.' }} المحاضرات القديمة لسه موجودة وتقدر تمسحها. لفتح الحساب كلمنا على واتساب.</p>
-        @if (wa(); as link) { <a class="btn teal" [href]="link" target="_blank" rel="noopener">افتح واتساب</a> }
-        @else { <p class="small muted">رقم التواصل لسه متظبطش من الإدارة. جرّب تتواصل معاهم بأي طريقة تانية.</p> }
+        <h2>{{ 'الحساب مقفول' | t:'Account locked' }}</h2>
+        <p>{{ m.access.reason === 'trial_ended' ? ('التجربة خلصت.' | t:'The trial has ended.') : m.access.reason === 'subscription_ended' ? ('الاشتراك خلص.' | t:'The subscription has ended.') : ('الحساب مقفول من الإدارة.' | t:'The account was locked by the admin.') }} {{ 'المحاضرات القديمة لسه موجودة وتقدر تمسحها. لفتح الحساب كلمنا على واتساب.' | t:'Your old lectures are still here and you can delete them. To unlock the account, contact us on WhatsApp.' }}</p>
+        @if (wa(); as link) { <a class="btn teal" [href]="link" target="_blank" rel="noopener">{{ 'افتح واتساب' | t:'Open WhatsApp' }}</a> }
+        @else { <p class="small muted">{{ 'رقم التواصل لسه متظبطش من الإدارة. جرّب تتواصل معاهم بأي طريقة تانية.' | t:'The contact number has not been set by the admin yet. Try reaching them another way.' }}</p> }
       </section>
     }
     <div class="grid" [style.margin-top.rem]="1">
       <div style="display:grid;gap:1.2rem">
         @if (m.access.state !== 'locked') {
           <section class="card">
-            <h2>محاضرة جديدة</h2>
+            <h2>{{ 'محاضرة جديدة' | t:'New lecture' }}</h2>
             @if (subjects().length === 0) {
-              <div class="row"><div class="field grow" style="margin:0"><label for="sn">اسم المادة</label><input id="sn" [(ngModel)]="newSubject" placeholder="مثال: تشريح"></div>
-              <button class="btn teal" (click)="addSubject()" style="align-self:end">إضافة</button></div>
-              @if (m.access.state === 'trial') { <p class="small muted">التجربة بتسمح بمادة واحدة.</p> }
+              <div class="row"><div class="field grow" style="margin:0"><label for="sn">{{ 'اسم المادة' | t:'Subject name' }}</label><input id="sn" [(ngModel)]="newSubject" placeholder="مثال: تشريح"></div>
+              <button class="btn teal" (click)="addSubject()" style="align-self:end">{{ 'إضافة' | t:'Add' }}</button></div>
+              @if (m.access.state === 'trial') { <p class="small muted">{{ 'التجربة بتسمح بمادة واحدة.' | t:'The trial allows one subject.' }}</p> }
             } @else {
-              <div class="field"><label for="ti">العنوان (اختياري)</label><input id="ti" [(ngModel)]="title"></div>
+              <div class="field"><label for="ti">{{ 'العنوان (اختياري)' | t:'Title (optional)' }}</label><input id="ti" [(ngModel)]="title"></div>
               <div class="drop" [class.on]="over()" (dragover)="$event.preventDefault();over.set(true)" (dragleave)="over.set(false)" (drop)="drop($event)">
-                <p style="margin:.2rem 0 .8rem">اسحب ملف هنا أو اختار: صوت أو نص أو PDF فيه نص.</p>
+                <p style="margin:.2rem 0 .8rem">{{ 'اسحب ملف هنا أو اختار: صوت أو نص أو PDF فيه نص.' | t:'Drag a file here or choose one: audio, text, or a PDF with text.' }}</p>
                 <div class="row" style="justify-content:center">
-                  <label class="btn ghost" tabindex="0">اختار ملف<input type="file" hidden accept="audio/*,.pdf,.txt,.md" (change)="pick($event)"></label>
-                  @if (!recording()) { <button class="btn coral" (click)="startRec()">سجّل دلوقتي</button> }
-                  @else { <button class="btn" (click)="stopRec()"><span class="rec"><i class="recdot pulse"></i>وقّف ({{ secs() }}ث)</span></button> }
+                  <label class="btn ghost" tabindex="0">{{ 'اختار ملف' | t:'Choose a file' }}<input type="file" hidden accept="audio/*,.pdf,.txt,.md" (change)="pick($event)"></label>
+                  @if (!recording()) { <button class="btn coral" (click)="startRec()">{{ 'سجّل دلوقتي' | t:'Record now' }}</button> }
+                  @else { <button class="btn" (click)="stopRec()"><span class="rec"><i class="recdot pulse"></i>{{ 'وقّف' | t:'Stop' }} ({{ secs() }}{{ 'ث' | t:'s' }})</span></button> }
                 </div>
-                <p class="small muted" style="margin:.8rem 0 0">الملخص بيتعمل بعد ما التسجيل يخلص. تقدر تكمّل تتصفح وهو شغال.</p>
+                <p class="small muted" style="margin:.8rem 0 0">{{ 'الملخص بيتعمل بعد ما التسجيل يخلص. تقدر تكمّل تتصفح وهو شغال.' | t:'The summary is made after the recording ends. You can keep browsing meanwhile.' }}</p>
               </div>
             }
             @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
-            @if (uploading()) { <div class="note pulse" role="status">بنرفع «{{ uploading() }}»… تقدر تكمّل في الصفحة.</div> }
+            @if (uploading()) { <div class="note pulse" role="status">{{ 'بنرفع' | t:'Uploading' }} «{{ uploading() }}»… {{ 'تقدر تكمّل في الصفحة.' | t:'You can keep using the page.' }}</div> }
           </section>
         }
         <section class="card">
-          <h2>محاضراتك</h2>
-          @if (!loaded()) { <p class="muted pulse">بنحمّل…</p> }
-          @else if (lectures().length === 0) { <p class="muted">لسه مفيش محاضرات. ارفع أول واحدة وهتظهر هنا.</p> }
+          <h2>{{ 'محاضراتك' | t:'Your lectures' }}</h2>
+          @if (!loaded()) { <p class="muted pulse">{{ 'بنحمّل…' | t:'Loading…' }}</p> }
+          @else if (lectures().length === 0) { <p class="muted">{{ 'لسه مفيش محاضرات. ارفع أول واحدة وهتظهر هنا.' | t:'No lectures yet. Upload your first one and it will show here.' }}</p> }
           @for (l of lectures(); track l.id) {
             <div class="lec">
               <i class="dot" [style.background]="dot(l)" [class.pulse]="busy(l)"></i>
               <div class="grow">
                 <a class="t" [routerLink]="['/محاضرة', l.id]">{{ l.title }}</a>
-                <div class="small muted">{{ l.duration_min ? l.duration_min + ' دقيقة · ' : '' }}{{ mbv(l.bytes) }}</div>
+                <div class="small muted">{{ l.duration_min ? l.duration_min + (' دقيقة · ' | t:' min · ') : '' }}{{ mbv(l.bytes) }}</div>
                 @if (l.error_ar) { <div class="small" style="color:var(--bad)">{{ l.error_ar }}</div> }
               </div>
-              <span class="pill" [class]="'pill ' + tone(l)">{{ label(l) }}</span>
-              @if (l.error === 'image_content_not_converted') { <button class="btn ghost small" (click)="retry(l, true)">كمّل من غير الصور</button> }
-              @else if (l.status === 'failed' || l.status === 'needs_ai') { <button class="btn ghost small" (click)="retry(l)">أعد المحاولة</button> }
-              <button class="btn ghost small" (click)="del(l)" aria-label="مسح">مسح</button>
+              <span class="pill" [class]="'pill ' + tone(l)">{{ label(l) | t:enLabel(l) }}</span>
+              @if (l.error === 'image_content_not_converted') { <button class="btn ghost small" (click)="retry(l, true)">{{ 'كمّل من غير الصور' | t:'Continue without the images' }}</button> }
+              @else if (l.status === 'failed' || l.status === 'needs_ai') { <button class="btn ghost small" (click)="retry(l)">{{ 'أعد المحاولة' | t:'Retry' }}</button> }
+              <button class="btn ghost small" (click)="del(l)" aria-label="مسح">{{ 'مسح' | t:'Delete' }}</button>
             </div>
           }
         </section>
       </div>
       <aside style="display:grid;gap:1.2rem">
         <section class="card">
-          <h3>حسابك</h3>
-          <p style="margin:.2rem 0"><span class="pill" [class]="'pill ' + (m.access.state === 'locked' ? 'bad' : m.access.state === 'active' ? 'ok' : 'warn')">{{ m.access.state === 'trial' ? 'تجربة' : m.access.state === 'active' ? 'مفعّل' : 'مقفول' }}</span>
-            @if (m.access.days_left !== null && m.access.state !== 'locked') { <span class="small muted"> باقي {{ m.access.days_left }} يوم</span> }</p>
-          <p class="small muted" style="margin:.4rem 0 0">{{ m.user.faculty }} · الفرقة {{ m.user.level }}</p>
+          <h3>{{ 'حسابك' | t:'Your account' }}</h3>
+          <p style="margin:.2rem 0"><span class="pill" [class]="'pill ' + (m.access.state === 'locked' ? 'bad' : m.access.state === 'active' ? 'ok' : 'warn')">{{ m.access.state === 'trial' ? ('تجربة' | t:'Trial') : m.access.state === 'active' ? ('مفعّل' | t:'Active') : ('مقفول' | t:'Locked') }}</span>
+            @if (m.access.days_left !== null && m.access.state !== 'locked') { <span class="small muted"> {{ 'باقي' | t:'Left:' }} {{ m.access.days_left }} {{ 'يوم' | t:'days' }}</span> }</p>
+          <p class="small muted" style="margin:.4rem 0 0">{{ m.user.faculty | t:(m.user.faculty_id === 'other-medical' ? undefined : EN[m.user.faculty_id]) }} · {{ 'الفرقة' | t:'Year' }} {{ m.user.level }}</p>
         </section>
         <section class="card">
-          <h3>المساحة</h3>
+          <h3>{{ 'المساحة' | t:'Storage' }}</h3>
           <div class="bar" role="progressbar" aria-label="المساحة المستخدمة" [attr.aria-valuenow]="pct()" aria-valuemin="0" aria-valuemax="100"><i [style.width.%]="pct()"></i></div>
-          <p class="small" style="margin:.4rem 0 0">{{ mbv(m.storage.derived_bytes) }} من {{ mbv(m.storage.quota_bytes) }}</p>
-          <p class="small muted" style="margin:.2rem 0 0">بنحتفظ بالنص والملخص بس. الأصل بيتمسح بعد التحويل.</p>
+          <p class="small" style="margin:.4rem 0 0">{{ mbv(m.storage.derived_bytes) }} {{ 'من' | t:'of' }} {{ mbv(m.storage.quota_bytes) }}</p>
+          <p class="small muted" style="margin:.2rem 0 0">{{ 'بنحتفظ بالنص والملخص بس. الأصل بيتمسح بعد التحويل.' | t:'We keep only the text and the summary. The original is deleted after conversion.' }}</p>
         </section>
       </aside>
     </div>
   }`,
 })
 export class HomePage implements OnInit, OnDestroy {
+  EN = EN_NAMES;
   api = inject(Api);
   lectures = signal<Card[]>([]); subjects = signal<{ id: number; name: string }[]>([]);
   loaded = signal(false); err = signal(''); uploading = signal(''); over = signal(false);
@@ -105,6 +107,7 @@ export class HomePage implements OnInit, OnDestroy {
   pct = computed(() => { const s = this.api.me()?.storage; return s ? Math.min(100, Math.round(100 * s.derived_bytes / s.quota_bytes)) : 0; });
   wa() { const n = (this.api.me()?.whatsapp_number ?? '').replace(/\D/g, ''); if (n.length < 8) return ''; return `https://wa.me/${n}?text=${encodeURIComponent('عايز أفتح حسابي في نبراس')}`; }
   busy(l: Card) { return STATUS[l.status]?.busy ?? false; }
+  enLabel(l: Card) { return ({ queued: 'Queued', transcribing: 'Transcribing', converting: 'Converting to text', processing: 'Studying it', awaiting_approval: 'Waiting for admin approval', ready: 'Ready', failed: 'Failed', needs_ai: 'Waiting for AI' } as Record<string, string>)[l.status] ?? l.status; }
   label(l: Card) { return STATUS[l.status]?.label ?? l.status; }
   tone(l: Card) { return STATUS[l.status]?.tone ?? ''; }
   dot(l: Card) { const t = this.tone(l); return t === 'ok' ? 'var(--ok)' : t === 'bad' ? 'var(--bad)' : t === 'warn' ? 'var(--amber)' : 'var(--sky)'; }
