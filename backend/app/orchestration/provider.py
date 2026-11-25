@@ -79,9 +79,60 @@ class GeminiProvider:
         return self._call(body)
 
 
+# USD per 1M tokens (input, output) from https://developers.cloudflare.com/workers-ai/platform/pricing/ (read 2026-11-25)
+CLOUDFLARE_PRICES = {"@cf/openai/gpt-oss-120b": (0.35, 0.75), "@cf/openai/gpt-oss-20b": (0.20, 0.30), "@cf/google/gemma-4-26b-a4b-it": (0.10, 0.30)}
+
+
+class CloudflareProvider:
+    """Workers AI via its OpenAI-compatible chat endpoint (https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/).
+    Written against a MOCKED transport. The response shape is assumed to follow the OpenAI chat format as that page states; it has
+    never been called for real. Zero data retention / no training is Cloudflare's stated policy for Workers AI, not something tested here.
+    Free allocation usage is metered in Neurons, so estimate_cost reports the paid-rate USD as a conservative ceiling."""
+    name = "cloudflare"
+
+    def __init__(self, api_token: str, account_id: str, model: str = "@cf/openai/gpt-oss-120b", client: httpx.Client | None = None):
+        if not account_id.replace("-", "").isalnum():
+            raise ValueError("bad_account_id")  # the id goes into the URL path: letters and digits only
+        self.model, self._token, self._acct = model, api_token, account_id
+        self._client = client or httpx.Client(timeout=120)
+
+    def estimate_cost(self, tokens_in: int, tokens_out: int, audio: bool = False) -> float:
+        p_in, p_out = CLOUDFLARE_PRICES.get(self.model, CLOUDFLARE_PRICES["@cf/openai/gpt-oss-120b"])
+        return (tokens_in * p_in + tokens_out * p_out) / 1e6
+
+    def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
+        url = f"https://api.cloudflare.com/client/v4/accounts/{self._acct}/ai/v1/chat/completions"
+        body: dict = {"model": self.model, "max_tokens": 4000,
+                      "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
+        try:
+            r = self._client.post(url, json=body, headers={"Authorization": f"Bearer {self._token}"})
+        except httpx.TransportError as e:
+            raise TransientProviderError("transport") from e
+        if r.status_code == 429 or r.status_code >= 500:
+            raise TransientProviderError(f"http_{r.status_code}")
+        if r.status_code != 200:
+            raise ProviderError(f"http_{r.status_code}")
+        try:
+            d = r.json()
+            text = d["choices"][0]["message"]["content"]
+            u = d.get("usage") or {}
+        except (ValueError, KeyError, IndexError, TypeError) as e:
+            raise ProviderError("bad_response_shape") from e
+        if not isinstance(text, str):
+            raise ProviderError("bad_response_shape")
+        return GenResult(text, int(u.get("prompt_tokens", 0) or 0), int(u.get("completion_tokens", 0) or 0))
+
+    def transcribe(self, audio: bytes, mime: str) -> GenResult:
+        raise ProviderError("transcribe_not_supported")  # speech-to-text is a different endpoint, not built
+
+
 def get_provider() -> AiProvider | None:
     """None when no key is configured: the app then says 'AI not connected' and fabricates nothing."""
     s = get_settings()
+    if s.ai_provider == "cloudflare":
+        return CloudflareProvider(s.cloudflare_api_token, s.cloudflare_account_id, s.cloudflare_model) if s.cloudflare_api_token and s.cloudflare_account_id else None
     return GeminiProvider(s.gemini_api_key, s.gemini_model) if s.gemini_api_key else None
 
 
