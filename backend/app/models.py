@@ -211,3 +211,19 @@ class Mastery(Base):
     right: Mapped[int] = mapped_column(Integer, default=0)
     wrong: Mapped[int] = mapped_column(Integer, default=0)
     due_at: Mapped[datetime] = _ts()
+
+
+class QuizItem(Base):
+    """One multiple-choice question about a concept of a lecture. The answer key is never sent before the student answers."""
+    __tablename__ = "quiz_items"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    lecture_id: Mapped[int] = mapped_column(Integer, index=True)
+    concept: Mapped[str] = mapped_column(String(60))
+    question: Mapped[str] = mapped_column(String(500))
+    options: Mapped[list[Any]] = mapped_column(JSONB)
+    answer_idx: Mapped[int] = mapped_column(Integer)
+    explanation: Mapped[str] = mapped_column(String(800), default="")
+    cites: Mapped[list[Any]] = mapped_column(JSONB)
+    answered_idx: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = _ts()

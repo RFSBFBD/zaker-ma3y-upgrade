@@ -22,6 +22,8 @@ export interface Detail extends Card { pack: Pack | null; transcript: string; ch
 
 export interface Progress { total: number; mastered: number; items: { concept: string; box: number; seen: boolean; due: boolean; right: number; wrong: number }[] }
 
+export interface Quiz { id: number; concept: string; question: string; options: string[] }
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
 }
@@ -66,6 +68,8 @@ export class Api {
   ask(id: number, question: string) { return this.call<Msg>('POST', `/api/lectures/${id}/ask`, { question, request_id: crypto.randomUUID() }); }
   progress(id: number) { return this.call<Progress>('GET', `/api/lectures/${id}/progress`); }
   mark(id: number, concept: string, correct: boolean) { return this.call<Progress>('POST', `/api/lectures/${id}/progress`, { concept, correct }); }
+  quiz(id: number, concept: string) { return this.call<Quiz>('POST', `/api/lectures/${id}/quiz`, { concept, request_id: crypto.randomUUID() }); }
+  answerQuiz(qid: number, choice: number) { return this.call<{ correct: boolean; answer_idx: number; explanation: string; cites: number[] }>('POST', `/api/quiz/${qid}/answer`, { choice }); }
   storage() { return this.call<any>('GET', '/api/storage'); }
   admin<T>(method: string, path: string, body?: unknown) { return this.call<T>(method, '/api/admin' + path, body); }
 }

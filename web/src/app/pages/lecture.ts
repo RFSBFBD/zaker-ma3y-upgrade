@@ -1,7 +1,7 @@
 import { Component, inject, input, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Api, ApiError, Detail, mb, Msg, Progress, STATUS } from '../api';
+import { Api, ApiError, Detail, mb, Msg, Progress, Quiz, STATUS } from '../api';
 import { MindMap } from './mindmap';
 
 @Component({
@@ -51,7 +51,27 @@ import { MindMap } from './mindmap';
                 <div class="cname">{{ i.concept }}</div>
                 <div class="small muted">{{ i.due ? 'محتاجة مراجعة' : 'مؤجّلة' }} · مستوى {{ i.box }} من 4</div>
                 <div class="cbtn"><button class="btn small teal" (click)="mark(i.concept, true)">أنا فاهمها</button>
-                <button class="btn small ghost" (click)="mark(i.concept, false)">مش فاهمها</button></div>
+                <button class="btn small ghost" (click)="mark(i.concept, false)">مش فاهمها</button>
+                <button class="btn small" (click)="startQuiz(i.concept)" [disabled]="quizBusy()">اختبرني</button></div>
+              </div>
+            }
+            @if (quizBusy()) { <div class="note pulse" role="status">بنجهّز سؤال من نص المحاضرة…</div> }
+            @if (quizErr()) { <div class="err" role="alert">{{ quizErr() }}</div> }
+            @if (quiz(); as z) {
+              <div class="card" style="margin-top:1rem;border-color:var(--teal)">
+                <h3>سؤال عن «{{ z.concept }}»</h3>
+                <p>{{ z.question }}</p>
+                <div style="display:grid;gap:.5rem">
+                  @for (o of z.options; track $index) {
+                    <button class="btn ghost" style="text-align:start;white-space:normal" [disabled]="!!result()" (click)="choose($index)"
+                      [style.border-color]="result() && $index === result()!.answer_idx ? 'var(--ok)' : ''">{{ o }}</button>
+                  }
+                </div>
+                @if (result(); as r) {
+                  <p [style.color]="r.correct ? 'var(--ok)' : 'var(--bad)'"><b>{{ r.correct ? 'إجابتك صح.' : 'إجابتك غلط.' }}</b> {{ r.explanation }}
+                    @for (c of r.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p>
+                  <p class="small muted">السؤال اتولّد بالذكاء الاصطناعي من نص محاضرتك ومتراجع بفحص آلي بسيط، مش من دكتور. راجع مصدرك.</p>
+                }
               </div>
             }
             <p class="small muted">التقييم الذاتي بيرتّب مراجعتك بس. مش اختبار ولا دليل إنك أتقنت المفهوم.</p>
@@ -90,6 +110,17 @@ export class LecturePage implements OnInit, OnDestroy {
     return parts[this.shown() - 1] ?? 'المقطع مش متاح.';
   }
   prog = signal<Progress | null>(null);
+  quiz = signal<Quiz | null>(null); result = signal<{ correct: boolean; answer_idx: number; explanation: string; cites: number[] } | null>(null);
+  quizBusy = signal(false); quizErr = signal('');
+  async startQuiz(c: string) {
+    this.quizBusy.set(true); this.quizErr.set(''); this.result.set(null); this.quiz.set(null);
+    try { this.quiz.set(await this.api.quiz(+this.id(), c)); } catch (e) { this.quizErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    this.quizBusy.set(false);
+  }
+  async choose(i: number) {
+    const q = this.quiz(); if (!q) return;
+    try { this.result.set(await this.api.answerQuiz(q.id, i)); this.prog.set(await this.api.progress(+this.id())); } catch (e) { this.quizErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+  }
   async mark(c: string, ok: boolean) { this.prog.set(await this.api.mark(+this.id(), c, ok)); }
   seg(n: number) { this.shown.set(n); }
   async ngOnInit() { await this.load(); this.poll(); }

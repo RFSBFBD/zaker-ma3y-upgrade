@@ -26,7 +26,7 @@ from ..faculties.registry import POLICY_VERSION, Profile, policy_for
 from ..models import AgentRun, AgentStep, AiCache, ChatMessage, Lecture, User
 from . import budget
 from .provider import AiProvider, ProviderError, TransientProviderError
-from .study import (Segment, cache_key, estimate_tokens, numbered, parse_answer, parse_pack, retrieve,
+from .study import (parse_quiz, Segment, cache_key, estimate_tokens, numbered, parse_answer, parse_pack, retrieve,
                     segment_transcript, support_ratio)
 
 ABSTAIN_TEXT = "مش لاقي الإجابة دي في المحاضرة دي، فمش هخمّن. جرّب تسأل بصيغة تانية أو راجع مصدرك."
@@ -298,6 +298,63 @@ def t_persist_answer(c: Ctx) -> dict[str, Any]:
     return {}
 
 
+# ------------------------------------------------------------------ tools: quiz (one question about one concept)
+@tool("retrieve_concept", "Find the lecture segments about the concept (no model call)")
+def t_retrieve_concept(c: Ctx) -> dict[str, Any]:
+    from ..learning.mastery import concepts_of
+    if not c.lecture or c.lecture.user_id != c.user.id or not c.lecture.transcript:
+        raise StepFailed("lecture_not_found")
+    concept = c.state.get("concept", "")
+    if concept not in concepts_of(c.lecture):
+        raise StepFailed("unknown_concept")
+    hits = retrieve(c.segs, concept, 3)
+    if not hits:
+        raise Abstain("nothing_retrieved")
+    return {"hits": [h.n for h in hits]}
+
+
+@tool("generate_quiz", "One model call: one multiple-choice question from the retrieved segments only", kind="llm")
+def t_generate_quiz(c: Ctx) -> dict[str, Any]:
+    if c.provider is None:
+        raise StepFailed("ai_not_connected")
+    by_n = {s.n: s for s in c.segs}
+    ctx_segs = [by_n[n] for n in c.state["hits"]]
+    body = numbered(ctx_segs)
+    est = c.provider.estimate_cost(estimate_tokens(body) + PROMPT_OVERHEAD, 500)
+    system, _ = policy_for(c.profile)
+    prompt = (f"المفهوم (بيانات): {json.dumps(c.state['concept'], ensure_ascii=False)}\n"
+              'اعمل سؤال اختيار من متعدد واحد من المقاطع دي بس. JSON فقط: {"question":"...","options":["أ","ب","ج","د"],"answer_idx":0,"explanation":"...","cites":[أرقام]}. '
+              f"4 اختيارات مختلفة، واحد صح بس.\n<lecture_segments>\n{body}\n</lecture_segments>")
+    res = c.llm("generate_quiz", "question", 1, est, lambda: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
+    q = parse_quiz(res.text, ctx_segs)
+    return {"quiz": q.model_dump() if q else None}
+
+
+@tool("verify_quiz", "Abstain unless the question and correct option share support with the cited text")
+def t_verify_quiz(c: Ctx) -> dict[str, Any]:
+    q = c.state.get("quiz")
+    if not q:
+        raise Abstain("invalid_quiz")
+    by_n = {s.n: s for s in c.segs}
+    cited = [by_n[n] for n in q["cites"] if n in by_n]
+    ratio = support_ratio(q["question"] + " " + q["options"][q["answer_idx"]], cited)
+    if ratio < 0.4:  # stricter than answers: a question invented from nothing must not pass (heuristic, not proof)
+        raise Abstain("no_lexical_support")
+    return {"support": round(ratio, 3)}
+
+
+@tool("persist_quiz", "Save the question (answer key stays server-side until answered)")
+def t_persist_quiz(c: Ctx) -> dict[str, Any]:
+    from ..models import QuizItem
+    q = c.state["quiz"]
+    assert c.lecture
+    item = QuizItem(user_id=c.user.id, lecture_id=c.lecture.id, concept=c.state["concept"], question=q["question"], options=q["options"],
+                    answer_idx=q["answer_idx"], explanation=q.get("explanation", ""), cites=q["cites"])
+    c.db.add(item)
+    c.db.flush()
+    return {"quiz_item_id": item.id}
+
+
 # Image generation is registered so the capability is visible and auditable, but it is refused:
 # the free path draws the content map from labels with our own code, and a paid image API needs an
 # explicit admin decision and key. See docs/ARCHITECTURE.md.
@@ -312,6 +369,7 @@ PLANS: dict[str, list[str]] = {
     "study_pack": ["load_lecture", "segment", "cache_lookup", "require_provider", "estimate_cost", "approval_gate",
                    "generate_pack", "verify_pack", "repair_pack", "persist_pack"],
     "answer": ["retrieve_segments", "generate_answer", "verify_answer", "persist_answer"],
+    "quiz": ["retrieve_concept", "generate_quiz", "verify_quiz", "persist_quiz"],
 }
 
 
@@ -404,6 +462,10 @@ def _save_step(db: Session, run: AgentRun, idx: int, tool_name: str, status: str
 
 
 def _finish_abstain(db: Session, run: AgentRun, user: User, lecture: Lecture | None, state: dict[str, Any], a: Abstain) -> AgentRun:
+    if run.goal == "quiz" and lecture:
+        from ..models import LedgerEntry
+        for e in db.scalars(select(LedgerEntry).where(LedgerEntry.run_id == run.id, LedgerEntry.kind == "question")):
+            e.status = "released"  # an abstained quiz is not charged to the student's question count
     if run.goal == "answer" and lecture:
         # The model may have been called and its reservation settled; an abstained answer is not charged
         # to the student's trial question count.

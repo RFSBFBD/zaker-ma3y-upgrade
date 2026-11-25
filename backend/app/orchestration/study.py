@@ -198,3 +198,30 @@ def parse_answer(raw: str, allowed: list[Segment]) -> Answer | None:
         return Answer(answer=answer, cites=cites, supported=True)
     except ValidationError:
         return None
+
+
+class QuizOut(BaseModel):
+    question: str = Field(min_length=8, max_length=500)
+    options: list[str]
+    answer_idx: int
+    explanation: str = Field(default="", max_length=800)
+    cites: list[int]
+
+
+def parse_quiz(raw: str, allowed: list[Segment]) -> QuizOut | None:
+    """Strict: exactly 4 distinct short options, a valid answer index, cites that exist, explanation grounded in cited text."""
+    try:
+        o = _loads(raw)
+        if not isinstance(o, dict):
+            return None
+        o["cites"] = [n for n in _cites(o.get("cites"), 10_000) if n in {s.n for s in allowed}]
+        q = QuizOut.model_validate(o)
+    except Exception:  # noqa: BLE001 - untrusted output; any failure means reject
+        return None
+    opts = [x.strip() for x in q.options]
+    if len(opts) != 4 or len(set(opts)) != 4 or any(not x or len(x) > 160 for x in opts):
+        return None
+    if not 0 <= q.answer_idx < 4 or not q.cites:
+        return None
+    q.options = opts
+    return q

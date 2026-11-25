@@ -166,3 +166,53 @@ def record_progress(lecture_id: int, body: MasteryBody, db: Session = Depends(ge
     except ValueError:
         raise HTTPException(422, "unknown_concept")
     return mastery.progress(db, user.id, lec)
+
+
+class QuizBody(BaseModel):
+    concept: str
+    request_id: str
+
+
+class ChoiceBody(BaseModel):
+    choice: int
+
+
+def _public(q) -> dict:
+    return {"id": q.id, "concept": q.concept, "question": q.question, "options": q.options}
+
+
+@router.post("/lectures/{lecture_id}/quiz")
+def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    from ..models import QuizItem
+    if not rate_limit(db, f"quiz:{user.id}", 20, 60):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    lec = db.get(Lecture, lecture_id)
+    if not lec or lec.user_id != user.id or lec.status != "ready":
+        raise HTTPException(404, "not_found")
+    run = run_goal(db, get_provider(), user, "quiz", f"quiz:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"concept": body.concept})
+    if run.status == "abstained":
+        raise HTTPException(422, {"code": "no_grounded_question", "message": "مقدرتش أطلع سؤال مدعوم بنص المحاضرة للمفهوم ده."})
+    if run.status != "done":
+        raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
+    item = db.scalar(select(QuizItem).where(QuizItem.lecture_id == lecture_id, QuizItem.user_id == user.id).order_by(QuizItem.id.desc()).limit(1))
+    return _public(item)
+
+
+@router.post("/quiz/{item_id}/answer")
+def answer_quiz(item_id: int, body: ChoiceBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    from ..learning import mastery
+    from ..models import QuizItem
+    q = db.get(QuizItem, item_id)
+    if not q or q.user_id != user.id:
+        raise HTTPException(404, "not_found")
+    if q.answered_idx is not None:
+        raise HTTPException(409, "already_answered")
+    if not 0 <= body.choice < 4:
+        raise HTTPException(422, "choice")
+    q.answered_idx = body.choice
+    ok = body.choice == q.answer_idx
+    lec = db.get(Lecture, q.lecture_id)
+    if lec:
+        mastery.record(db, user.id, lec, q.concept, ok)
+    return {"correct": ok, "answer_idx": q.answer_idx, "explanation": q.explanation, "cites": q.cites}

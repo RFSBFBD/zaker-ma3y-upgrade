@@ -43,9 +43,15 @@ def test_student_cannot_use_admin_actions(db):
 
 
 def test_locked_student_cannot_upload_but_can_delete(db):
-    s = make_user(db, phone="01200000005")
     from app.access.service import lock
+    from app.lectures import service
+    from conftest import LECTURE
+    s = make_user(db, phone="01200000005")
+    sub = service.create_subject(db, s, "تشريح")
+    lec, _ = service.ingest(db, s, sub.id, "قبل القفل", LECTURE.encode())
     lock(db, s); db.commit()
     c, h = login("01200000005")
     assert c.get("/api/me").json()["access"]["state"] == "locked"
-    assert c.post("/api/lectures", data={"subject_id": 1}, files={"file": ("a.txt", b"x" * 300, "text/plain")}, headers=h).status_code in (404, 422)
+    r = c.post("/api/lectures", data={"subject_id": sub.id}, files={"file": ("a.txt", (LECTURE + "x").encode(), "text/plain")}, headers=h)
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "locked"
+    assert c.delete(f"/api/lectures/{lec.id}", headers=h).status_code == 204
