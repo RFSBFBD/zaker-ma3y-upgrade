@@ -63,9 +63,9 @@ const LABELS: Record<string, string> = {
     @for (r of runs(); track r.id) {
       <div class="item">
         <div class="nm">#{{ r.id }} · {{ r.goal }}</div>
-        <div class="small">الحالة: <b>{{ r.status }}</b>{{ r.error ? ' (' + r.error + ')' : '' }} · نداءات: {{ r.llm_calls }} · التكلفة: <span dir="ltr">\${{ r.cost_usd }}</span></div>
+        <div class="small">الحالة: <b>{{ runStatus(r) }}</b>{{ r.error ? ' (' + r.error + ')' : '' }} · نداءات: {{ r.llm_calls }} · التكلفة: <span dir="ltr">\${{ r.cost_usd }}</span></div>
         <div class="acts"><button class="btn small ghost" (click)="trace(r.id)">الخطوات</button>
-          @if (r.status === 'awaiting_approval' && r.approved) { <span class="pill ok">تمت الموافقة، في الدور</span> }
+          @if (r.status === 'awaiting_approval' && r.approved) { <span class="pill ok">تمت الموافقة</span> }
           @if (r.status === 'awaiting_approval' && !r.approved) { <button class="btn small coral" (click)="approve(r.id)">موافقة</button> }</div>
       </div>
     }
@@ -101,4 +101,10 @@ export class AdminPage implements OnInit {
   async trace(id: number) { this.err.set(''); try { this.steps.set(await this.api.admin('GET', `/runs/${id}`)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
   async approve(id: number) { this.err.set(''); try { await this.api.admin('POST', `/runs/${id}/approve`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مش ممكن الموافقة على التشغيل ده'); } }
   async act(id: number, a: string, b?: object) { this.err.set(''); try { await this.api.admin('POST', `/users/${id}/${a}`, b ?? {}); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
+
+  runStatus(r: { status: string; approved?: boolean }): string {
+    const m: Record<string, string> = { running: 'شغّال', done: 'خلص', failed: 'فشل', abstained: 'امتنع', awaiting_approval: 'مستني موافقة' };
+    if (r.status === 'awaiting_approval' && r.approved) return 'موافق عليه، مستني الـworker';
+    return m[r.status] ?? r.status;
+  }
 }

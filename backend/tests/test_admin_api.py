@@ -71,3 +71,34 @@ def test_runs_list_reports_approval_and_double_approve_is_refused(db):
     assert c.post(f"/api/admin/runs/{run.id}/approve", headers=h).status_code == 200
     assert c.get("/api/admin/runs", headers=h).json()[0]["approved"] is True
     assert c.post("/api/admin/runs/99999/approve", headers=h).status_code == 409
+
+
+def test_full_approval_journey_through_worker_with_nonempty_trace(db):
+    from app.core.settings_store import set_setting
+    from app.jobs import worker
+    from app.lectures import service
+    from app.models import AgentRun, Lecture
+    from conftest import FakeProvider, GOOD_PACK, LECTURE
+    make_user(db, phone="01200000009", role="admin")
+    s = make_user(db, phone="01200000010")
+    set_setting(db, "approval_cost_threshold_usd", "0"); db.commit()
+    sub = service.create_subject(db, s, "مادة")
+    lec, _ = service.ingest(db, s, sub.id, "t", LECTURE.encode()); db.commit()
+    p = FakeProvider(GOOD_PACK)
+    while worker.run_once(db, p):
+        pass
+    db.expire_all()
+    run = db.scalar(select(AgentRun))
+    assert run.status == "awaiting_approval" and p.calls == 0 and db.get(Lecture, lec.id).status == "awaiting_approval"
+    c, h = login("01200000009")
+    assert c.post(f"/api/admin/runs/{run.id}/approve", headers=h).status_code == 200
+    while worker.run_once(db, p):
+        pass
+    db.expire_all()
+    assert db.get(Lecture, lec.id).status == "ready" and p.calls == 1
+    row = [r for r in c.get("/api/admin/runs", headers=h).json() if r["id"] == run.id][0]
+    assert row["status"] == "done" and row["llm_calls"] == 1
+    trace = c.get(f"/api/admin/runs/{run.id}", headers=h).json()
+    tools = [t["tool"] for t in trace["steps"]]
+    assert "generate_pack" in tools and "persist_pack" in tools and len(tools) >= 6
+    assert all("text" not in t and "output" not in t for t in trace["steps"])  # no lecture content exposed

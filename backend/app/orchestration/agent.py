@@ -399,6 +399,7 @@ def run_goal(db: Session, provider: AiProvider | None, user: User, goal: str, id
         db.add(run)
         db.commit()
     else:
+        db.refresh(run)  # an admin approval may have been written by another session
         run.state = {**run.state, "attempt": int(run.state.get("attempt", 1)) + 1}
         run.status, run.error = "running", None
         db.commit()
