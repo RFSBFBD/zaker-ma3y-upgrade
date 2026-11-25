@@ -43,7 +43,10 @@ def usage(db: Session, user_id: int) -> dict[str, int]:
     derived = db.execute(select(func.coalesce(func.sum(Lecture.md_bytes + Lecture.pack_bytes), 0)).where(Lecture.user_id == user_id)).scalar_one()
     temp = db.execute(select(func.coalesce(func.sum(Upload.size_bytes), 0)).where(
         Upload.user_id == user_id, Upload.temp_path.is_not(None))).scalar_one()
-    return {"derived_bytes": int(derived), "temp_bytes": int(temp)}
+    from ..models import Note, NoteImage
+    notes = db.execute(select(func.coalesce(func.sum(func.octet_length(Note.body)), 0)).where(Note.user_id == user_id)).scalar_one()
+    imgs = db.execute(select(func.coalesce(func.sum(NoteImage.size_bytes), 0)).where(NoteImage.user_id == user_id)).scalar_one()
+    return {"derived_bytes": int(derived) + int(notes) + int(imgs), "temp_bytes": int(temp)}
 
 
 def lock_user(db: Session, user_id: int) -> None:
