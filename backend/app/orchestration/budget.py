@@ -1,0 +1,100 @@
+"""Budget gate. Every model call reserves here BEFORE it is made.
+
+Check and insert run under one transaction-scoped advisory lock, so concurrent requests cannot both
+squeeze under a cap. An idempotency key makes retries return the first reservation instead of charging
+twice. Failed or abstained work releases its reservation.
+"""
+from __future__ import annotations
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
+
+from ..access.service import get_access
+from ..core.settings_store import get_num, get_setting
+from ..models import LedgerEntry, User
+
+REASON_AR = {
+    "ai_disabled": "خدمة الذكاء الاصطناعي متوقفة حاليًا من الإدارة.",
+    "locked": "الحساب مقفول. كلم الإدارة على واتساب عشان يتفتح.",
+    "per_recording_cap": "التسجيل أطول من الحد المسموح في التجربة.",
+    "recording_cap": "خلصت ساعات التسجيل المسموحة في التجربة.",
+    "question_cap": "خلصت أسئلة الشات المسموحة في التجربة.",
+    "daily_global": "الحد اليومي للمنصة خلص. جرب بكرة.",
+    "daily_user": "وصلت للحد اليومي بتاعك. جرب بكرة.",
+}
+
+
+@dataclass
+class Reservation:
+    ok: bool
+    id: int | None = None
+    reason: str | None = None
+    duplicate: bool = False
+
+
+def _day_start(now: datetime) -> datetime:
+    return now.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, idem_key: str,
+            run_id: int | None = None, now: datetime | None = None) -> Reservation:
+    now = now or datetime.now(timezone.utc)
+    db.execute(text("SELECT pg_advisory_xact_lock(7001)"))
+    dup = db.scalar(select(LedgerEntry).where(LedgerEntry.idem_key == idem_key))
+    if dup:
+        return Reservation(True, dup.id, duplicate=True)
+    if get_setting(db, "ai_enabled") != "1":
+        return Reservation(False, reason="ai_disabled")
+    access = get_access(db, user, now)
+    if access.state == "locked":
+        return Reservation(False, reason="locked")
+    live = LedgerEntry.status != "released"
+    if access.state == "trial":
+        if kind == "recording":
+            if units > get_num(db, "trial_per_recording_min"):
+                return Reservation(False, reason="per_recording_cap")
+            used = db.scalar(select(func.coalesce(func.sum(LedgerEntry.units), 0)).where(
+                LedgerEntry.user_id == user.id, LedgerEntry.kind == "recording", live)) or 0
+            if used + units > get_num(db, "trial_total_recording_min"):
+                return Reservation(False, reason="recording_cap")
+        if kind == "question":
+            used = db.scalar(select(func.count()).select_from(LedgerEntry).where(
+                LedgerEntry.user_id == user.id, LedgerEntry.kind == "question", live)) or 0
+            if used + 1 > get_num(db, "trial_chat_questions"):
+                return Reservation(False, reason="question_cap")
+    since = _day_start(now)
+    glob = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(LedgerEntry.created_at >= since, live)) or 0
+    if glob + est_cost > get_num(db, "daily_global_budget_usd"):
+        return Reservation(False, reason="daily_global")
+    if access.state != "admin":
+        mine = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(
+            LedgerEntry.user_id == user.id, LedgerEntry.created_at >= since, live)) or 0
+        if mine + est_cost > get_num(db, "user_daily_budget_usd"):
+            return Reservation(False, reason="daily_user")
+    entry = LedgerEntry(user_id=user.id, run_id=run_id, kind=kind, units=units, cost_usd=est_cost,
+                        idem_key=idem_key, status="reserved", created_at=now)
+    db.add(entry)
+    db.flush()
+    return Reservation(True, entry.id)
+
+
+def finalize(db: Session, entry_id: int, cost: float, provider: str, model: str, tokens_in: int, tokens_out: int,
+             cache_hit: bool = False) -> None:
+    e = db.get(LedgerEntry, entry_id)
+    assert e is not None
+    e.status, e.cost_usd, e.provider, e.model = "done", cost, provider, model
+    e.tokens_in, e.tokens_out, e.cache_hit = tokens_in, tokens_out, cache_hit
+    db.flush()
+
+
+def release(db: Session, entry_id: int) -> None:
+    e = db.get(LedgerEntry, entry_id)
+    if e:
+        e.status = "released"
+        db.flush()
+
+
+def record_cache_hit(db: Session, user: User, kind: str, run_id: int | None) -> None:
+    db.add(LedgerEntry(user_id=user.id, run_id=run_id, kind=kind, status="done", cache_hit=True, cost_usd=0))
+    db.flush()

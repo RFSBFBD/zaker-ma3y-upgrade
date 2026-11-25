@@ -1,0 +1,38 @@
+from __future__ import annotations
+import os
+from pathlib import Path
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.middleware.cors import CORSMiddleware
+
+from .api import admin, auth, student
+from .core.config import get_settings
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title="med-study-platform", docs_url="/api/docs", openapi_url="/api/openapi.json")
+    app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in get_settings().cors_origins.split(",") if o.strip()],
+                       allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+    app.include_router(auth.router)
+    app.include_router(student.router)
+    app.include_router(admin.router)
+
+    @app.get("/api/health")
+    def health() -> dict:
+        return {"ok": True}
+
+    dist = Path(os.environ.get("MSP_WEB_DIST", Path(__file__).resolve().parents[2] / "web" / "dist" / "web" / "browser"))
+    if dist.is_dir():
+        @app.get("/{path:path}", include_in_schema=False)
+        def spa(path: str):
+            if path.startswith("api/"):
+                raise HTTPException(404)
+            f = (dist / path).resolve()
+            if path and f.is_file() and dist in f.parents:
+                return FileResponse(f)
+            return FileResponse(dist / "index.html")
+
+    return app
+
+
+app = create_app()

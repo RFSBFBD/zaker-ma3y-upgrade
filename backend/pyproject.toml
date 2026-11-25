@@ -1,0 +1,15 @@
+[project]
+name = "med-study-platform"
+version = "0.1.0"
+description = "AI study platform for medical faculties: post-recording lecture processing, bounded agent workflow, trial and admin budget control."
+requires-python = ">=3.10"
+dependencies = [
+  "fastapi>=0.115", "uvicorn[standard]>=0.30", "sqlalchemy>=2.0", "psycopg2-binary>=2.9",
+  "alembic>=1.13", "argon2-cffi>=23.1", "pydantic>=2.7", "pydantic-settings>=2.3",
+  "httpx>=0.27", "python-multipart>=0.0.9",
+]
+[project.optional-dependencies]
+dev = ["pytest>=8", "pgserver>=0.1.4"]
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]

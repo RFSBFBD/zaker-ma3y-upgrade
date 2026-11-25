@@ -1,0 +1,141 @@
+from __future__ import annotations
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..access.service import get_access
+from ..core.security import rate_limit
+from ..core.settings_store import get_num
+from ..lectures import service, storage
+from ..models import ChatMessage, Job, Lecture, Subject, Upload, User
+from ..orchestration import budget
+from ..orchestration.agent import run_goal
+from ..orchestration.provider import get_provider
+from .deps import current_user, get_db
+
+router = APIRouter(prefix="/api")
+
+ERROR_AR = {
+    "locked": "الحساب مقفول. كلم الإدارة على واتساب عشان يتفتح.",
+    "subject_limit": "التجربة بتسمح بمادة واحدة بس.",
+    "subject_name": "اكتب اسم المادة.",
+    "subject_not_found": "المادة مش موجودة.",
+    "unsupported_type": "نوع الملف مش مدعوم. المدعوم: صوت، نص، PDF فيه نص.",
+    "per_recording_cap": "التسجيل أطول من الحد المسموح في التجربة.",
+    "file_too_large": "الملف أكبر من الحد المسموح.",
+    "quota_full": "مساحتك امتلأت. امسح محاضرات قديمة.",
+    "temp_quota": "في ملفات تانية لسه بتتحول. استنى لحد ما تخلص.",
+    "ai_not_connected": "خدمة الذكاء الاصطناعي لسه مش متوصلة.",
+    "image_content_not_converted": "الملف فيه صور أو صفحات من غير نص ومش هيتحول بالكامل. وافق على فقد الصور لو عايز تكمّل.",
+    "no_text_layer": "الـPDF ده صور بس من غير نص. مفيش OCR دلوقتي.",
+    "pdf_unreadable": "مش قادر أقرأ الـPDF ده.",
+    "pdf_encrypted": "الـPDF ده محمي بكلمة سر.",
+    "transcript_too_short": "التفريغ طلع قصير جدًا. اتأكد إن الصوت واضح.",
+    "quota_exceeded": "المحتوى المحوَّل أكبر من المساحة المتاحة.",
+    "provider_error": "خدمة الذكاء الاصطناعي ردّت بخطأ. حاول تاني بعد شوية.",
+    "bad_model_output": "الرد اللي رجع مش صالح. حاول تاني.",
+    "tool_disabled": "الميزة دي مقفولة.",
+    **budget.REASON_AR,
+}
+
+
+def lecture_card(db: Session, lec: Lecture) -> dict:
+    return {
+        "id": lec.id, "title": lec.title, "subject_id": lec.subject_id, "source": lec.source, "status": lec.status,
+        "duration_min": round(lec.duration_min, 1), "error": lec.error, "error_ar": ERROR_AR.get(lec.error or "", None),
+        "bytes": lec.md_bytes + lec.pack_bytes, "created_at": lec.created_at.isoformat(),
+    }
+
+
+class SubjectBody(BaseModel):
+    name: str
+
+
+class AskBody(BaseModel):
+    question: str
+    request_id: str
+
+
+@router.get("/subjects")
+def subjects(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict]:
+    return [{"id": s.id, "name": s.name} for s in db.scalars(select(Subject).where(Subject.user_id == user.id).order_by(Subject.id))]
+
+
+@router.post("/subjects", status_code=201)
+def add_subject(body: SubjectBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    try:
+        s = service.create_subject(db, user, body.name)
+    except service.IngestError as e:
+        raise HTTPException(422, ERROR_AR.get(e.code, e.code))
+    return {"id": s.id, "name": s.name}
+
+
+@router.get("/lectures")
+def lectures(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict]:
+    return [lecture_card(db, l) for l in db.scalars(select(Lecture).where(Lecture.user_id == user.id).order_by(Lecture.id.desc()))]
+
+
+@router.post("/lectures", status_code=201)
+async def upload(request: Request, subject_id: int = Form(...), title: str = Form(""), accept_loss: bool = Form(False),
+                 file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    if not rate_limit(db, f"upload:{user.id}", 20, 3600):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    limit = int(get_num(db, "max_upload_mb") * storage.MB)
+    data = await file.read(limit + 1)
+    try:
+        lec, new = service.ingest(db, user, subject_id, title or (file.filename or "محاضرة").rsplit(".", 1)[0], data, accept_loss)
+    except service.IngestError as e:
+        raise HTTPException(422, {"code": e.code, "message": ERROR_AR.get(e.code, e.code)})
+    return {**lecture_card(db, lec), "new": new}
+
+
+@router.get("/lectures/{lecture_id}")
+def lecture(lecture_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    lec = db.get(Lecture, lecture_id)
+    if not lec or lec.user_id != user.id:
+        raise HTTPException(404, "not_found")
+    return {**lecture_card(db, lec), "pack": lec.pack, "transcript": lec.transcript,
+            "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites, "abstained": m.abstained}
+                     for m in db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id).order_by(ChatMessage.id))]}
+
+
+@router.post("/lectures/{lecture_id}/retry")
+def retry(lecture_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    if not service.retry_lecture(db, user, lecture_id):
+        raise HTTPException(409, "cannot_retry")
+    return {"ok": True}
+
+
+@router.delete("/lectures/{lecture_id}", status_code=204)
+def delete(lecture_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> None:
+    if not storage.delete_lecture(db, user, lecture_id):
+        raise HTTPException(404, "not_found")
+
+
+@router.post("/lectures/{lecture_id}/ask")
+def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    if not rate_limit(db, f"ask:{user.id}", 30, 60):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    q = body.question.strip()
+    if not 2 <= len(q) <= 600:
+        raise HTTPException(422, "question_length")
+    lec = db.get(Lecture, lecture_id)
+    if not lec or lec.user_id != user.id or lec.status != "ready":
+        raise HTTPException(404, "not_found")
+    run = run_goal(db, get_provider(), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q})
+    if run.status == "failed":
+        raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
+    last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
+    return {"id": last.id, "content": last.content, "cites": last.cites, "abstained": last.abstained}
+
+
+@router.get("/storage")
+def storage_info(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    u = storage.usage(db, user.id)
+    items = [{"id": l.id, "title": l.title, "bytes": l.md_bytes + l.pack_bytes, "status": l.status} for l in
+             db.scalars(select(Lecture).where(Lecture.user_id == user.id).order_by(Lecture.id.desc()))]
+    return {**u, "quota_bytes": storage.quota_bytes(db, user), "items": items,
+            "note": "الملفات الأصلية بتتمسح بعد ما التحويل يتأكد. بنحتفظ بالنص المحوَّل والملخص بس."}

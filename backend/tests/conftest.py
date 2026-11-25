@@ -1,0 +1,78 @@
+from __future__ import annotations
+import json
+import tempfile
+import pytest
+import pgserver
+from sqlalchemy import text
+
+from app.core import db as dbm
+from app.models import Base  # noqa: F401  (ensures models are imported)
+from app.core.db import Base as B
+from app.identity.service import SignupInput, signup
+from app.orchestration.provider import GenResult
+
+
+@pytest.fixture(scope="session")
+def pg_url():
+    d = tempfile.mkdtemp()
+    server = pgserver.get_server(d, cleanup_mode="stop")
+    uri = server.get_uri().replace("postgresql://", "postgresql+psycopg2://")
+    yield uri
+    server.cleanup()
+
+
+@pytest.fixture()
+def db(pg_url):
+    engine = dbm.init_engine(pg_url)
+    B.metadata.drop_all(engine)
+    B.metadata.create_all(engine)
+    s = dbm.new_session()
+    yield s
+    s.close()
+
+
+def make_user(db, phone="01012345678", faculty="pharmacy", role="student", **kw):
+    u = signup(db, SignupInput(name=kw.get("name", "طالب تجريبي"), phone=phone, password="password123", faculty_id=faculty,
+                               faculty_other=kw.get("other"), level=2, stage="basic"))
+    u.role = role
+    db.commit()
+    return u
+
+
+class FakeProvider:
+    """TEST-ONLY scripted provider. The app never imports it; without a key the app says 'AI not connected'."""
+    name, model = "fake-test", "fake-test"
+
+    def __init__(self, replies, fail_times=0, transient=True):
+        self.replies = list(replies) if isinstance(replies, list) else [replies]
+        self.calls = 0
+        self.fail_times = fail_times
+        self.transient = transient
+
+    def estimate_cost(self, tokens_in, tokens_out, audio=False):
+        return (tokens_in + tokens_out) / 1e6
+
+    def generate(self, system, prompt, json_mode=False):
+        from app.orchestration.provider import TransientProviderError, ProviderError
+        self.calls += 1
+        if self.calls <= self.fail_times:
+            raise (TransientProviderError("x") if self.transient else ProviderError("x"))
+        r = self.replies[min(self.calls - 1 - self.fail_times, len(self.replies) - 1)]
+        return GenResult(r if isinstance(r, str) else json.dumps(r, ensure_ascii=False), 1000, 500)
+
+    def transcribe(self, audio, mime):
+        self.calls += 1
+        return GenResult("نص تفريغ تجريبي عن الموضوع", 100, 50)
+
+
+LECTURE = (
+    "المحاضرة دي عن وحدة الكتل الخيالية. أول فكرة إن الكتلة الخيالية بتتقاس بوحدة اسمها زورب.\n\n"
+    "التانية إن الزورب بيتحسب من عدد اللمعان في الثانية. ثالثًا الجهاز الأزرق بيسجل اللمعان كل دقيقة.\n\n"
+    "وفي الآخر المحاضر قال إن الاختبار الأخير بيتم بالجهاز الأزرق مرتين."
+)
+GOOD_PACK = {
+    "summary": [{"text": "الكتلة الخيالية بتتقاس بوحدة اسمها زورب", "cites": [1]}],
+    "explanation": [{"title": "الزورب", "text": "الزورب بيتحسب من عدد اللمعان في الثانية", "cites": [1]}],
+    "map": {"root": "الكتل الخيالية", "nodes": [{"id": "a", "label": "الزورب", "parent": "root"}, {"id": "b", "label": "اللمعان", "parent": "a"}]},
+    "brainstorm": ["إيه الفرق بين اللمعان والزورب؟"],
+}

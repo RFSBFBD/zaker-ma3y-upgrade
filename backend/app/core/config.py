@@ -1,0 +1,46 @@
+from __future__ import annotations
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="MSP_", env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql+psycopg2://postgres:postgres@localhost:5432/msp"
+    secure_cookies: bool = False
+    media_dir: str = "data/media"
+    cors_origins: str = "http://localhost:5173"
+    # Provider key. Absent => the app reports "AI not connected" and never fabricates output.
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-3.1-flash-lite"
+    ai_tier: str = "free"  # "free" | "paid": the free tier may be used by Google to improve products.
+
+
+# Runtime-editable values (admin console). These are SUGGESTED defaults taken from the research File.
+DEFAULT_SETTINGS: dict[str, str] = {
+    "trial_days": "3",
+    "trial_max_subjects": "1",
+    "trial_total_recording_min": "180",
+    "trial_per_recording_min": "60",
+    "trial_chat_questions": "50",
+    "daily_global_budget_usd": "2",
+    "user_daily_budget_usd": "0.5",
+    "approval_cost_threshold_usd": "0.25",
+    "max_llm_calls_per_run": "3",
+    "max_steps_per_run": "12",
+    "ai_enabled": "1",
+    "max_upload_mb": "200",
+    "default_quota_mb": "50",
+    "temp_quota_mb": "400",
+    "failed_retention_hours": "24",
+    "abandoned_upload_hours": "1",
+    "whatsapp_number": "201055370118",
+}
+
+_settings: Settings | None = None
+
+
+def get_settings() -> Settings:
+    global _settings
+    if _settings is None:
+        _settings = Settings()
+    return _settings

@@ -1,0 +1,199 @@
+from __future__ import annotations
+from datetime import datetime, timezone
+from typing import Any
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .core.db import Base
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _ts() -> Mapped[datetime]:
+    return mapped_column(DateTime(timezone=True), default=now)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    phone: Mapped[str] = mapped_column(String(20), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    faculty_id: Mapped[str] = mapped_column(String(40))
+    faculty_other: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    level: Mapped[int] = mapped_column(Integer)
+    stage: Mapped[str] = mapped_column(String(20))
+    role: Mapped[str] = mapped_column(String(10), default="student")
+    status: Mapped[str] = mapped_column(String(10), default="trial")  # trial | active | locked
+    trial_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    active_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    quota_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # admin override of the default quota
+    created_at: Mapped[datetime] = _ts()
+
+
+class SessionRow(Base):
+    __tablename__ = "sessions"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    csrf: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Subject(Base):
+    __tablename__ = "subjects"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = _ts()
+
+
+class Lecture(Base):
+    __tablename__ = "lectures"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(120))
+    source: Mapped[str] = mapped_column(String(10))  # audio | text
+    audio_path: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    duration_min: Mapped[float] = mapped_column(Float, default=0)
+    # queued | transcribing | needs_ai | processing | awaiting_approval | ready | failed
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    transcript: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pack: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    error: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    md_bytes: Mapped[int] = mapped_column(Integer, default=0)  # stored Markdown (counts toward quota)
+    pack_bytes: Mapped[int] = mapped_column(Integer, default=0)  # derived study pack (counts toward quota)
+    cache_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = _ts()
+
+
+class Upload(Base):
+    """An original file. Kept only until conversion is verified; afterwards only metadata remains."""
+    __tablename__ = "uploads"
+    __table_args__ = (Index("uploads_user_hash", "user_id", "sha256"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    lecture_id: Mapped[int | None] = mapped_column(ForeignKey("lectures.id", ondelete="SET NULL"), nullable=True)
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    mime: Mapped[str] = mapped_column(String(60))
+    # receiving | stored | converting | converted | failed | expired
+    status: Mapped[str] = mapped_column(String(12))
+    temp_path: Mapped[str | None] = mapped_column(String(300), nullable=True)  # None once the original is deleted
+    error: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    accept_loss: Mapped[bool] = mapped_column(Boolean, default=False)  # student accepted that images/figures are not kept
+    original_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    retain_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # failure retention
+    created_at: Mapped[datetime] = _ts()
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lecture_id: Mapped[int] = mapped_column(ForeignKey("lectures.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    role: Mapped[str] = mapped_column(String(10))
+    content: Mapped[str] = mapped_column(Text)
+    cites: Mapped[list[int] | None] = mapped_column(JSONB, nullable=True)
+    abstained: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = _ts()
+
+
+class LedgerEntry(Base):
+    __tablename__ = "usage_ledger"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    kind: Mapped[str] = mapped_column(String(12))  # recording | process | question | repair
+    units: Mapped[float] = mapped_column(Float, default=0)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0)
+    idem_key: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
+    status: Mapped[str] = mapped_column(String(10))  # reserved | done | released
+    provider: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    tokens_in: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tokens_out: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cache_hit: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = _ts()
+
+
+class Setting(Base):
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[str] = mapped_column(String(200))
+
+
+class AiCache(Base):
+    __tablename__ = "ai_cache"
+    hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    lecture_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    value: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = _ts()
+
+
+class RateEvent(Base):
+    __tablename__ = "rate_events"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    key: Mapped[str] = mapped_column(String(120), index=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    type: Mapped[str] = mapped_column(String(30))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(10), default="queued", index=True)  # queued | running | done | failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    idem_key: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
+    created_at: Mapped[datetime] = _ts()
+
+
+class AgentRun(Base):
+    __tablename__ = "agent_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    goal: Mapped[str] = mapped_column(String(30))
+    lecture_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    idem_key: Mapped[str] = mapped_column(String(120), unique=True)
+    # running | awaiting_approval | done | abstained | failed
+    status: Mapped[str] = mapped_column(String(20), default="running")
+    state: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    llm_calls: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0)
+    error: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = _ts()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AgentStep(Base):
+    __tablename__ = "agent_steps"
+    __table_args__ = (UniqueConstraint("run_id", "idx"), Index("agent_steps_run", "run_id"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"))
+    idx: Mapped[int] = mapped_column(Integer)
+    tool: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(12))  # ok | failed | skipped | paused
+    input: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    output: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)  # checkpoint payload
+    cost_usd: Mapped[float] = mapped_column(Float, default=0)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = _ts()
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    action: Mapped[str] = mapped_column(String(40))
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = _ts()

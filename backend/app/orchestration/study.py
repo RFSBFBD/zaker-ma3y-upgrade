@@ -1,0 +1,200 @@
+"""Pure helpers: segmenting, retrieval, validation of untrusted model output, grounding checks."""
+from __future__ import annotations
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+
+@dataclass(frozen=True)
+class Segment:
+    n: int
+    text: str
+
+
+def segment_transcript(text: str, target: int = 350, max_segments: int = 400) -> list[Segment]:
+    parts = [p.strip() for p in re.split(r"\n{2,}|(?<=[.!؟?])\s+", text.replace("\r", "").strip()) if p.strip()]
+    segs: list[str] = []
+    cur = ""
+    for p in parts:
+        if cur and len(cur) + 1 + len(p) > target:
+            segs.append(cur)
+            cur = p
+        else:
+            cur = f"{cur} {p}" if cur else p
+    if cur:
+        segs.append(cur)
+    return [Segment(i + 1, s) for i, s in enumerate(segs[:max_segments])]
+
+
+def numbered(segs: list[Segment]) -> str:
+    return "\n".join(f"[{s.n}] {s.text}" for s in segs)
+
+
+_DIACRITICS = re.compile("[\u064B-\u0652\u0640]")
+
+
+def tokenize(s: str) -> list[str]:
+    s = _DIACRITICS.sub("", s.lower())
+    s = re.sub("[أإآ]", "ا", s).replace("ى", "ي").replace("ة", "ه")
+    out = []
+    for t in re.split(r"[^\w]+", s):
+        if t.startswith("ال") and len(t) > 4:
+            t = t[2:]
+        if len(t) >= 2:
+            out.append(t)
+    return out
+
+
+def retrieve(segs: list[Segment], query: str, k: int = 5) -> list[Segment]:
+    q = set(tokenize(query))
+    if not q:
+        return []
+    scored = [(sum(1 for t in tokenize(s.text) if t in q), s) for s in segs]
+    top = sorted((x for x in scored if x[0] > 0), key=lambda x: (-x[0], x[1].n))[:k]
+    return sorted((s for _, s in top), key=lambda s: s.n)
+
+
+def estimate_tokens(s: str) -> int:
+    return -(-len(s) // 3)
+
+
+def cache_key(*parts: object) -> str:
+    return hashlib.sha256("\x01".join(str(p) for p in parts).encode()).hexdigest()
+
+
+def support_ratio(claim: str, cited: list[Segment]) -> float:
+    """Cheap lexical grounding check: share of the claim's content tokens that appear in the cited segments.
+    A heuristic, not proof of correctness. It catches claims that share nothing with their cited source."""
+    claim_t = set(tokenize(claim))
+    if not claim_t:
+        return 0.0
+    src = set(t for s in cited for t in tokenize(s.text))
+    return len(claim_t & src) / len(claim_t)
+
+
+# ---------- typed model output ----------
+class Cited(BaseModel):
+    text: str = Field(max_length=600)
+    cites: list[int]
+    weak: bool = False
+
+
+class Section(BaseModel):
+    title: str = Field(max_length=120)
+    text: str = Field(max_length=2000)
+    cites: list[int]
+    weak: bool = False
+
+
+class MapNode(BaseModel):
+    id: str = Field(max_length=20)
+    label: str = Field(max_length=60)
+    parent: str = "root"
+
+
+class StudyMap(BaseModel):
+    root: str = "المحاضرة"
+    nodes: list[MapNode] = []
+
+
+class StudyPack(BaseModel):
+    summary: list[Cited]
+    explanation: list[Section]
+    map: StudyMap
+    brainstorm: list[str]
+    dropped: int = 0
+
+
+def _loads(raw: str) -> object:
+    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I)
+    return json.loads(t)
+
+
+def _cites(v: object, count: int) -> list[int]:
+    if not isinstance(v, list):
+        return []
+    out: list[int] = []
+    for n in v:
+        if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= count and n not in out:
+            out.append(n)
+    return out[:8]
+
+
+def _s(v: object, mx: int) -> str:
+    return v.strip()[:mx] if isinstance(v, str) else ""
+
+
+WEAK_BELOW = 0.2
+
+
+def parse_pack(raw: str, segs: list[Segment]) -> StudyPack | None:
+    try:
+        o = _loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(o, dict):
+        return None
+    by_n = {s.n: s for s in segs}
+    dropped = 0
+    summary: list[Cited] = []
+    for it in (o.get("summary") or [])[:20] if isinstance(o.get("summary"), list) else []:
+        text, cites = _s(it.get("text") if isinstance(it, dict) else None, 600), _cites(it.get("cites") if isinstance(it, dict) else None, len(segs))
+        if text and cites:
+            summary.append(Cited(text=text, cites=cites, weak=support_ratio(text, [by_n[c] for c in cites]) < WEAK_BELOW))
+        else:
+            dropped += 1
+    explanation: list[Section] = []
+    for it in (o.get("explanation") or [])[:12] if isinstance(o.get("explanation"), list) else []:
+        if not isinstance(it, dict):
+            dropped += 1
+            continue
+        title, text, cites = _s(it.get("title"), 120), _s(it.get("text"), 2000), _cites(it.get("cites"), len(segs))
+        if title and text and cites:
+            explanation.append(Section(title=title, text=text, cites=cites, weak=support_ratio(text, [by_n[c] for c in cites]) < WEAK_BELOW))
+        else:
+            dropped += 1
+    m = o.get("map") if isinstance(o.get("map"), dict) else {}
+    nodes: list[MapNode] = []
+    depth = {"root": 0}
+    for n in (m.get("nodes") or [])[:60] if isinstance(m.get("nodes"), list) else []:
+        if not isinstance(n, dict):
+            dropped += 1
+            continue
+        nid, label, parent = _s(n.get("id"), 20), _s(n.get("label"), 60), _s(n.get("parent"), 20) or "root"
+        d = depth.get(parent, -1) + 1
+        if not nid or not label or nid in depth or parent not in depth or d > 3 or len(nodes) >= 40:
+            dropped += 1
+            continue
+        depth[nid] = d
+        nodes.append(MapNode(id=nid, label=label, parent=parent))
+    brainstorm = [b for b in (_s(x, 300) for x in (o.get("brainstorm") if isinstance(o.get("brainstorm"), list) else [])) if b][:8]
+    if not summary and not explanation:
+        return None
+    return StudyPack(summary=summary, explanation=explanation, map=StudyMap(root=_s(m.get("root"), 80) or "المحاضرة", nodes=nodes),
+                     brainstorm=brainstorm, dropped=dropped)
+
+
+class Answer(BaseModel):
+    answer: str
+    cites: list[int]
+    supported: bool
+
+
+def parse_answer(raw: str, allowed: list[Segment]) -> Answer | None:
+    try:
+        o = _loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(o, dict) or o.get("supported") is not True:
+        return None
+    allowed_n = {s.n for s in allowed}
+    cites = [c for c in _cites(o.get("cites"), max(allowed_n, default=0)) if c in allowed_n]
+    answer = _s(o.get("answer"), 3000)
+    if not answer or not cites:
+        return None
+    try:
+        return Answer(answer=answer, cites=cites, supported=True)
+    except ValidationError:
+        return None

@@ -1,0 +1,16 @@
+import { inject } from '@angular/core';
+import { Router, Routes } from '@angular/router';
+import { Api } from './api';
+
+const authed = () => inject(Api).me() ? true : inject(Router).createUrlTree(['/دخول']);
+const guest = () => inject(Api).me() ? inject(Router).createUrlTree(['/']) : true;
+const admin = () => inject(Api).me()?.user.role === 'admin' ? true : inject(Router).createUrlTree(['/']);
+
+export const routes: Routes = [
+  { path: 'دخول', canActivate: [guest], loadComponent: () => import('./pages/auth').then(m => m.LoginPage) },
+  { path: 'تسجيل', canActivate: [guest], loadComponent: () => import('./pages/auth').then(m => m.SignupPage) },
+  { path: '', canActivate: [authed], loadComponent: () => import('./pages/home').then(m => m.HomePage) },
+  { path: 'محاضرة/:id', canActivate: [authed], loadComponent: () => import('./pages/lecture').then(m => m.LecturePage) },
+  { path: 'الإدارة', canActivate: [authed, admin], loadComponent: () => import('./pages/admin').then(m => m.AdminPage) },
+  { path: '**', redirectTo: '' },
+];

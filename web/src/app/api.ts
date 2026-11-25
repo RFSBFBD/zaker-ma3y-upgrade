@@ -1,0 +1,89 @@
+import { Injectable, signal } from '@angular/core';
+
+export interface Me {
+  csrf: string;
+  user: { id: number; name: string; role: string; faculty_id: string; faculty: string; level: number; stage: string };
+  access: { state: 'trial' | 'active' | 'locked'; days_left: number | null; reason: string | null };
+  storage: { derived_bytes: number; temp_bytes: number; quota_bytes: number };
+  whatsapp_number: string;
+}
+export interface Card {
+  id: number; title: string; subject_id: number; source: string; status: string; duration_min: number;
+  error: string | null; error_ar: string | null; bytes: number; created_at: string;
+}
+export interface Cited { text: string; cites: number[]; weak?: boolean }
+export interface Section { title: string; text: string; cites: number[]; weak?: boolean }
+export interface Pack {
+  summary: Cited[]; explanation: Section[]; brainstorm: string[]; dropped?: number;
+  map: { root: string; nodes: { id: string; label: string; parent: string }[] };
+}
+export interface Msg { id: number; role: string; content: string; cites: number[]; abstained: boolean }
+export interface Detail extends Card { pack: Pack | null; transcript: string; chat: Msg[] }
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string) { super(message); }
+}
+
+@Injectable({ providedIn: 'root' })
+export class Api {
+  me = signal<Me | null>(null);
+  ready = signal(false);
+
+  private async call<T>(method: string, url: string, body?: unknown, form?: FormData): Promise<T> {
+    const headers: Record<string, string> = {};
+    const m = this.me();
+    if (m && method !== 'GET') headers['x-csrf-token'] = m.csrf;
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    const r = await fetch(url, { method, headers, body: form ?? (body !== undefined ? JSON.stringify(body) : undefined), credentials: 'same-origin' });
+    if (r.status === 204) return undefined as T;
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const d = data?.detail;
+      const code = typeof d === 'string' ? d : d?.code ?? 'error';
+      throw new ApiError(r.status, code, (typeof d === 'object' && d?.message) || MESSAGES[code] || (typeof d === 'string' ? d : 'حصل خطأ. حاول تاني.'));
+    }
+    return data as T;
+  }
+
+  async boot() {
+    try { this.me.set(await this.call<Me>('GET', '/api/me')); } catch { this.me.set(null); }
+    this.ready.set(true);
+  }
+  meta() { return this.call<{ faculties: { id: string; name: string; free_text: boolean }[]; stages: { id: string; name: string }[]; levels: number[] }>('GET', '/api/meta'); }
+  async signup(b: object) { this.me.set(await this.call<Me>('POST', '/api/auth/signup', b)); }
+  async login(b: object) { this.me.set(await this.call<Me>('POST', '/api/auth/login', b)); }
+  async logout() { await this.call('POST', '/api/auth/logout'); this.me.set(null); }
+  async refresh() { this.me.set(await this.call<Me>('GET', '/api/me')); }
+  subjects() { return this.call<{ id: number; name: string }[]>('GET', '/api/subjects'); }
+  addSubject(name: string) { return this.call<{ id: number; name: string }>('POST', '/api/subjects', { name }); }
+  lectures() { return this.call<Card[]>('GET', '/api/lectures'); }
+  lecture(id: number) { return this.call<Detail>('GET', `/api/lectures/${id}`); }
+  upload(f: FormData) { return this.call<Card>('POST', '/api/lectures', undefined, f); }
+  retry(id: number) { return this.call('POST', `/api/lectures/${id}/retry`); }
+  remove(id: number) { return this.call('DELETE', `/api/lectures/${id}`); }
+  ask(id: number, question: string) { return this.call<Msg>('POST', `/api/lectures/${id}/ask`, { question, request_id: crypto.randomUUID() }); }
+  storage() { return this.call<any>('GET', '/api/storage'); }
+  admin<T>(method: string, path: string, body?: unknown) { return this.call<T>(method, '/api/admin' + path, body); }
+}
+
+const MESSAGES: Record<string, string> = {
+  invalid_credentials: 'رقم الموبايل أو كلمة السر غلط.',
+  rate_limited: 'محاولات كتير. استنى شوية وجرب تاني.',
+  unauthenticated: 'سجل دخول الأول.',
+  csrf: 'الجلسة محتاجة تحديث. اعمل ريفريش.',
+  admin_only: 'الصفحة دي للإدارة بس.',
+  not_found: 'مش موجود.',
+};
+
+export const STATUS: Record<string, { label: string; tone: string; busy: boolean }> = {
+  queued: { label: 'في الدور', tone: 'info', busy: true },
+  transcribing: { label: 'بيتفرّغ الصوت', tone: 'info', busy: true },
+  converting: { label: 'بيتحول لنص', tone: 'info', busy: true },
+  processing: { label: 'بيتذاكر', tone: 'info', busy: true },
+  awaiting_approval: { label: 'مستني موافقة الإدارة', tone: 'warn', busy: false },
+  ready: { label: 'جاهز', tone: 'ok', busy: false },
+  failed: { label: 'فشل', tone: 'bad', busy: false },
+  needs_ai: { label: 'مستني الذكاء الاصطناعي', tone: 'warn', busy: false },
+};
+
+export function mb(n: number) { return n < 1048576 ? (n / 1024).toFixed(0) + ' ك.ب' : (n / 1048576).toFixed(n < 1048576 * 10 ? 1 : 0) + ' م.ب'; }

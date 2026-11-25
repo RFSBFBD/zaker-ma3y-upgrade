@@ -1,0 +1,87 @@
+import { Component, inject, input, OnDestroy, OnInit, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+import { Api, ApiError, Detail, mb, Msg, STATUS } from '../api';
+import { MindMap } from './mindmap';
+
+@Component({
+  selector: 'lecture-page',
+  imports: [FormsModule, RouterLink, MindMap],
+  styles: [`
+    .tabs{display:flex;gap:.4rem;flex-wrap:wrap;margin:1rem 0}
+    .tab{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:.4rem 1rem;cursor:pointer;font-weight:600}
+    .tab[aria-selected=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+    .cite{display:inline-block;min-width:1.5rem;text-align:center;font-size:.72rem;font-weight:700;background:#d8e9f7;color:#245d8f;border-radius:6px;margin:0 .15rem;cursor:pointer;border:0}
+    .weak{border-inline-start:4px solid var(--amber);padding-inline-start:.7rem}
+    .sec{padding:.9rem 0;border-top:1px solid var(--line)} .sec:first-child{border-top:0}
+    .bub{padding:.7rem 1rem;border-radius:16px;max-width:88%;white-space:pre-wrap}
+    .me{background:var(--ink);color:#fff;margin-inline-start:auto} .ai{background:#fff;border:1px solid var(--line)}
+    .chat{display:grid;gap:.6rem;margin-bottom:1rem}
+    .idea{display:flex;gap:.6rem;padding:.6rem 0}
+    .idea i{flex:none;width:1.6rem;height:1.6rem;border-radius:50%;background:var(--amber);color:#fff;display:grid;place-items:center;font-style:normal;font-weight:700;font-size:.85rem}
+    pre.seg{white-space:pre-wrap;background:#f1ead9;border-radius:12px;padding:.8rem;font-family:inherit;font-size:.92rem;max-height:340px;overflow:auto}
+  `],
+  template: `
+  <a routerLink="/" class="small">← محاضراتك</a>
+  @if (d(); as l) {
+    <div class="row" style="margin-top:.4rem"><h1 class="grow" style="margin:0">{{ l.title }}</h1>
+      <span class="pill" [class]="'pill ' + tone()">{{ label() }}</span></div>
+    @if (busy()) { <div class="note pulse" role="status">بنجهّز المحاضرة في الخلفية. تقدر تقفل الصفحة وترجع، مش هتضيع.</div> }
+    @if (l.error_ar) { <div class="err">{{ l.error_ar }}</div> }
+    @if (l.status === 'needs_ai') { <div class="note">النص جاهز، لكن خدمة الذكاء الاصطناعي لسه مش متوصلة عند الإدارة. الملخص هيتعمل أول ما تتوصل.</div> }
+    @if (l.status === 'awaiting_approval') { <div class="note">المعالجة دي كبيرة وبتستنى موافقة الإدارة.</div> }
+    @if (l.pack; as p) {
+      <div class="tabs" role="tablist">
+        @for (t of tabs; track t.id) { <button class="tab" role="tab" [attr.aria-selected]="tab() === t.id" (click)="tab.set(t.id)">{{ t.name }}</button> }
+      </div>
+      <section class="card">
+      @switch (tab()) {
+        @case ('sum') { @for (s of p.summary; track $index) { <p [class.weak]="s.weak">{{ s.text }} @for (c of s.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p> } }
+        @case ('exp') { @for (s of p.explanation; track $index) { <div class="sec" [class.weak]="s.weak"><h3>{{ s.title }}</h3><p style="margin:0">{{ s.text }} @for (c of s.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p></div> } }
+        @case ('map') { <nb-map [data]="p.map" /> }
+        @case ('ask') {
+          <div class="chat">
+            @for (m of msgs(); track m.id) { <div class="bub" [class.me]="m.role === 'user'" [class.ai]="m.role !== 'user'">{{ m.content }}
+              @if (m.cites.length) { <div style="margin-top:.3rem">@for (c of m.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</div> } </div> }
+            @if (asking()) { <div class="bub ai pulse">بيفكر…</div> }
+          </div>
+          @for (b of p.brainstorm; track $index) { <div class="idea"><i>؟</i><button class="btn ghost small" (click)="q = b">{{ b }}</button></div> }
+          <form class="row" (ngSubmit)="ask()"><input class="grow" name="q" [(ngModel)]="q" placeholder="اسأل عن حاجة في المحاضرة" style="border:1.5px solid var(--line);border-radius:12px;padding:.65rem .8rem;min-height:46px;background:#fff">
+            <button class="btn teal" [disabled]="asking() || q.trim().length < 2">اسأل</button></form>
+          @if (err()) { <div class="err">{{ err() }}</div> }
+          <p class="small muted">الإجابات من نص المحاضرة بس. لو الإجابة مش موجودة فيها هنقولك كده.</p>
+        }
+      }
+      </section>
+      @if (shown()) { <section class="card" style="margin-top:1rem"><h3>المقطع {{ shown() }} من المحاضرة</h3><pre class="seg">{{ shownText() }}</pre></section> }
+    }
+    <p class="small muted" style="margin-top:1rem">{{ mbv(l.bytes) }} من مساحتك. <button class="btn ghost small" (click)="del()">مسح المحاضرة</button></p>
+  } @else { <p class="muted pulse">بنحمّل…</p> }`,
+})
+export class LecturePage implements OnInit, OnDestroy {
+  id = input.required<string>();
+  private api = inject(Api); private router = inject(Router);
+  d = signal<Detail | null>(null); msgs = signal<Msg[]>([]); tab = signal('sum'); asking = signal(false); err = signal(''); shown = signal(0);
+  q = ''; mbv = mb; private t: any;
+  tabs = [{ id: 'sum', name: 'الملخص' }, { id: 'exp', name: 'الشرح' }, { id: 'map', name: 'خريطة المحتوى' }, { id: 'ask', name: 'اسأل وفكّر' }];
+  busy() { return STATUS[this.d()?.status ?? '']?.busy ?? false; }
+  label() { return STATUS[this.d()?.status ?? '']?.label ?? ''; }
+  tone() { return STATUS[this.d()?.status ?? '']?.tone ?? ''; }
+  shownText() {
+    const t = this.d()?.transcript ?? ''; const parts = t.split(/\n{2,}/);
+    return parts[this.shown() - 1] ?? 'المقطع مش متاح.';
+  }
+  seg(n: number) { this.shown.set(n); }
+  async ngOnInit() { await this.load(); this.poll(); }
+  ngOnDestroy() { clearTimeout(this.t); }
+  private poll() { this.t = setTimeout(async () => { if (this.busy()) await this.load(); this.poll(); }, 3000); }
+  async load() { try { const x = await this.api.lecture(+this.id()); this.d.set(x); this.msgs.set(x.chat); } catch { this.router.navigate(['/']); } }
+  async ask() {
+    const text = this.q.trim(); this.q = ''; this.err.set(''); this.asking.set(true);
+    this.msgs.update(m => [...m, { id: -Date.now(), role: 'user', content: text, cites: [], abstained: false }]);
+    try { const a = await this.api.ask(+this.id(), text); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    this.asking.set(false);
+  }
+  async del() { if (confirm('مسح المحاضرة نهائيًا؟')) { await this.api.remove(+this.id()); this.router.navigate(['/']); } }
+}
