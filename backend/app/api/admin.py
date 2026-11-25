@@ -54,10 +54,14 @@ def update_settings(body: SettingsBody, db: Session = Depends(get_db), admin: Us
     for k, v in body.values.items():
         if k not in DEFAULT_SETTINGS:
             raise HTTPException(422, f"unknown setting {k}")
-        try:
-            float(v)
-        except ValueError:
-            raise HTTPException(422, f"{k} must be a number")
+        if k == "whatsapp_number":
+            if v != "" and not (v.isascii() and v.isdigit() and 8 <= len(v) <= 15):
+                raise HTTPException(422, "whatsapp_number_invalid")
+        else:
+            try:
+                float(v)
+            except ValueError:
+                raise HTTPException(422, f"{k} must be a number")
         set_setting(db, k, v)
     _audit(db, admin, "settings_changed", {"keys": list(body.values)})
     return all_settings(db)

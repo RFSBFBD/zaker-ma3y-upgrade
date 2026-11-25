@@ -1,0 +1,72 @@
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Api } from '../api';
+import { HomePage } from './home';
+
+const ME = (state: string, wa: string, reason: string | null = null) => ({
+  csrf: 'c', user: { id: 1, name: 'طالب', role: 'student', faculty_id: 'x', faculty: 'صيدلة', level: 1, stage: 'basic' },
+  access: { state, days_left: state === 'trial' ? 2 : null, reason }, storage: { derived_bytes: 0, temp_bytes: 0, quota_bytes: 50 * 1048576 }, whatsapp_number: wa,
+}) as any;
+const card = (o: object) => ({ id: 1, title: 'محاضرة', status: 'ready', error: null, error_ar: null, bytes: 0, duration_min: 0, created_at: '', ...o });
+
+async function mount(me: any, lectures: any[], subjects = [{ id: 1, name: 'مادة' }]) {
+  const api = TestBed.inject(Api);
+  api.me.set(me);
+  vi.spyOn(api, 'lectures').mockResolvedValue(lectures as any);
+  vi.spyOn(api, 'subjects').mockResolvedValue(subjects);
+  const f = TestBed.createComponent(HomePage);
+  f.detectChanges();
+  await f.componentInstance.load();
+  f.detectChanges();
+  return { f, api, el: f.nativeElement as HTMLElement };
+}
+
+describe('HomePage', () => {
+  beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
+  afterEach(() => vi.restoreAllMocks());
+
+  it('locked account: banner, no upload box, old lectures still listed', async () => {
+    const { el } = await mount(ME('locked', '201234567890', 'trial_ended'), [card({})]);
+    expect(el.querySelector('.locked')?.textContent).toContain('التجربة خلصت');
+    expect(el.querySelector('.drop')).toBeNull();
+    expect(el.textContent).toContain('محاضرة');
+  });
+
+  it('locked account with a configured number links to wa.me with digits only', async () => {
+    const { el } = await mount(ME('locked', '+20 123 456 7890'), []);
+    const a = el.querySelector('.locked a.btn') as HTMLAnchorElement;
+    expect(a.href.startsWith('https://wa.me/201234567890?text=')).toBe(true);
+  });
+
+  it('locked account without a configured number shows no misleading link', async () => {
+    const { el } = await mount(ME('locked', ''), []);
+    expect(el.querySelector('.locked a.btn')).toBeNull();
+    expect(el.querySelector('.locked')?.textContent).toContain('لسه متظبطش');
+  });
+
+  it('trial account sees the upload box', async () => {
+    const { el } = await mount(ME('trial', ''), []);
+    expect(el.querySelector('.drop')).not.toBeNull();
+    expect(el.querySelector('.locked')).toBeNull();
+  });
+
+  it('image-only conversion failure offers the explicit accept-loss action, others offer plain retry', async () => {
+    const { el } = await mount(ME('trial', ''), [
+      card({ id: 1, title: 'أ', status: 'failed', error: 'image_content_not_converted', error_ar: 'فيه صور' }),
+      card({ id: 2, title: 'ب', status: 'needs_ai', error: 'ai_not_connected', error_ar: 'مش متوصلة' }),
+    ]);
+    const rows = [...el.querySelectorAll('.lec')].map(r => r.textContent ?? '');
+    expect(rows[0]).toContain('كمّل من غير الصور');
+    expect(rows[0]).not.toContain('أعد المحاولة');
+    expect(rows[1]).toContain('أعد المحاولة');
+  });
+
+  it('accept-loss click calls retry with accept_loss', async () => {
+    const { el, api } = await mount(ME('trial', ''), [card({ status: 'failed', error: 'image_content_not_converted', error_ar: 'x' })]);
+    const spy = vi.spyOn(api, 'retry').mockResolvedValue({} as any);
+    const b = [...el.querySelectorAll('button')].find(x => x.textContent?.includes('من غير الصور')) as HTMLButtonElement;
+    b.click();
+    expect(spy).toHaveBeenCalledWith(1, true);
+  });
+});

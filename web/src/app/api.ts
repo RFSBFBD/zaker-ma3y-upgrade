@@ -63,7 +63,7 @@ export class Api {
   lectures() { return this.call<Card[]>('GET', '/api/lectures'); }
   lecture(id: number) { return this.call<Detail>('GET', `/api/lectures/${id}`); }
   upload(f: FormData) { return this.call<Card>('POST', '/api/lectures', undefined, f); }
-  retry(id: number) { return this.call('POST', `/api/lectures/${id}/retry`); }
+  retry(id: number, acceptLoss = false) { return this.call('POST', `/api/lectures/${id}/retry${acceptLoss ? '?accept_loss=true' : ''}`); }
   remove(id: number) { return this.call('DELETE', `/api/lectures/${id}`); }
   ask(id: number, question: string) { return this.call<Msg>('POST', `/api/lectures/${id}/ask`, { question, request_id: crypto.randomUUID() }); }
   progress(id: number) { return this.call<Progress>('GET', `/api/lectures/${id}/progress`); }
@@ -75,7 +75,7 @@ export class Api {
 }
 
 const MESSAGES: Record<string, string> = {
-  bad_origin: 'الطلب جه من مصدر مش مسموح. حدّث الصفحة وجرب تاني.', not_ready: 'المحاضرة لسه مخلصتش. استنى لما تجهز.',
+  whatsapp_number_invalid: 'رقم واتساب لازم يكون أرقام بس مع كود الدولة، من غير + أو مسافات.', bad_origin: 'الطلب جه من مصدر مش مسموح. حدّث الصفحة وجرب تاني.', not_ready: 'المحاضرة لسه مخلصتش. استنى لما تجهز.',
   invalid_credentials: 'رقم الموبايل أو كلمة السر غلط.',
   rate_limited: 'محاولات كتير. استنى شوية وجرب تاني.',
   unauthenticated: 'سجل دخول الأول.',

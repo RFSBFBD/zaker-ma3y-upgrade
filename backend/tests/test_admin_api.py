@@ -102,3 +102,13 @@ def test_full_approval_journey_through_worker_with_nonempty_trace(db):
     tools = [t["tool"] for t in trace["steps"]]
     assert "generate_pack" in tools and "persist_pack" in tools and len(tools) >= 6
     assert all("text" not in t and "output" not in t for t in trace["steps"])  # no lecture content exposed
+
+
+def test_whatsapp_number_has_no_default_and_is_validated(db):
+    from app.core.settings_store import get_setting
+    make_user(db, phone="01200000021", role="admin")
+    assert get_setting(db, "whatsapp_number") == ""  # no silent fallback to anyone's personal number
+    c, h = login("01200000021")
+    for bad in ("+201234567890", "12 34", "abc", "123"):
+        assert c.put("/api/admin/settings", json={"values": {"whatsapp_number": bad}}, headers=h).status_code == 422
+    assert c.put("/api/admin/settings", json={"values": {"whatsapp_number": "201234567890"}}, headers=h).status_code == 200

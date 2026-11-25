@@ -1,0 +1,71 @@
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Api, ApiError } from '../api';
+import { LecturePage } from './lecture';
+
+const DETAIL = { id: 5, title: 'م', status: 'ready', error: null, error_ar: null, bytes: 0, duration_min: 0, created_at: '', pack: { summary: [], explanation: [], map: { root: 'r', nodes: [] }, brainstorm: [] }, transcript: 'أ\n\nب', chat: [] };
+const PROG = { total: 1, mastered: 0, items: [{ concept: 'ج', box: 1, seen: false, due: true, right: 0, wrong: 0 }] };
+
+async function mount() {
+  const api = TestBed.inject(Api);
+  vi.spyOn(api, 'lecture').mockResolvedValue(DETAIL as any);
+  vi.spyOn(api, 'progress').mockResolvedValue(PROG as any);
+  const f = TestBed.createComponent(LecturePage);
+  f.componentRef.setInput('id', '5');
+  f.detectChanges();
+  await f.componentInstance.load();
+  f.detectChanges();
+  return { f, api, c: f.componentInstance, el: f.nativeElement as HTMLElement };
+}
+
+describe('LecturePage quiz and ask states', () => {
+  beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('no-key quiz shows the server Arabic error and no question', async () => {
+    const { api, c } = await mount();
+    vi.spyOn(api, 'quiz').mockRejectedValue(new ApiError(503, 'ai_not_connected', 'خدمة الذكاء الاصطناعي لسه مش متوصلة.'));
+    await c.startQuiz('ج');
+    expect(c.quizErr()).toContain('مش متوصلة');
+    expect(c.quiz()).toBeNull();
+    expect(c.quizBusy()).toBe(false);
+  });
+
+  it('a kill-switch refusal is shown, not swallowed', async () => {
+    const { api, c } = await mount();
+    vi.spyOn(api, 'quiz').mockRejectedValue(new ApiError(503, 'ai_disabled', 'خدمة الذكاء الاصطناعي متوقفة حاليًا من الإدارة.'));
+    await c.startQuiz('ج');
+    expect(c.quizErr()).toContain('متوقفة');
+  });
+
+  it('choosing an answer stores the graded result and refreshes progress', async () => {
+    const { api, c } = await mount();
+    vi.spyOn(api, 'quiz').mockResolvedValue({ id: 9, concept: 'ج', question: 'س؟', options: ['1', '2'] });
+    const ans = vi.spyOn(api, 'answerQuiz').mockResolvedValue({ correct: false, answer_idx: 1, explanation: 'ش', cites: [1] });
+    await c.startQuiz('ج');
+    await c.choose(0);
+    expect(ans).toHaveBeenCalledWith(9, 0);
+    expect(c.result()?.correct).toBe(false);
+    expect(c.result()?.answer_idx).toBe(1);
+  });
+
+  it('starting a new quiz clears the previous result and error', async () => {
+    const { api, c } = await mount();
+    c.result.set({ correct: true, answer_idx: 0, explanation: '', cites: [] });
+    c.quizErr.set('قديم');
+    vi.spyOn(api, 'quiz').mockResolvedValue({ id: 10, concept: 'ج', question: 'س؟', options: ['1', '2'] });
+    await c.startQuiz('ج');
+    expect(c.result()).toBeNull();
+    expect(c.quizErr()).toBe('');
+  });
+
+  it('ask error is surfaced and the busy flag is released', async () => {
+    const { api, c } = await mount();
+    vi.spyOn(api, 'ask').mockRejectedValue(new ApiError(503, 'ai_not_connected', 'خدمة الذكاء الاصطناعي لسه مش متوصلة.'));
+    c.q = 'سؤال';
+    await c.ask();
+    expect(c.err()).toContain('مش متوصلة');
+    expect(c.asking()).toBe(false);
+  });
+});

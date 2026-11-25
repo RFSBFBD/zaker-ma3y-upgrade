@@ -28,7 +28,8 @@ import { Api, ApiError, Card, mb, STATUS } from '../api';
       <section class="card locked">
         <h2>الحساب مقفول</h2>
         <p>{{ m.access.reason === 'trial_ended' ? 'التجربة خلصت.' : m.access.reason === 'subscription_ended' ? 'الاشتراك خلص.' : 'الحساب مقفول من الإدارة.' }} المحاضرات القديمة لسه موجودة وتقدر تمسحها. لفتح الحساب كلمنا على واتساب.</p>
-        <a class="btn teal" [href]="wa()" target="_blank" rel="noopener">افتح واتساب</a>
+        @if (wa(); as link) { <a class="btn teal" [href]="link" target="_blank" rel="noopener">افتح واتساب</a> }
+        @else { <p class="small muted">رقم التواصل لسه متظبطش من الإدارة. جرّب تتواصل معاهم بأي طريقة تانية.</p> }
       </section>
     }
     <div class="grid" [style.margin-top.rem]="1">
@@ -69,7 +70,8 @@ import { Api, ApiError, Card, mb, STATUS } from '../api';
                 @if (l.error_ar) { <div class="small" style="color:var(--bad)">{{ l.error_ar }}</div> }
               </div>
               <span class="pill" [class]="'pill ' + tone(l)">{{ label(l) }}</span>
-              @if (l.status === 'failed' || l.status === 'needs_ai') { <button class="btn ghost small" (click)="retry(l)">أعد المحاولة</button> }
+              @if (l.error === 'image_content_not_converted') { <button class="btn ghost small" (click)="retry(l, true)">كمّل من غير الصور</button> }
+              @else if (l.status === 'failed' || l.status === 'needs_ai') { <button class="btn ghost small" (click)="retry(l)">أعد المحاولة</button> }
               <button class="btn ghost small" (click)="del(l)" aria-label="مسح">مسح</button>
             </div>
           }
@@ -101,7 +103,7 @@ export class HomePage implements OnInit, OnDestroy {
   private timer: any; private rec?: MediaRecorder; private chunks: Blob[] = []; private tick: any;
   mbv = mb;
   pct = computed(() => { const s = this.api.me()?.storage; return s ? Math.min(100, Math.round(100 * s.derived_bytes / s.quota_bytes)) : 0; });
-  wa() { const n = this.api.me()?.whatsapp_number ?? ''; return `https://wa.me/${n}?text=${encodeURIComponent('عايز أفتح حسابي في نبراس')}`; }
+  wa() { const n = (this.api.me()?.whatsapp_number ?? '').replace(/\D/g, ''); if (n.length < 8) return ''; return `https://wa.me/${n}?text=${encodeURIComponent('عايز أفتح حسابي في نبراس')}`; }
   busy(l: Card) { return STATUS[l.status]?.busy ?? false; }
   label(l: Card) { return STATUS[l.status]?.label ?? l.status; }
   tone(l: Card) { return STATUS[l.status]?.tone ?? ''; }
@@ -134,7 +136,6 @@ export class HomePage implements OnInit, OnDestroy {
     this.err.set(''); this.uploading.set(name);
     try { await this.api.upload(fd); this.title = ''; await this.load(); await this.api.refresh(); }
     catch (e) {
-      if (e instanceof ApiError && e.code === 'image_content_not_converted' && confirm(e.message + '\nتكمّل من غير الصور؟')) { await this.send(file, name, true); return; }
       this.err.set(e instanceof ApiError ? e.message : 'الرفع فشل. اتأكد من النت وحاول تاني.');
     }
     this.uploading.set('');
@@ -150,7 +151,7 @@ export class HomePage implements OnInit, OnDestroy {
     } catch { this.err.set('مقدرناش نفتح الميكروفون. اسمح بالوصول من إعدادات المتصفح.'); }
   }
   stopRec() { this.rec?.stop(); this.recording.set(false); clearInterval(this.tick); }
-  async retry(l: Card) { try { await this.api.retry(l.id); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); } }
+  async retry(l: Card, acceptLoss = false) { try { await this.api.retry(l.id, acceptLoss); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); } }
   async del(l: Card) {
     if (!confirm(`مسح «${l.title}» نهائيًا؟ الملخص والنص والمحادثة هيتمسحوا.`)) return;
     await this.api.remove(l.id); await this.load(); await this.api.refresh();

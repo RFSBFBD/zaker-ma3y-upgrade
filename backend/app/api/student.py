@@ -102,8 +102,8 @@ def lecture(lecture_id: int, db: Session = Depends(get_db), user: User = Depends
 
 
 @router.post("/lectures/{lecture_id}/retry")
-def retry(lecture_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
-    if not service.retry_lecture(db, user, lecture_id):
+def retry(lecture_id: int, accept_loss: bool = False, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    if not service.retry_lecture(db, user, lecture_id, accept_loss):
         raise HTTPException(409, "cannot_retry")
     return {"ok": True}
 

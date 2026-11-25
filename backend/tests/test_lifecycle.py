@@ -129,3 +129,59 @@ def test_concurrent_uploads_cannot_exceed_temp_quota(db, pg_url):
     db.expire_all()
     assert storage.usage(db, uid)["temp_bytes"] <= 1 * storage.MB
     assert results.count("ok") >= 1 and "temp_quota" in results
+
+
+def _mixed_pdf() -> bytes:
+    """Page 1 has text; page 2 has an image. Hand-built so the test needs no PDF library."""
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        None,
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 8 0 R /Resources << /XObject << /Im0 7 0 R >> >> >>",
+        None, None,
+    ]
+    text = b"BT /F1 12 Tf 20 250 Td (Zorb is measured in glimmers per second and is a fictional unit.) Tj ET"
+    img = b"\xff\x00\x00" * 4
+    streams = {4: (b"", text), 7: (b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 ", img), 8: (b"", b"q 100 0 0 100 20 20 cm /Im0 Do Q")}
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n".encode()
+        if o is None:
+            d, body = streams[i]
+            out += b"<< " + d + f"/Length {len(body)} >>\nstream\n".encode() + body + b"\nendstream"
+        else:
+            out += o
+        out += b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Root 1 0 R /Size {len(objs) + 1} >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
+
+
+def test_mixed_pdf_fails_until_student_accepts_image_loss_then_converts(db):
+    u = make_user(db)
+    s = subj(db, u)
+    lec, _ = service.ingest(db, u, s.id, "mixed", _mixed_pdf())
+    db.commit()
+    while worker.run_once(db, None):
+        pass
+    db.refresh(lec)
+    assert lec.status == "failed" and lec.error == "image_content_not_converted"
+    assert service.retry_lecture(db, u, lec.id, accept_loss=False)  # plain retry cannot succeed
+    db.commit()
+    while worker.run_once(db, None):
+        pass
+    db.refresh(lec)
+    assert lec.error == "image_content_not_converted"
+    assert service.retry_lecture(db, u, lec.id, accept_loss=True)
+    db.commit()
+    while worker.run_once(db, None):
+        pass
+    db.refresh(lec)
+    assert lec.error != "image_content_not_converted" and "Zorb" in lec.transcript

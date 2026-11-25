@@ -68,7 +68,7 @@ def ingest(db: Session, user: User, subject_id: int, title: str, data: bytes, ac
     return lec, True
 
 
-def retry_lecture(db: Session, user: User, lecture_id: int) -> bool:
+def retry_lecture(db: Session, user: User, lecture_id: int, accept_loss: bool = False) -> bool:
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status not in ("failed", "needs_ai"):
         return False
@@ -80,6 +80,8 @@ def retry_lecture(db: Session, user: User, lecture_id: int) -> bool:
     if not up or not up.temp_path:
         return False  # the original is gone (retention ended): the student must upload again
     up.status, up.error, up.retain_until = "stored", None, None
+    if accept_loss:
+        up.accept_loss = True  # the student agreed that images are not kept
     lec.status, lec.error = "queued", None
     enqueue(db, "convert_lecture", {"upload_id": up.id, "lecture_id": lec.id}, f"convert:{up.id}:{datetime.now(timezone.utc).timestamp()}")
     return True
