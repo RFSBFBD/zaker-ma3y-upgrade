@@ -79,6 +79,7 @@ class Cited(BaseModel):
     text: str = Field(max_length=600)
     cites: list[int]
     weak: bool = False
+    important: bool = False
 
 
 class Section(BaseModel):
@@ -142,7 +143,7 @@ def parse_pack(raw: str, segs: list[Segment]) -> StudyPack | None:
     for it in (o.get("summary") or [])[:20] if isinstance(o.get("summary"), list) else []:
         text, cites = _s(it.get("text") if isinstance(it, dict) else None, 600), _cites(it.get("cites") if isinstance(it, dict) else None, len(segs))
         if text and cites:
-            summary.append(Cited(text=text, cites=cites, weak=support_ratio(text, [by_n[c] for c in cites]) < WEAK_BELOW))
+            summary.append(Cited(text=text, cites=cites, important=bool(isinstance(it, dict) and it.get('important') is True), weak=support_ratio(text, [by_n[c] for c in cites]) < WEAK_BELOW))
         else:
             dropped += 1
     explanation: list[Section] = []

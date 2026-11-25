@@ -5,15 +5,18 @@ import { T } from '../i18n';
 import { Api, ApiError, Emphasis, ExamCard, INTENT_LABEL, Detail, mb, Msg, Progress, Quiz, STATUS } from '../api';
 import { MindMap } from './mindmap';
 import { Prefs } from '../i18n';
+import { NotesPopup } from './notes-popup';
 
 @Component({
   selector: 'lecture-page',
-  imports: [FormsModule, RouterLink, MindMap, T],
+  imports: [FormsModule, RouterLink, MindMap, T, NotesPopup],
   styles: [`
     .tabs{display:flex;gap:.4rem;flex-wrap:wrap;margin:1rem 0}
     .tab{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:.4rem 1rem;cursor:pointer;font-weight:600}
     .tab[aria-selected=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
     .cite{display:inline-block;min-width:1.5rem;text-align:center;font-size:.72rem;font-weight:700;background:#d8e9f7;color:#245d8f;border-radius:6px;margin:0 .15rem;cursor:pointer;border:0}
+    mark.key{background:#ffd9d6;color:#7a1410;padding:.05rem .25rem;border-radius:4px}
+    .keytag{font-size:.72rem;font-weight:700;color:#9b1c14;margin-inline-end:.3rem}
     .weak{border-inline-start:4px solid var(--amber);padding-inline-start:.7rem}
     .crow{display:grid;gap:.25rem;padding:.8rem 0;border-top:1px solid var(--line)} .crow:first-of-type{border-top:0}
     .cname{font-weight:700;font-size:1.05rem}
@@ -36,14 +39,18 @@ import { Prefs } from '../i18n';
     @if (l.status === 'needs_ai') { <div class="note">{{ 'النص جاهز، لكن خدمة الذكاء الاصطناعي لسه مش متوصلة عند الإدارة. الملخص هيتعمل أول ما تتوصل.' | t:'The text is ready, but the AI service is not connected by the admin yet. The summary will be made as soon as it is.' }}</div> }
     @if (l.status === 'awaiting_approval') { <div class="note">{{ 'المعالجة دي كبيرة وبتستنى موافقة الإدارة.' | t:'This job is large and is waiting for admin approval.' }}</div> }
     @if (l.pack; as p) {
+      <div class="row small" style="margin-top:.8rem"><label for="xl">{{ 'لغة الشرح' | t:'Explanation language' }}</label>
+        <select id="xl" [ngModel]="xlang()" (ngModelChange)="setXlang($event)" name="xl"><option value="">{{ 'زي المحاضرة' | t:'Same as the lecture' }}</option><option value="en">English</option><option value="ar">العربية الفصحى</option><option value="egy">عامية مصرية</option></select>
+        <span class="muted">{{ 'المصطلحات والأسماء بتفضل زي ما هي.' | t:'Terms and names stay as they are.' }}</span></div>
       <div class="tabs" role="tablist">
         @for (t of tabs; track t.id) { <button class="tab" role="tab" [attr.aria-selected]="tab() === t.id" (click)="pickTab(t.id)">{{ t.name | t:t.en }}</button> }
       </div>
       <section class="card">
       @switch (tab()) {
-        @case ('sum') { @for (s of p.summary; track $index) { <p [class.weak]="s.weak">{{ s.text }} @for (c of s.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p> } }
+        @case ('sum') { @for (s of p.summary; track $index) { <p [class.weak]="s.weak">@if (s.important) { <mark class="key"><span class="keytag">★ {{ 'مهم' | t:'Important' }}</span>{{ s.text }}</mark> } @else { {{ s.text }} } @for (c of s.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p> } }
         @case ('exp') { @for (s of p.explanation; track $index) { <div class="sec" [class.weak]="s.weak"><h3>{{ s.title }}</h3><p style="margin:0">{{ s.text }} @for (c of s.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p>
-          <button class="btn ghost small" style="margin-top:.4rem" (click)="unclear($index)" [disabled]="asking()">{{ 'الجزء ده مش واضح' | t:'This part is unclear' }}</button></div> }
+          <button class="btn ghost small" style="margin-top:.4rem" (click)="unclear($index)" [disabled]="asking()">{{ 'الجزء ده مش واضح' | t:'This part is unclear' }}</button>
+          @if (xlang()) { <button class="btn ghost small" style="margin-top:.4rem" (click)="explainIn($index)" [disabled]="asking()">{{ 'اشرح الجزء ده باللغة المختارة' | t:'Explain this part in the chosen language' }}</button> }</div> }
           @if (err()) { <div class="err" role="alert">{{ err() }}</div> } }
         @case ('map') {
           <nb-map [data]="p.map" />
@@ -126,6 +133,7 @@ import { Prefs } from '../i18n';
       </section>
       @if (shown()) { <section class="card" style="margin-top:1rem"><h3>{{ 'المقطع' | t:'Passage' }} {{ shown() }} {{ 'من المحاضرة' | t:'of the lecture' }}</h3><pre class="seg">{{ shownText() }}</pre></section> }
     }
+    @if (l.pack) { <nb-notes-popup [lecture]="l.id" /> }
     <p class="small muted" style="margin-top:1rem">{{ mbv(l.bytes) }} {{ 'من مساحتك.' | t:'of your storage.' }} <button class="btn ghost small" (click)="del()">{{ 'مسح المحاضرة' | t:'Delete lecture' }}</button></p>
   } @else { <p class="muted pulse">{{ 'بنحمّل…' | t:'Loading…' }}</p> }`,
 })
@@ -173,11 +181,19 @@ export class LecturePage implements OnInit, OnDestroy {
   }
   async dropExam(x: ExamCard) { await this.api.deleteExam(x.id); await this.loadExams(); await this.api.refresh(); }
   pickTab(id: string) { this.tab.set(id); if (id === 'exams') this.loadExams(); }
+  xlang = signal<string>((() => { try { const v = localStorage.getItem('nb.xlang'); return v === 'en' || v === 'ar' || v === 'egy' ? v : ''; } catch { return ''; } })());
+  setXlang(v: string) { this.xlang.set(v); try { localStorage.setItem('nb.xlang', v); } catch { /* ignore */ } }
+  async explainIn(i: number) {
+    this.err.set(''); this.asking.set(true);
+    try { const a = await this.api.explain(+this.id(), i, this.xlang()); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]); this.tab.set('ask'); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    this.asking.set(false);
+  }
   checkConcept = signal<string | null>(null);
   async unclear(i: number) {
     this.err.set(''); this.asking.set(true); this.checkConcept.set(null);
     try {
-      const a = await this.api.clarify(+this.id(), i);
+      const a = await this.api.clarify(+this.id(), i, this.xlang());
       this.msgs.update(m => [...m, { ...a, role: 'assistant' }]); this.tab.set('ask');
       if (a.concept && !a.abstained) this.checkConcept.set(a.concept);
       this.prog.set(await this.api.progress(+this.id())); await this.refreshNext();
@@ -194,7 +210,7 @@ export class LecturePage implements OnInit, OnDestroy {
     const text = this.q.trim(); this.q = ''; this.err.set(''); this.asking.set(true);
     this.msgs.update(m => [...m, { id: -Date.now(), role: 'user', content: text, cites: [], abstained: false }]);
     try {
-      const a = await this.api.ask(+this.id(), text); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]);
+      const a = await this.api.ask(+this.id(), text, this.xlang()); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]);
       if (a.action === 'quiz' && a.concept) { this.tab.set('prog'); this.asking.set(false); await this.startQuiz(a.concept); return; }
     }
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }

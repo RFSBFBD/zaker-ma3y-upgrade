@@ -111,7 +111,7 @@ export class NotebookPage implements OnInit {
   open(n: NoteCard) { this.cur.set(n); this.title.set(n.title); this.body.set(n.body); this.msg.set(''); this.err.set(''); this.drawn.set(false); queueMicrotask(() => this.clear()); }
   async newNote() { const n = await this.run(() => this.api.createNote('', '')); if (n) { await this.reload(); this.open(n); } }
   private merge(n: NoteCard) { this.notes.update(l => l.map(x => x.id === n.id ? n : x)); this.cur.set(n); }
-  async save() { const c = this.cur(); if (!c) return; const n = await this.run(() => this.api.saveNote(c.id, this.title(), this.body())); if (n) { this.merge(n); this.msg.set('اتحفظت. / Saved.'); } }
+  async save() { const c = this.cur(); if (!c) return; const n = await this.run(() => this.api.saveNote(c.id, this.title(), this.body(), c.lecture_id)); if (n) { this.merge(n); this.msg.set('اتحفظت. / Saved.'); } }
   async remove() { const c = this.cur(); if (!c) return; if (await this.run(() => this.api.deleteNote(c.id)) === undefined && this.err()) return; this.cur.set(null); await this.reload(); }
   async dropImg(i: NoteImg) { const c = this.cur(); if (!c) return; await this.run(() => this.api.deleteNoteImage(c.id, i.id)); await this.reload(); }
   zoom(i: NoteImg) { this.big.set(i); queueMicrotask(() => this.dlg?.nativeElement.showModal()); }

@@ -12,7 +12,7 @@ export interface Card {
   id: number; title: string; subject_id: number; source: string; status: string; duration_min: number;
   error: string | null; error_ar: string | null; bytes: number; created_at: string;
 }
-export interface Cited { text: string; cites: number[]; weak?: boolean }
+export interface Cited { text: string; cites: number[]; weak?: boolean; important?: boolean }
 export interface Section { title: string; text: string; cites: number[]; weak?: boolean }
 export interface Pack {
   summary: Cited[]; explanation: Section[]; brainstorm: string[]; dropped?: number;
@@ -70,9 +70,10 @@ export class Api {
   upload(f: FormData) { return this.call<Card>('POST', '/api/lectures', undefined, f); }
   retry(id: number, acceptLoss = false) { return this.call('POST', `/api/lectures/${id}/retry${acceptLoss ? '?accept_loss=true' : ''}`); }
   remove(id: number) { return this.call('DELETE', `/api/lectures/${id}`); }
-  ask(id: number, question: string) { return this.call<Msg>('POST', `/api/lectures/${id}/ask`, { question, request_id: crypto.randomUUID() }); }
+  ask(id: number, question: string, lang = '') { return this.call<Msg>('POST', `/api/lectures/${id}/ask`, { question, lang: lang || null, request_id: crypto.randomUUID() }); }
+  explain(id: number, section: number, lang: string) { return this.call<Msg>('POST', `/api/lectures/${id}/explain`, { section, lang, request_id: crypto.randomUUID() }); }
   next(id: number) { return this.call<{ next: { concept: string; reason: string; level: string; box: number } | null }>('GET', `/api/lectures/${id}/next`); }
-  clarify(id: number, section: number) { return this.call<Msg & { concept: string | null }>('POST', `/api/lectures/${id}/clarify`, { section, request_id: crypto.randomUUID() }); }
+  clarify(id: number, section: number, lang = '') { return this.call<Msg & { concept: string | null }>('POST', `/api/lectures/${id}/clarify`, { section, lang: lang || null, request_id: crypto.randomUUID() }); }
   exams() { return this.call<ExamCard[]>('GET', '/api/exams'); }
   addExam(b: { subject_id: number; title: string; lecturer: string; body: string }) { return this.call<ExamCard>('POST', '/api/exams', b); }
   deleteExam(id: number) { return this.call('DELETE', `/api/exams/${id}`); }
@@ -83,8 +84,8 @@ export class Api {
   answerQuiz(qid: number, choice: number) { return this.call<{ correct: boolean; answer_idx: number; explanation: string; cites: number[] }>('POST', `/api/quiz/${qid}/answer`, { choice }); }
   storage() { return this.call<any>('GET', '/api/storage'); }
   notes() { return this.call<NoteCard[]>('GET', '/api/notes'); }
-  createNote(title: string, body: string) { return this.call<NoteCard>('POST', '/api/notes', { title, body }); }
-  saveNote(id: number, title: string, body: string) { return this.call<NoteCard>('PUT', `/api/notes/${id}`, { title, body }); }
+  createNote(title: string, body: string, lecture_id: number | null = null) { return this.call<NoteCard>('POST', '/api/notes', { title, body, lecture_id }); }
+  saveNote(id: number, title: string, body: string, lecture_id: number | null = null) { return this.call<NoteCard>('PUT', `/api/notes/${id}`, { title, body, lecture_id }); }
   deleteNote(id: number) { return this.call('DELETE', `/api/notes/${id}`); }
   addNoteImage(id: number, kind: 'drawing' | 'image', file: Blob, name: string) {
     const f = new FormData(); f.append('kind', kind); f.append('file', file, name);
@@ -113,7 +114,7 @@ const MESSAGES: Record<string, string> = {
   note_not_found: 'الملاحظة مش موجودة.', note_too_long: 'الملاحظة أطول من الحد المسموح.', too_many_notes: 'وصلت للحد الأقصى من الملاحظات.',
   too_many_images: 'الملاحظة دي وصلت للحد الأقصى من الصور (10).', image_too_large: 'الصورة أكبر من 1.5 م.ب.', unsupported_image: 'المدعوم صور PNG أو JPEG أو WebP بس.',
   quota_exceeded: 'مساحتك مش مكفية. امسح حاجة قديمة.', bad_kind: 'نوع غير صالح.',
-  exam_title: 'عنوان الامتحان لازم يكون من حرفين لـ120 حرف.', exam_body_size: 'نص الامتحان لازم يكون من 20 لـ60 ألف حرف.', too_many_exams: 'وصلت للحد الأقصى من الامتحانات (20).', exam_not_found: 'الامتحان مش موجود.', subject_not_found: 'المادة مش موجودة.', unknown_section: 'الجزء ده مش موجود.',
+  exam_title: 'عنوان الامتحان لازم يكون من حرفين لـ120 حرف.', exam_body_size: 'نص الامتحان لازم يكون من 20 لـ60 ألف حرف.', too_many_exams: 'وصلت للحد الأقصى من الامتحانات (20).', exam_not_found: 'الامتحان مش موجود.', subject_not_found: 'المادة مش موجودة.', unknown_section: 'الجزء ده مش موجود.', unknown_language: 'اللغة دي مش متاحة.',
   unknown_concept: 'المفهوم ده مش في خريطة المحاضرة.',
 };
 

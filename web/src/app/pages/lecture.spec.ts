@@ -109,6 +109,19 @@ describe('LecturePage illustrations', () => {
     expect(c.err()).toContain('مش متوصلة'); expect(c.checkConcept()).toBeNull();
   });
 
+  it('explanation language: choice is stored, sent with explain/clarify/ask, and an error is shown', async () => {
+    const { api, c } = await mount();
+    c.setXlang('egy'); expect(localStorage.getItem('nb.xlang')).toBe('egy');
+    const ex = vi.spyOn(api, 'explain').mockResolvedValue({ id: 3, role: 'assistant', content: 'شرح', cites: [1], abstained: false } as any);
+    await c.explainIn(0);
+    expect(ex).toHaveBeenCalledWith(5, 0, 'egy'); expect(c.tab()).toBe('ask'); expect(c.msgs().at(-1)?.content).toBe('شرح');
+    const cl = vi.spyOn(api, 'clarify').mockResolvedValue({ id: 4, role: 'assistant', content: 'x', cites: [1], abstained: true, concept: null } as any);
+    await c.unclear(0); expect(cl).toHaveBeenCalledWith(5, 0, 'egy');
+    vi.spyOn(api, 'explain').mockRejectedValue(new ApiError(422, 'ai_not_connected', 'مش متوصلة'));
+    await c.explainIn(0); expect(c.err()).toContain('مش متوصلة');
+    c.setXlang('');
+  });
+
   it('past exams: add clears the form and reloads; a refusal keeps the text and shows the message', async () => {
     const { api, c } = await mount();
     const add = vi.spyOn(api, 'addExam').mockResolvedValue({ id: 1, subject_id: 1, title: 't', lecturer: '', chars: 30, questions: 2 });

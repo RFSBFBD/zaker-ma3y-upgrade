@@ -55,6 +55,7 @@ class SubjectBody(BaseModel):
 class AskBody(BaseModel):
     question: str
     request_id: str
+    lang: str | None = None
 
 
 @router.get("/subjects")
@@ -125,14 +126,14 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
-    from ..learning import adaptive, intent as intents, mastery as mastery_mod
+    from ..learning import adaptive, intent as intents, mastery as mastery_mod, lang as lang_mod
     intent = intents.classify(q)
     if intent == "quiz_me":  # no model call: route to the adaptive quiz on the weakest concept
         nxt = adaptive.next_concept(mastery_mod.progress(db, user.id, lec)["items"])
         if not nxt:
             raise HTTPException(422, {"code": "no_concepts", "message": "مفيش مفاهيم في المحاضرة دي لسه."})
         return {"id": 0, "content": "تمام، هنختبرك على المفهوم ده.", "cites": [], "abstained": False, "intent": "quiz_me", "action": "quiz", "concept": nxt["concept"]}
-    run = run_goal(db, get_provider(), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": intent})
+    run = run_goal(db, get_provider(), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
         raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
@@ -256,6 +257,7 @@ def answer_quiz(item_id: int, body: ChoiceBody, db: Session = Depends(get_db), u
 class ClarifyBody(BaseModel):
     section: int
     request_id: str
+    lang: str | None = None
 
 
 @router.post("/lectures/{lecture_id}/clarify")
@@ -274,14 +276,39 @@ def clarify(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), u
     if not 0 <= body.section < len(secs):
         raise HTTPException(422, "unknown_section")
     sec = secs[body.section]
-    from ..learning import clarify as clarify_mod, mastery as mastery_mod
+    from ..learning import clarify as clarify_mod, mastery as mastery_mod, lang as lang_mod
     items = mastery_mod.progress(db, user.id, lec)["items"]
     concept = clarify_mod.pick_concept(sec.get("title", ""), sec.get("text", ""), [i["concept"] for i in items])
     if concept:
         mastery_mod.record(db, user.id, lec, concept, False)
     q = f"بسّطلي الجزء ده من الشرح: {sec.get('title', '')}"[:600]
-    run = run_goal(db, get_provider(), user, "answer", f"clarify:{user.id}:{lecture_id}:{body.section}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": "simplify"})
+    run = run_goal(db, get_provider(), user, "answer", f"clarify:{user.id}:{lecture_id}:{body.section}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": "simplify", "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
         raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
     return {"id": last.id, "content": last.content, "cites": last.cites, "abstained": last.abstained, "intent": "simplify", "concept": concept}
+
+
+@router.post("/lectures/{lecture_id}/explain")
+def explain_section(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """Re-explain one stored explanation section in the language the student chose. Grounded, cited, abstains if unsupported.
+    Does not touch mastery. Needs a connected AI provider; without one it fails with ai_not_connected."""
+    from ..learning import lang as lang_mod
+    if not lang_mod.clean(body.lang):
+        raise HTTPException(422, "unknown_language")
+    if not rate_limit(db, f"ask:{user.id}", 30, 60):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    lec = db.get(Lecture, lecture_id)
+    if not lec or lec.user_id != user.id or lec.status != "ready" or not lec.pack:
+        raise HTTPException(404, "not_found")
+    secs = lec.pack.get("explanation", [])
+    if not 0 <= body.section < len(secs):
+        raise HTTPException(422, "unknown_section")
+    q = f"اشرحلي الجزء ده: {secs[body.section].get('title', '')}"[:600]
+    run = run_goal(db, get_provider(), user, "answer", f"explain:{user.id}:{lecture_id}:{body.section}:{body.lang}:{body.request_id[:60]}", lecture_id,
+                   {"question": q, "intent": "explain", "lang": body.lang})
+    if run.status == "failed":
+        raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
+    last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
+    return {"id": last.id, "content": last.content, "cites": last.cites, "abstained": last.abstained, "intent": "explain"}

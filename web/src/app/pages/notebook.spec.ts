@@ -19,7 +19,7 @@ describe('NotebookPage', () => {
     const s = vi.spyOn(api, 'saveNote').mockResolvedValue({ ...NOTE, body: 'new' });
     c.notes.set([NOTE]); c.cur.set(NOTE); c.title.set('t2'); c.body.set('new');
     await c.save();
-    expect(s).toHaveBeenCalledWith(5, 't2', 'new'); expect(c.msg()).toContain('Saved'); expect(c.err()).toBe('');
+    expect(s).toHaveBeenCalledWith(5, 't2', 'new', null); expect(c.msg()).toContain('Saved'); expect(c.err()).toBe('');
   });
   it('a refused save shows the server message and no confirmation', async () => {
     vi.spyOn(api, 'saveNote').mockRejectedValue(new ApiError(409, 'quota_exceeded', 'مساحتك مش مكفية.'));
