@@ -21,7 +21,7 @@ import { Logo } from './logo';
   `,
   styles: [`
     .top{display:flex;align-items:center;gap:.8rem;padding:.7rem clamp(1rem,4vw,2.5rem);position:sticky;top:0;z-index:5;
-      background:rgba(247,242,232,.85);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+      background:#f7f2e8;border-bottom:1px solid var(--line)}
     .brand{display:flex;align-items:center;gap:.5rem;text-decoration:none;color:var(--ink);font-size:1.25rem}
     main{max-width:1100px;margin:0 auto;padding:1.2rem clamp(1rem,4vw,2rem) 3rem}
     .foot{text-align:center;padding:1.5rem 1rem 2rem;max-width:720px;margin:0 auto}
