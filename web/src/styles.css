@@ -1,7 +1,7 @@
 :root{
   --ink:#10202f; --ink2:#1c3347; --paper:#f7f2e8; --card:#fffdf8; --line:#e3dac7;
-  --teal:#0e7c73; --teal2:#0a5c55; --coral:#e2552d; --amber:#f0a61f; --sky:#3f8fd2; --plum:#7a4b94;
-  --ok:#1f8a4c; --warn:#b96d00; --bad:#c0392b; --mute:#6b7785;
+  --teal:#0e7c73; --teal2:#0a5c55; --coral:#c4411a; --amber:#f0a61f; --sky:#3f8fd2; --plum:#7a4b94;
+  --ok:#1f8a4c; --warn:#b96d00; --bad:#c0392b; --mute:#55606d;
   --r:18px; --shadow:0 1px 0 #fff inset,0 10px 30px -14px rgba(16,32,47,.35);
   font-family:"Segoe UI","Noto Sans Arabic","Tahoma","Arial",system-ui,sans-serif;
 }

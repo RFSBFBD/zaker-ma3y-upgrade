@@ -86,7 +86,7 @@ import { Api, ApiError, Card, mb, STATUS } from '../api';
         </section>
         <section class="card">
           <h3>المساحة</h3>
-          <div class="bar" role="progressbar" [attr.aria-valuenow]="pct()" aria-valuemin="0" aria-valuemax="100"><i [style.width.%]="pct()"></i></div>
+          <div class="bar" role="progressbar" aria-label="المساحة المستخدمة" [attr.aria-valuenow]="pct()" aria-valuemin="0" aria-valuemax="100"><i [style.width.%]="pct()"></i></div>
           <p class="small" style="margin:.4rem 0 0">{{ mbv(m.storage.derived_bytes) }} من {{ mbv(m.storage.quota_bytes) }}</p>
           <p class="small muted" style="margin:.2rem 0 0">بنحتفظ بالنص والملخص بس. الأصل بيتمسح بعد التحويل.</p>
         </section>

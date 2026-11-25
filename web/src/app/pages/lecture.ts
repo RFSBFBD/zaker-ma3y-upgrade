@@ -49,7 +49,7 @@ import { MindMap } from './mindmap';
           @if (nextHint(); as nx) { <div class="note" role="status"><b>الأنسب دلوقتي:</b> {{ nx.concept }} <span class="small muted">({{ reasonText(nx.reason) }} · مستوى {{ levelText(nx.level) }})</span> <button class="btn ghost small" (click)="startQuiz(nx.concept)">اختبرني فيه</button></div> }
           @if (prog(); as g) {
             <p>قيّمت نفسك إنك فاهم <b>{{ g.mastered }}</b> من {{ g.total }} مفهوم. ده تقييم ذاتي منك، مش قياس لمستواك. المفاهيم اللي محتاجة مراجعة بتظهر الأول.</p>
-            <div class="bar" style="margin-bottom:1rem"><i [style.width.%]="g.total ? 100 * g.mastered / g.total : 0"></i></div>
+            <div class="bar" role="progressbar" aria-label="المفاهيم اللي فهمتها" [attr.aria-valuenow]="g.total ? 100 * g.mastered / g.total : 0" aria-valuemin="0" aria-valuemax="100" style="margin-bottom:1rem"><i [style.width.%]="g.total ? 100 * g.mastered / g.total : 0"></i></div>
             @for (i of g.items; track i.concept) {
               <div class="crow">
                 <div class="cname">{{ i.concept }}</div>

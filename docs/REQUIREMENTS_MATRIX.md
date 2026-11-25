@@ -31,3 +31,9 @@ Last updated at the commit that adds this file. Counts: see the commit message /
 
 ## Remaining before any launch claim
 Real-provider test (key via vault after terms review), container smoke on the latest schema, real-mic and Safari recorder test, WhatsApp contact decision, hosting + HTTPS + backups, phone verification and password reset (channel + cost decision), generated illustrations (paid-tier decision), security/accessibility/load checks (see next section when run).
+
+## Scoped local checks (single machine, no real AI, not an audit)
+- Route authz sweep (tests/test_security_sweep.py): every API route refuses anonymous callers; admin routes refuse students; writes need CSRF; cookie HttpOnly + SameSite=Lax; identical login errors. API docs are off unless MSP_ENABLE_DOCS=1.
+- Accessibility: axe-core (WCAG2 A/AA, 390px) on login, signup, home, account, lecture (summary/map/ask/progress) and admin: 0 automated violations after contrast and progressbar-label fixes. NOT done: manual screen-reader testing, keyboard-only audit, other viewports.
+- Load: 1 CPU sandbox, local, threaded client, local demo server. 50 concurrent: /api/health ~2500 req/s; /api/me ~390 req/s p95 187ms; /api/lectures ~540 req/s p95 143ms; 0 errors. NOT done: real network, Postgres, worker under load, real AI latency, upload load.
+- NOT done: penetration test, dependency audit, TLS/headers at the API layer (nginx only).

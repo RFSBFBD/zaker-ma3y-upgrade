@@ -10,7 +10,8 @@ from .core.config import get_settings
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="med-study-platform", docs_url="/api/docs", openapi_url="/api/openapi.json")
+    docs = os.environ.get("MSP_ENABLE_DOCS") == "1"  # API docs are off unless explicitly enabled
+    app = FastAPI(title="med-study-platform", docs_url="/api/docs" if docs else None, openapi_url="/api/openapi.json" if docs else None)
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in get_settings().cors_origins.split(",") if o.strip()],
                        allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
     app.include_router(auth.router)
