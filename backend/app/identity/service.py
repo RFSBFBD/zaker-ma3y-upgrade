@@ -103,7 +103,11 @@ def destroy_session(db: Session, token: str) -> None:
 
 
 def tombstone_key(phone: str) -> str:
-    return "d:" + sha256("tombstone:" + phone)[:16]
+    # Keyed (HMAC) so the small phone-number space cannot be brute-forced from a database leak alone.
+    import hmac, hashlib
+    from ..core.config import Settings
+    key = Settings().tombstone_secret.encode()
+    return "d:" + hmac.new(key, phone.encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def update_profile(db: Session, user: User, name: str, faculty_id: str, faculty_other: str | None, level: int, stage: str) -> None:

@@ -15,3 +15,7 @@
 | Manual reset by an admin through the WhatsApp unlock contact | No new service | Needs the unlock contact decision first | Social-engineering risk, does not scale, does not verify the number |
 
 No option is chosen. The owner decides the channel and whether paid per-message costs are acceptable.
+
+## Deletion tombstone (UNRESOLVED privacy decision, do not deploy as-is)
+Now: after self-deletion we keep a keyed (HMAC-SHA256, MSP_TOMBSTONE_SECRET) token of the phone number plus trial/subscription dates, so deleting and re-signing up does not reset the trial. The token is not reversible without the secret, but it is still a persistent identifier.
+Open: retention length (e.g. purge once the trial window and any paid period have ended), whether to keep it at all, and what the user is told. The secret must be set in production and rotated only with a plan (rotation drops the match). Not decided by the owner.

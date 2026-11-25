@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     # Provider key. Absent => the app reports "AI not connected" and never fabricates output.
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.1-flash-lite"
+    # LAUNCH BLOCKER: must be set to a long random secret in prod. The retention policy itself is an undecided product/privacy choice.
+    tombstone_secret: str = "dev-only-not-a-secret"
     ai_tier: str = "free"  # "free" | "paid": the free tier may be used by Google to improve products.
 
 
