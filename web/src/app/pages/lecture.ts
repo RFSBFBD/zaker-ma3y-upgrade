@@ -41,7 +41,10 @@ import { MindMap } from './mindmap';
       @switch (tab()) {
         @case ('sum') { @for (s of p.summary; track $index) { <p [class.weak]="s.weak">{{ s.text }} @for (c of s.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p> } }
         @case ('exp') { @for (s of p.explanation; track $index) { <div class="sec" [class.weak]="s.weak"><h3>{{ s.title }}</h3><p style="margin:0">{{ s.text }} @for (c of s.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p></div> } }
-        @case ('map') { <nb-map [data]="p.map" /> }
+        @case ('map') {
+          <nb-map [data]="p.map" />
+          @if (!illustrationsOn()) { <div class="note" role="status" style="margin-top:1rem"><b>رسومات توضيحية مولّدة:</b> مش متاحة دلوقتي. الخريطة اللي فوق مرسومة بالكود من محتوى المحاضرة ومش بديل عن رسم طبي حقيقي. رجّع للمراجع المعتمدة في أي شكل أو تشريح.</div> }
+        }
         @case ('prog') {
           @if (nextHint(); as nx) { <div class="note" role="status"><b>الأنسب دلوقتي:</b> {{ nx.concept }} <span class="small muted">({{ reasonText(nx.reason) }} · مستوى {{ levelText(nx.level) }})</span> <button class="btn ghost small" (click)="startQuiz(nx.concept)">اختبرني فيه</button></div> }
           @if (prog(); as g) {
@@ -122,6 +125,7 @@ export class LecturePage implements OnInit, OnDestroy {
     const q = this.quiz(); if (!q) return;
     try { this.result.set(await this.api.answerQuiz(q.id, i)); this.prog.set(await this.api.progress(+this.id())); await this.refreshNext(); } catch (e) { this.quizErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
   }
+  illustrationsOn() { return !!this.api.me()?.capabilities?.illustrations; }
   intentLabel(i: string) { return INTENT_LABEL[i] ?? i; }
   nextHint = signal<{ concept: string; reason: string; level: string } | null>(null);
   reasonText(r: string) { return ({ never_seen: 'لسه ما بدأتش فيه', missed_recently: 'غلطت فيه قريب', due_for_review: 'جه ميعاد مراجعته', all_caught_up: 'كل حاجة متراجعة' } as Record<string, string>)[r] ?? r; }

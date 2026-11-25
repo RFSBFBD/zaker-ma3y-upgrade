@@ -83,3 +83,18 @@ def get_provider() -> AiProvider | None:
     """None when no key is configured: the app then says 'AI not connected' and fabricates nothing."""
     s = get_settings()
     return GeminiProvider(s.gemini_api_key, s.gemini_model) if s.gemini_api_key else None
+
+
+class ImageProvider(Protocol):
+    """Contract for generated educational illustrations. NO adapter exists yet: see docs/ILLUSTRATIONS.md.
+    An adapter must return PNG/WebP bytes and the cost it actually incurred; it must never be called without
+    the admin cost gate (a per-image approval and a daily cap) and must never receive student-uploaded images."""
+    name: str
+
+    def estimate_cost(self) -> float: ...
+    def generate_image(self, prompt: str) -> tuple[bytes, str, float]: ...  # (bytes, mime, cost_usd)
+
+
+def get_image_provider() -> ImageProvider | None:
+    """Always None until a real adapter is built and approved. The UI then shows an honest unavailable state."""
+    return None

@@ -85,3 +85,14 @@ describe('LecturePage quiz and ask states', () => {
     expect(c.nextHint()?.concept).toBe('ج'); expect(c.reasonText('missed_recently')).toContain('غلطت'); expect(c.levelText('challenge')).toBe('تحدي');
   });
 });
+
+describe('LecturePage illustrations', () => {
+  beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
+  it('shows an honest unavailable note on the map tab and does not claim generation', async () => {
+    const { c, api, f, el } = await mount();
+    api.me.set({ capabilities: { ai: true, illustrations: false } } as any);
+    c.tab.set('map'); f.detectChanges();
+    expect(c.illustrationsOn()).toBe(false);
+    expect(el.textContent).toContain('مش متاحة دلوقتي');
+  });
+});

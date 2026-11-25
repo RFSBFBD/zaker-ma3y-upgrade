@@ -6,6 +6,7 @@ export interface Me {
   access: { state: 'trial' | 'active' | 'locked'; days_left: number | null; reason: string | null };
   storage: { derived_bytes: number; temp_bytes: number; quota_bytes: number };
   whatsapp_number: string;
+  capabilities?: { ai: boolean; illustrations: boolean };
 }
 export interface Card {
   id: number; title: string; subject_id: number; source: string; status: string; duration_min: number;

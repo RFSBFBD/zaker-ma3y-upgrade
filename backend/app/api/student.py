@@ -11,7 +11,7 @@ from ..lectures import service, storage
 from ..models import ChatMessage, Job, Lecture, Subject, Upload, User
 from ..orchestration import budget
 from ..orchestration.agent import run_goal
-from ..orchestration.provider import get_provider
+from ..orchestration.provider import get_image_provider, get_provider
 from .deps import current_user, get_db
 
 router = APIRouter(prefix="/api")
@@ -160,6 +160,20 @@ def lecture_progress(lecture_id: int, db: Session = Depends(get_db), user: User 
     if not lec or lec.user_id != user.id:
         raise HTTPException(404, "not_found")
     return mastery.progress(db, user.id, lec)
+
+
+class IllustrationBody(BaseModel):
+    concept: str
+
+
+@router.post("/lectures/{lecture_id}/illustration")
+def illustration(lecture_id: int, body: IllustrationBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    lec = db.get(Lecture, lecture_id)
+    if not lec or lec.user_id != user.id or lec.status != "ready":
+        raise HTTPException(404, "not_found")
+    if get_image_provider() is None:
+        raise HTTPException(503, {"code": "illustrations_unavailable", "message": "الرسومات التوضيحية المولّدة مش متاحة دلوقتي."})
+    raise HTTPException(501, "not_implemented")  # unreachable until an approved adapter and cost gate exist
 
 
 @router.get("/lectures/{lecture_id}/next")

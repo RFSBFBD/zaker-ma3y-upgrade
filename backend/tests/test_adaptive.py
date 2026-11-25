@@ -87,3 +87,15 @@ def test_next_endpoint_is_tenant_isolated(db):
     make_user(db, phone="01012300014")
     c, h = _login("01012300014")
     assert c.get(f"/api/lectures/{lec.id}/next", headers=h).status_code == 404
+
+
+def test_illustrations_report_unavailable_honestly_and_never_generate(db):
+    u = make_user(db, phone="01012300021"); lec = ready_lecture(db, u)
+    c, h = _login("01012300021")
+    me = c.get("/api/me").json()
+    assert me["capabilities"] == {"ai": False, "illustrations": False}
+    r = c.post(f"/api/lectures/{lec.id}/illustration", json={"concept": "الزورب"}, headers=h)
+    assert r.status_code == 503 and r.json()["detail"]["code"] == "illustrations_unavailable"
+    make_user(db, phone="01012300022")
+    c2, h2 = _login("01012300022")
+    assert c2.post(f"/api/lectures/{lec.id}/illustration", json={"concept": "x"}, headers=h2).status_code == 404
