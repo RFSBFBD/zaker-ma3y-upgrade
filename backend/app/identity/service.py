@@ -107,7 +107,7 @@ def tombstone_key(phone: str) -> str:
     import hmac, hashlib
     from ..core.config import Settings
     key = Settings().tombstone_secret.encode()
-    return "d:" + hmac.new(key, phone.encode(), hashlib.sha256).hexdigest()[:32]
+    return "d:" + hmac.new(key, phone.encode(), hashlib.sha256).hexdigest()[:16]
 
 
 def update_profile(db: Session, user: User, name: str, faculty_id: str, faculty_other: str | None, level: int, stage: str) -> None:
