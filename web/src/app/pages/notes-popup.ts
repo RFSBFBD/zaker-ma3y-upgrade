@@ -8,12 +8,13 @@ import { T } from '../i18n';
   selector: 'nb-notes-popup',
   imports: [T],
   styles: [`
-    .fab{position:fixed;inset-inline-start:.8rem;bottom:.9rem;z-index:20;width:52px;height:52px;border-radius:50%;border:0;background:var(--ink);color:#fff;font-size:1.4rem;cursor:pointer;box-shadow:0 4px 14px #0003}
+    .fab{position:fixed;inset-inline-start:.25rem;bottom:.9rem;z-index:20;width:40px;height:40px;border-radius:50%;border:0;background:var(--ink);color:#fff;font-size:1.2rem;cursor:pointer;box-shadow:0 4px 14px #0003}
     .panel{position:fixed;inset-inline-start:.8rem;bottom:.9rem;z-index:21;width:min(360px,calc(100vw - 1.6rem));max-height:82vh;overflow:auto;background:var(--card,#fff);border:1.5px solid var(--line);border-radius:16px;padding:.8rem;box-shadow:0 8px 28px #0003}
     textarea{width:100%;min-height:7rem;border:1.5px solid var(--line);border-radius:10px;padding:.5rem;font:inherit;box-sizing:border-box}
     .imgs{display:flex;gap:.4rem;flex-wrap:wrap;margin:.4rem 0}
     .imgs img{width:84px;height:64px;object-fit:cover;border:1px solid var(--line);border-radius:8px;display:block}
-    .cv{width:100%;touch-action:none;cursor:crosshair;border:1.5px solid var(--line);border-radius:10px;display:block;background:#fff}
+    .cv{width:auto;height:auto;max-width:100%;max-height:40vh;touch-action:none;cursor:crosshair;border:1.5px solid var(--line);border-radius:10px;display:block;background:#fff}
+    .annbar{position:sticky;bottom:-.8rem;background:var(--card,#fff);padding:.4rem 0;border-top:1px solid var(--line);z-index:2}
     .tabs2{display:flex;gap:.3rem;flex-wrap:wrap;margin-bottom:.4rem}
     .tabs2 button{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:.2rem .7rem;cursor:pointer}
     .tabs2 button[aria-pressed=true]{background:var(--ink);color:#fff}
@@ -38,11 +39,11 @@ import { T } from '../i18n';
           @if (ann()) {
             <div role="group" [attr.aria-label]="'التعليق على الصورة' | t:'Annotating the image'">
               <canvas #cv class="cv" role="img" [attr.aria-label]="'الصورة للتعليق عليها بالرسم' | t:'Image to draw comments on'" (pointerdown)="down($event)" (pointermove)="move($event)" (pointerup)="up()" (pointerleave)="up()"></canvas>
-              <div class="row small"><label>{{ 'اللون' | t:'Color' }} <input type="color" [value]="color()" (input)="color.set(val($event))" aria-label="color"></label>
+              <div class="annbar"><div class="row small"><label>{{ 'اللون' | t:'Color' }} <input type="color" [value]="color()" (input)="color.set(val($event))" aria-label="color"></label>
                 <label>{{ 'السُمك' | t:'Size' }} <input type="range" min="1" max="14" [value]="size()" (input)="size.set(+val($event))" aria-label="size"></label></div>
               <div class="row"><button class="btn ghost small" (click)="annotate(ann()!)">{{ 'ابدأ من الأول' | t:'Start over' }}</button>
                 <button class="btn teal small" (click)="saveAnn()" [disabled]="busy() || !inked()">{{ 'احفظ نسخة معلّقة' | t:'Save annotated copy' }}</button>
-                <button class="btn ghost small" (click)="ann.set(null)">{{ 'إلغاء' | t:'Cancel' }}</button></div>
+                <button class="btn ghost small" (click)="ann.set(null)">{{ 'إلغاء' | t:'Cancel' }}</button></div></div>
               <p class="small muted">{{ 'الصورة الأصلية بتفضل زي ما هي، والتعليق بيتحفظ كصورة جديدة.' | t:'The original image is kept as it is; the annotation is saved as a new image.' }}</p>
             </div>
           }

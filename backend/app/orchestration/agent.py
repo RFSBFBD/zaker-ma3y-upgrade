@@ -255,6 +255,18 @@ def t_retrieve(c: Ctx) -> dict[str, Any]:
     if not c.lecture or c.lecture.user_id != c.user.id or not c.lecture.transcript:
         raise StepFailed("lecture_not_found")
     hits = retrieve(c.segs, c.state["question"], 5)
+    if not hits and c.provider is not None:
+        from ..learning import xcheck
+        if xcheck.is_cross(c.state["question"], "\n".join(s.text for s in c.segs[:5])):
+            # the question is in another language than the lecture: ONE cheap call turns it into search terms in the
+            # lecture's language. Terms are used only for retrieval; the answer is still checked by the normal gates.
+            prompt = xcheck.rewrite_prompt(c.state["question"], c.segs[0].text if c.segs else "")
+            system, _ = policy_for(c.profile)
+            est = c.provider.estimate_cost(estimate_tokens(prompt) + 50, 80)
+            res = c.llm("rewrite_query", "question", 1, est, lambda: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
+            terms = xcheck.parse_terms(res.text)
+            if terms:
+                hits = retrieve(c.segs, " ".join(terms), 5)
     if not hits:
         raise Abstain("nothing_retrieved")
     return {"hits": [h.n for h in hits]}
@@ -287,10 +299,37 @@ def t_verify_answer(c: Ctx) -> dict[str, Any]:
     if not ans:
         raise Abstain("unsupported_or_invalid")
     by_n = {s.n: s for s in c.segs}
-    ratio = support_ratio(ans["answer"], [by_n[n] for n in ans["cites"] if n in by_n])
+    cited = [by_n[n] for n in ans["cites"] if n in by_n]
+    from ..learning import xcheck
+    src = "\n".join(x.text for x in cited)
+    if xcheck.is_cross(ans["answer"], src):
+        # different script from the source: lexical overlap is meaningless, so anchors + a judge call decide
+        if xcheck.unanchored(ans["answer"], src):
+            raise Abstain("unanchored_claim")
+        return {"cross": True}
+    ratio = support_ratio(ans["answer"], cited)
     if ratio < 0.05:
         raise Abstain("no_lexical_support")
     return {"support": round(ratio, 3)}
+
+
+@tool("verify_cross_language", "Judge call for answers whose language differs from the cited source; fails closed", kind="llm")
+def t_verify_cross(c: Ctx) -> dict[str, Any]:
+    if not c.state.get("cross"):
+        return {"_skip": "same_language"}
+    if c.provider is None:
+        raise StepFailed("ai_not_connected")
+    from ..learning import xcheck
+    ans = c.state["answer"]
+    by_n = {s.n: s for s in c.segs}
+    body = numbered([by_n[n] for n in ans["cites"] if n in by_n])
+    prompt = xcheck.judge_prompt(ans["answer"], body)
+    system, _ = policy_for(c.profile)
+    est = c.provider.estimate_cost(estimate_tokens(body) + estimate_tokens(ans["answer"]) + PROMPT_OVERHEAD, 60)
+    res = c.llm("verify_cross_language", "question", 1, est, lambda: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
+    if not xcheck.parse_judge(res.text):
+        raise Abstain("cross_language_not_verified")
+    return {"judged": True}
 
 
 @tool("persist_answer", "Save the exchange in the lecture chat")
@@ -373,7 +412,7 @@ def t_generate_image(c: Ctx) -> dict[str, Any]:  # pragma: no cover - never exec
 PLANS: dict[str, list[str]] = {
     "study_pack": ["load_lecture", "segment", "cache_lookup", "require_provider", "estimate_cost", "approval_gate",
                    "generate_pack", "verify_pack", "repair_pack", "persist_pack"],
-    "answer": ["retrieve_segments", "generate_answer", "verify_answer", "persist_answer"],
+    "answer": ["retrieve_segments", "generate_answer", "verify_answer", "verify_cross_language", "persist_answer"],
     "quiz": ["retrieve_concept", "generate_quiz", "verify_quiz", "persist_quiz"],
 }
 
