@@ -9,6 +9,9 @@ Typed goal plans (study_pack, answer) over a tool registry. Each step is checkpo
 ## File lifecycle and storage
 Upload -> content hash (dedupe per account) -> temp quota check -> Markdown conversion job -> verification -> original deleted. Derived artifacts (Markdown + study pack) count toward the account quota. PDFs with images or no text layer fail unless the student accepts loss; there is no OCR. Audio transcription needs the AI key and is not claimed lossless. Failed originals are kept at most failed_retention_hours (default 24), abandoned uploads at most 1 hour; the worker purges them. Deleting a lecture removes Markdown, pack, chat, cache rows and any remaining original.
 
+## Weak grounding checks (read this)
+The only automatic check on summaries, answers and quiz questions is lexical: the share of the claim's words that also appear in the cited lecture segments (answers: >= 5%, quiz: >= 40%). It catches content that shares nothing with its source. It does NOT prove medical correctness, does not catch a wrong claim that reuses source words, and is not adequate diagnostic evidence of a student's level. Self-marked progress is self-assessment. The UI says so.
+
 ## Security
 argon2id passwords, hashed session tokens in httpOnly SameSite=Lax cookies, CSRF token on every unsafe method, same-origin check on login/signup, Postgres sliding-window rate limits (login, signup, upload, ask), tenant checks on every lecture route, admin-only routes, security headers and CSP in nginx.
 
