@@ -11,6 +11,7 @@ export const routes: Routes = [
   { path: 'تسجيل', canActivate: [guest], loadComponent: () => import('./pages/auth').then(m => m.SignupPage) },
   { path: '', canActivate: [authed], loadComponent: () => import('./pages/home').then(m => m.HomePage) },
   { path: 'محاضرة/:id', canActivate: [authed], loadComponent: () => import('./pages/lecture').then(m => m.LecturePage) },
+  { path: 'النوتبوك', canActivate: [authed], loadComponent: () => import('./pages/notebook').then(m => m.NotebookPage) },
   { path: 'حسابي', canActivate: [authed], loadComponent: () => import('./pages/account').then(m => m.AccountPage) },
   { path: 'الإدارة', canActivate: [authed, admin], loadComponent: () => import('./pages/admin').then(m => m.AdminPage) },
   { path: '**', redirectTo: '' },

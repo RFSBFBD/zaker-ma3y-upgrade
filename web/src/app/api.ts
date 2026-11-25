@@ -77,6 +77,15 @@ export class Api {
   quiz(id: number, concept: string) { return this.call<Quiz>('POST', `/api/lectures/${id}/quiz`, { concept, request_id: crypto.randomUUID() }); }
   answerQuiz(qid: number, choice: number) { return this.call<{ correct: boolean; answer_idx: number; explanation: string; cites: number[] }>('POST', `/api/quiz/${qid}/answer`, { choice }); }
   storage() { return this.call<any>('GET', '/api/storage'); }
+  notes() { return this.call<NoteCard[]>('GET', '/api/notes'); }
+  createNote(title: string, body: string) { return this.call<NoteCard>('POST', '/api/notes', { title, body }); }
+  saveNote(id: number, title: string, body: string) { return this.call<NoteCard>('PUT', `/api/notes/${id}`, { title, body }); }
+  deleteNote(id: number) { return this.call('DELETE', `/api/notes/${id}`); }
+  addNoteImage(id: number, kind: 'drawing' | 'image', file: Blob, name: string) {
+    const f = new FormData(); f.append('kind', kind); f.append('file', file, name);
+    return this.call<NoteCard>('POST', `/api/notes/${id}/images`, undefined, f);
+  }
+  deleteNoteImage(id: number, imageId: number) { return this.call('DELETE', `/api/notes/${id}/images/${imageId}`); }
   admin<T>(method: string, path: string, body?: unknown) { return this.call<T>(method, '/api/admin' + path, body); }
 }
 
@@ -96,6 +105,9 @@ const MESSAGES: Record<string, string> = {
   cannot_retry: 'المحاضرة دي مش ممكن تتعاد.',
   not_awaiting_approval: 'التشغيل ده مش مستني موافقة.',
   already_answered: 'السؤال ده اتجاوب قبل كده.',
+  note_not_found: 'الملاحظة مش موجودة.', note_too_long: 'الملاحظة أطول من الحد المسموح.', too_many_notes: 'وصلت للحد الأقصى من الملاحظات.',
+  too_many_images: 'الملاحظة دي وصلت للحد الأقصى من الصور (10).', image_too_large: 'الصورة أكبر من 1.5 م.ب.', unsupported_image: 'المدعوم صور PNG أو JPEG أو WebP بس.',
+  quota_exceeded: 'مساحتك مش مكفية. امسح حاجة قديمة.', bad_kind: 'نوع غير صالح.',
   unknown_concept: 'المفهوم ده مش في خريطة المحاضرة.',
 };
 
@@ -111,3 +123,6 @@ export const STATUS: Record<string, { label: string; tone: string; busy: boolean
 };
 
 export function mb(n: number) { return n < 1048576 ? (n / 1024).toFixed(0) + ' ك.ب' : (n / 1048576).toFixed(n < 1048576 * 10 ? 1 : 0) + ' م.ب'; }
+
+export interface NoteImg { id: number; kind: 'drawing' | 'image'; bytes: number; url: string }
+export interface NoteCard { id: number; title: string; body: string; lecture_id: number | null; updated_at: string; images: NoteImg[] }

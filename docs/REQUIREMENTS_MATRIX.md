@@ -42,12 +42,12 @@ Real-provider test (key via vault after terms review), container smoke on the la
 | Note line (as read) | Status in code today |
 |---|---|
 | Analyze thinking about Drs (circled 1) | Not built. Meaning unclear: analysis of how doctors/lecturers think? Needs the user. |
-| Add Dashboard => to write | Student home/progress exists. A "writing" dashboard = Notebook below: NOT built. |
-| Add Art and "src board" | Not built. "src board" unreadable. Drawing area is part of the Notebook. NOT built. |
-| App English and translate to Arabic | UI is Arabic only. English UI + Arabic translation toggle: NOT built. |
+| Add Dashboard => to write | Notebook page (/النوتبوك) built: write, draw, paste/upload images, popup viewer, save, print. Reading of the note line is partly uncertain. Browser journey and tests done. |
+| Add Art and "src board" | Drawing canvas (pen, color, size, clear) saved into the note as a PNG: built. "src board" unreadable, not assumed. |
+| App English and translate to Arabic | PARTIAL: EN/AR switch (stored in browser, flips dir) covers the header, footer, theme picker and Notebook. Other pages (home, lecture, auth, account, admin) are still Arabic only. |
 | Logo => thinking about it | web/src/app/logo.ts exists (working logo, name is a working name). Final logo not decided. |
-| Colour: girl => pink + vanilla latte; boy => blue + black | Single warm theme today. Two selectable themes: NOT built. |
+| Colour: girl => pink + vanilla latte; boy => blue + black | Built as two manual, reversible themes (pink and latte, blue and black) plus the classic one. Not tied to gender or any profile field. Contrast checked with axe in all three. |
 | Knowledge base / Local knowledge (API trains from it?) | Not built. Wording ambiguous. Training a model on user data is a privacy question: not assumed. |
-| Notebook [Dashboard] User, save + print | NOT built: notes + drawing + pasted images, popup image view, save, print. |
-| Buttons: print, translate/language Arabic<->English | NOT built. |
+| Notebook [Dashboard] User, save + print | Built (see above). Images are checked by file signature (PNG/JPEG/WebP only), max 1.5 MB, 10 per note, counted in the quota, deleted with the note or the account. Note text is capped at 20k characters. Private per user. "هنصنف كل..." is unread, no classification built. |
+| Buttons: print, translate/language Arabic<->English | Print button and language switch built. Item wording uncertain, not settled requirements. |
 | Logo + all details | Unclear. |

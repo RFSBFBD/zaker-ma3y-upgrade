@@ -2,14 +2,15 @@
   --ink:#10202f; --ink2:#1c3347; --paper:#f7f2e8; --card:#fffdf8; --line:#e3dac7;
   --teal:#0e7c73; --teal2:#0a5c55; --coral:#c4411a; --amber:#f0a61f; --sky:#3f8fd2; --plum:#7a4b94;
   --ok:#1f8a4c; --warn:#b96d00; --bad:#c0392b; --mute:#55606d;
+  --glow1:rgba(240,166,31,.18); --glow2:rgba(14,124,115,.14);
   --r:18px; --shadow:0 1px 0 #fff inset,0 10px 30px -14px rgba(16,32,47,.35);
   font-family:"Segoe UI","Noto Sans Arabic","Tahoma","Arial",system-ui,sans-serif;
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--paper);color:var(--ink);font-size:16px;line-height:1.7}
 body{background:
-  radial-gradient(900px 400px at 100% -10%,rgba(240,166,31,.18),transparent 60%),
-  radial-gradient(700px 400px at -10% 10%,rgba(14,124,115,.14),transparent 60%),var(--paper);min-height:100vh}
+  radial-gradient(900px 400px at 100% -10%,var(--glow1),transparent 60%),
+  radial-gradient(700px 400px at -10% 10%,var(--glow2),transparent 60%),var(--paper);min-height:100vh}
 h1,h2,h3{line-height:1.3;margin:0 0 .5rem}
 h1{font-size:1.9rem} h2{font-size:1.35rem} h3{font-size:1.05rem}
 a{color:var(--teal2)}
@@ -43,3 +44,16 @@ img,svg{max-width:100%}
 @media (max-width:520px){h1{font-size:1.6rem}.card{padding:1rem}}
 .field{grid-template-columns:minmax(0,1fr)}
 .field input,.field select,.field textarea,input,select{width:100%;min-width:0;max-width:100%}
+
+/* Presentation themes: manual, reversible, no relation to any profile field. */
+:root[data-theme="rose"]{--paper:#f6ead9;--card:#fffaf3;--line:#e6d3bd;--ink:#2b1d22;--ink2:#4a2c38;--teal:#b0305f;--teal2:#8a1f4a;--coral:#8a1f4a;--mute:#5c4f48;--glow1:rgba(176,48,95,.14);--glow2:rgba(214,170,120,.22)}
+:root[data-theme="ocean"]{--paper:#e6eef8;--card:#f9fbfe;--line:#c9d6e8;--ink:#0b0f14;--ink2:#1a2230;--teal:#1f5fa8;--teal2:#174a85;--coral:#174a85;--mute:#4a5568;--glow1:rgba(31,95,168,.16);--glow2:rgba(11,15,20,.08)}
+.btn.coral{color:#fff}
+dialog{border:0;border-radius:var(--r);padding:1rem;max-width:min(94vw,900px);background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgba(11,15,20,.6)}
+@media print{
+  body{background:#fff!important}
+  .top,.foot,.no-print,app-root>footer{display:none!important}
+  main{max-width:none;padding:0}
+  .card{box-shadow:none;border:0}
+}
