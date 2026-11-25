@@ -75,6 +75,7 @@ export class Api {
 }
 
 const MESSAGES: Record<string, string> = {
+  bad_origin: 'الطلب جه من مصدر مش مسموح. حدّث الصفحة وجرب تاني.', not_ready: 'المحاضرة لسه مخلصتش. استنى لما تجهز.',
   invalid_credentials: 'رقم الموبايل أو كلمة السر غلط.',
   rate_limited: 'محاولات كتير. استنى شوية وجرب تاني.',
   unauthenticated: 'سجل دخول الأول.',

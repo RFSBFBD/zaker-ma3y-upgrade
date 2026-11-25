@@ -17,6 +17,7 @@ import { Api, ApiError, Card, mb, STATUS } from '../api';
     .dot{flex:none;width:12px;height:12px;border-radius:50%}
     .drop{border:2px dashed var(--line);border-radius:var(--r);padding:1.2rem;text-align:center;background:rgba(255,255,255,.5)}
     .drop.on{border-color:var(--teal);background:rgba(14,124,115,.08)}
+    .locked a.btn{margin-top:.9rem;display:inline-flex;text-decoration:none}
     .locked{background:linear-gradient(135deg,#fff4e0,#fde2d6);border-color:#f0b9a5}
     .rec{display:inline-flex;gap:.5rem;align-items:center}
     .recdot{width:12px;height:12px;border-radius:50%;background:var(--coral)}
