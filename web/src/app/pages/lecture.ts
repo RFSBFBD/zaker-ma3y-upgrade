@@ -44,7 +44,7 @@ import { MindMap } from './mindmap';
             <p>اتقنت <b>{{ g.mastered }}</b> من {{ g.total }} مفهوم. الأحوج للمراجعة بيظهر الأول.</p>
             <div class="bar" style="margin-bottom:1rem"><i [style.width.%]="g.total ? 100 * g.mastered / g.total : 0"></i></div>
             @for (i of g.items; track i.concept) {
-              <div class="row sec"><span class="grow"><b>{{ i.concept }}</b> <span class="small muted">{{ i.due ? 'مطلوب مراجعته' : 'مؤجّل' }} · مستوى {{ i.box }}/4</span></span>
+              <div class="row sec"><span class="grow" style="min-width:8rem"><b>{{ i.concept }}</b><br><span class="small muted">{{ i.due ? 'مطلوب مراجعته' : 'مؤجّل' }} · مستوى {{ i.box }}/4</span></span>
                 <button class="btn small teal" (click)="mark(i.concept, true)">فاهمها</button>
                 <button class="btn small ghost" (click)="mark(i.concept, false)">مش فاهمها</button></div>
             }
