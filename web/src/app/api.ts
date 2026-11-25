@@ -20,6 +20,8 @@ export interface Pack {
 export interface Msg { id: number; role: string; content: string; cites: number[]; abstained: boolean }
 export interface Detail extends Card { pack: Pack | null; transcript: string; chat: Msg[] }
 
+export interface Progress { total: number; mastered: number; items: { concept: string; box: number; seen: boolean; due: boolean; right: number; wrong: number }[] }
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
 }
@@ -62,6 +64,8 @@ export class Api {
   retry(id: number) { return this.call('POST', `/api/lectures/${id}/retry`); }
   remove(id: number) { return this.call('DELETE', `/api/lectures/${id}`); }
   ask(id: number, question: string) { return this.call<Msg>('POST', `/api/lectures/${id}/ask`, { question, request_id: crypto.randomUUID() }); }
+  progress(id: number) { return this.call<Progress>('GET', `/api/lectures/${id}/progress`); }
+  mark(id: number, concept: string, correct: boolean) { return this.call<Progress>('POST', `/api/lectures/${id}/progress`, { concept, correct }); }
   storage() { return this.call<any>('GET', '/api/storage'); }
   admin<T>(method: string, path: string, body?: unknown) { return this.call<T>(method, '/api/admin' + path, body); }
 }

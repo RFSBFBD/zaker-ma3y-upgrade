@@ -139,3 +139,30 @@ def storage_info(db: Session = Depends(get_db), user: User = Depends(current_use
              db.scalars(select(Lecture).where(Lecture.user_id == user.id).order_by(Lecture.id.desc()))]
     return {**u, "quota_bytes": storage.quota_bytes(db, user), "items": items,
             "note": "الملفات الأصلية بتتمسح بعد ما التحويل يتأكد. بنحتفظ بالنص المحوَّل والملخص بس."}
+
+
+class MasteryBody(BaseModel):
+    concept: str
+    correct: bool
+
+
+@router.get("/lectures/{lecture_id}/progress")
+def lecture_progress(lecture_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    from ..learning import mastery
+    lec = db.get(Lecture, lecture_id)
+    if not lec or lec.user_id != user.id:
+        raise HTTPException(404, "not_found")
+    return mastery.progress(db, user.id, lec)
+
+
+@router.post("/lectures/{lecture_id}/progress")
+def record_progress(lecture_id: int, body: MasteryBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    from ..learning import mastery
+    lec = db.get(Lecture, lecture_id)
+    if not lec or lec.user_id != user.id:
+        raise HTTPException(404, "not_found")
+    try:
+        mastery.record(db, user.id, lec, body.concept, body.correct)
+    except ValueError:
+        raise HTTPException(422, "unknown_concept")
+    return mastery.progress(db, user.id, lec)

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from ..core.config import get_settings
 from ..core.settings_store import get_num
-from ..models import AgentRun, AiCache, AuditLog, ChatMessage, Lecture, Upload, User
+from ..models import AgentRun, AiCache, Mastery, AuditLog, ChatMessage, Lecture, Upload, User
 
 MB = 1024 * 1024
 
@@ -118,6 +118,7 @@ def delete_lecture(db: Session, user: User, lecture_id: int) -> bool:
     db.execute(delete(ChatMessage).where(ChatMessage.lecture_id == lec.id))
     db.execute(delete(AgentRun).where(AgentRun.lecture_id == lec.id))  # steps cascade
     db.execute(delete(AiCache).where(AiCache.lecture_id == lec.id))
+    db.execute(delete(Mastery).where(Mastery.lecture_id == lec.id))
     freed = lec.md_bytes + lec.pack_bytes
     db.add(AuditLog(actor_id=user.id, action="lecture_deleted", detail={"lecture_id": lec.id, "freed_bytes": freed}))
     db.delete(lec)

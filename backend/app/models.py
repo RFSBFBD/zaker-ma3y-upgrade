@@ -197,3 +197,17 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(40))
     detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     created_at: Mapped[datetime] = _ts()
+
+
+class Mastery(Base):
+    """Per-student, per-concept progress (Leitner boxes). Concepts are the validated content-map labels of one lecture."""
+    __tablename__ = "mastery"
+    __table_args__ = (UniqueConstraint("user_id", "lecture_id", "concept"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    lecture_id: Mapped[int] = mapped_column(Integer, index=True)
+    concept: Mapped[str] = mapped_column(String(60))
+    box: Mapped[int] = mapped_column(Integer, default=0)
+    right: Mapped[int] = mapped_column(Integer, default=0)
+    wrong: Mapped[int] = mapped_column(Integer, default=0)
+    due_at: Mapped[datetime] = _ts()

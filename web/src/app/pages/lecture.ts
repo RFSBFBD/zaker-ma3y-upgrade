@@ -1,7 +1,7 @@
 import { Component, inject, input, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Api, ApiError, Detail, mb, Msg, STATUS } from '../api';
+import { Api, ApiError, Detail, mb, Msg, Progress, STATUS } from '../api';
 import { MindMap } from './mindmap';
 
 @Component({
@@ -39,6 +39,18 @@ import { MindMap } from './mindmap';
         @case ('sum') { @for (s of p.summary; track $index) { <p [class.weak]="s.weak">{{ s.text }} @for (c of s.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p> } }
         @case ('exp') { @for (s of p.explanation; track $index) { <div class="sec" [class.weak]="s.weak"><h3>{{ s.title }}</h3><p style="margin:0">{{ s.text }} @for (c of s.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p></div> } }
         @case ('map') { <nb-map [data]="p.map" /> }
+        @case ('prog') {
+          @if (prog(); as g) {
+            <p>اتقنت <b>{{ g.mastered }}</b> من {{ g.total }} مفهوم. الأحوج للمراجعة بيظهر الأول.</p>
+            <div class="bar" style="margin-bottom:1rem"><i [style.width.%]="g.total ? 100 * g.mastered / g.total : 0"></i></div>
+            @for (i of g.items; track i.concept) {
+              <div class="row sec"><span class="grow"><b>{{ i.concept }}</b> <span class="small muted">{{ i.due ? 'مطلوب مراجعته' : 'مؤجّل' }} · مستوى {{ i.box }}/4</span></span>
+                <button class="btn small teal" (click)="mark(i.concept, true)">فاهمها</button>
+                <button class="btn small ghost" (click)="mark(i.concept, false)">مش فاهمها</button></div>
+            }
+            <p class="small muted">التقييم هنا من عندك. مش اختبار تلقائي.</p>
+          }
+        }
         @case ('ask') {
           <div class="chat">
             @for (m of msgs(); track m.id) { <div class="bub" [class.me]="m.role === 'user'" [class.ai]="m.role !== 'user'">{{ m.content }}
@@ -63,7 +75,7 @@ export class LecturePage implements OnInit, OnDestroy {
   private api = inject(Api); private router = inject(Router);
   d = signal<Detail | null>(null); msgs = signal<Msg[]>([]); tab = signal('sum'); asking = signal(false); err = signal(''); shown = signal(0);
   q = ''; mbv = mb; private t: any;
-  tabs = [{ id: 'sum', name: 'الملخص' }, { id: 'exp', name: 'الشرح' }, { id: 'map', name: 'خريطة المحتوى' }, { id: 'ask', name: 'اسأل وفكّر' }];
+  tabs = [{ id: 'sum', name: 'الملخص' }, { id: 'exp', name: 'الشرح' }, { id: 'map', name: 'خريطة المحتوى' }, { id: 'ask', name: 'اسأل وفكّر' }, { id: 'prog', name: 'راجع تقدمك' }];
   busy() { return STATUS[this.d()?.status ?? '']?.busy ?? false; }
   label() { return STATUS[this.d()?.status ?? '']?.label ?? ''; }
   tone() { return STATUS[this.d()?.status ?? '']?.tone ?? ''; }
@@ -71,11 +83,13 @@ export class LecturePage implements OnInit, OnDestroy {
     const t = this.d()?.transcript ?? ''; const parts = t.split(/\n{2,}/);
     return parts[this.shown() - 1] ?? 'المقطع مش متاح.';
   }
+  prog = signal<Progress | null>(null);
+  async mark(c: string, ok: boolean) { this.prog.set(await this.api.mark(+this.id(), c, ok)); }
   seg(n: number) { this.shown.set(n); }
   async ngOnInit() { await this.load(); this.poll(); }
   ngOnDestroy() { clearTimeout(this.t); }
   private poll() { this.t = setTimeout(async () => { if (this.busy()) await this.load(); this.poll(); }, 3000); }
-  async load() { try { const x = await this.api.lecture(+this.id()); this.d.set(x); this.msgs.set(x.chat); } catch { this.router.navigate(['/']); } }
+  async load() { try { const x = await this.api.lecture(+this.id()); this.d.set(x); this.msgs.set(x.chat); if (x.pack) this.prog.set(await this.api.progress(+this.id())); } catch { this.router.navigate(['/']); } }
   async ask() {
     const text = this.q.trim(); this.q = ''; this.err.set(''); this.asking.set(true);
     this.msgs.update(m => [...m, { id: -Date.now(), role: 'user', content: text, cites: [], abstained: false }]);

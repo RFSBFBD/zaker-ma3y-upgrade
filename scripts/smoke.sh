@@ -7,7 +7,7 @@ C="docker compose -f docker-compose.yml -f docker-compose.prod.yml"
 $C up -d --build
 trap '$C logs --no-color --tail=40; $C down -v' EXIT
 for i in $(seq 1 60); do curl -fs "localhost:$WEB_PORT/api/ready" && break; sleep 2; done
-curl -fs "localhost:$WEB_PORT/api/ready" | grep -q '"schema":"0001"'
+curl -fs "localhost:$WEB_PORT/api/ready" | grep -q '"schema":"0002"'
 curl -fs "localhost:$WEB_PORT/" | grep -q "<app-root"
 JAR=$(mktemp)
 ME=$(curl -fs -c "$JAR" -H 'content-type: application/json' "localhost:$WEB_PORT/api/auth/signup" -d '{"name":"Smoke","phone":"01011112222","password":"smoke-pass-12345","faculty_id":"pharmacy","level":1,"stage":"basic"}')
