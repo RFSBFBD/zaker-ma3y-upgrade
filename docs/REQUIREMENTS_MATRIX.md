@@ -37,3 +37,17 @@ Real-provider test (key via vault after terms review), container smoke on the la
 - Accessibility: axe-core (WCAG2 A/AA, 390px) on login, signup, home, account, lecture (summary/map/ask/progress) and admin: 0 automated violations after contrast and progressbar-label fixes. NOT done: manual screen-reader testing, keyboard-only audit, other viewports.
 - Load: 1 CPU sandbox, local, threaded client, local demo server. 50 concurrent: /api/health ~2500 req/s; /api/me ~390 req/s p95 187ms; /api/lectures ~540 req/s p95 143ms; 0 errors. NOT done: real network, Postgres, worker under load, real AI latency, upload load.
 - NOT done: penetration test, dependency audit, TLS/headers at the API layer (nginx only).
+
+## Handwritten note reconciliation (user photos 7:xx and 8:00 PM; only legible text, nothing invented)
+| Note line (as read) | Status in code today |
+|---|---|
+| Analyze thinking about Drs (circled 1) | Not built. Meaning unclear: analysis of how doctors/lecturers think? Needs the user. |
+| Add Dashboard => to write | Student home/progress exists. A "writing" dashboard = Notebook below: NOT built. |
+| Add Art and "src board" | Not built. "src board" unreadable. Drawing area is part of the Notebook. NOT built. |
+| App English and translate to Arabic | UI is Arabic only. English UI + Arabic translation toggle: NOT built. |
+| Logo => thinking about it | web/src/app/logo.ts exists (working logo, name is a working name). Final logo not decided. |
+| Colour: girl => pink + vanilla latte; boy => blue + black | Single warm theme today. Two selectable themes: NOT built. |
+| Knowledge base / Local knowledge (API trains from it?) | Not built. Wording ambiguous. Training a model on user data is a privacy question: not assumed. |
+| Notebook [Dashboard] User, save + print | NOT built: notes + drawing + pasted images, popup image view, save, print. |
+| Buttons: print, translate/language Arabic<->English | NOT built. |
+| Logo + all details | Unclear. |
