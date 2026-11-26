@@ -1,5 +1,6 @@
 """Builds the provider for a task from the admin's DB configuration (encrypted keys), with primary -> fallback."""
 from __future__ import annotations
+import time
 import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -30,19 +31,41 @@ def build(row: AiProviderRow, model: str = "") -> AiProvider:
     raise UnsupportedKind(row.kind)   # openai_compat adapter is not built yet: stored, but cannot be used
 
 
+def _log(task: str, p: AiProvider, ms: int, err: str) -> None:
+    from ..core.db import new_session
+    from ..models import AiCallLog
+    s = new_session()   # own session: the record survives even when the caller's transaction is rolled back
+    try:
+        s.add(AiCallLog(task=task, provider=p.name, model=p.model, ms=ms, ok=not err, error=err)); s.commit()
+    except Exception:  # noqa: BLE001 - logging must never break a student request
+        s.rollback()
+    finally:
+        s.close()
+
+
 class FallbackProvider:
     """Tries the primary; on a provider failure tries the fallback once. Reports which one answered."""
-    def __init__(self, primary: AiProvider, fallback: AiProvider | None):
-        self.primary, self.fallback = primary, fallback
+    def __init__(self, primary: AiProvider, fallback: AiProvider | None, task: str = ""):
+        self.primary, self.fallback, self.task = primary, fallback, task
         self.name, self.model, self.used = primary.name, primary.model, primary.name
+
+    def _call(self, p: AiProvider, fn: str, *a, **k) -> GenResult:
+        t0, err = time.monotonic(), ""
+        try:
+            return getattr(p, fn)(*a, **k)
+        except Exception as e:  # noqa: BLE001 - logged by class name only, then re-raised
+            err = type(e).__name__[:40]
+            raise
+        finally:
+            _log(self.task, p, int((time.monotonic() - t0) * 1000), err)
 
     def _go(self, fn: str, *a, **k) -> GenResult:
         try:
-            r = getattr(self.primary, fn)(*a, **k); self.used = self.primary.name; return r
+            r = self._call(self.primary, fn, *a, **k); self.used = self.primary.name; return r
         except (ProviderError, TransientProviderError):
             if not self.fallback:
                 raise
-            r = getattr(self.fallback, fn)(*a, **k); self.used = self.fallback.name; return r
+            r = self._call(self.fallback, fn, *a, **k); self.used = self.fallback.name; return r
 
     def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
         return self._go("generate", system, prompt, json_mode)
@@ -77,4 +100,4 @@ def resolve(db: Session, task: str, env=None) -> AiProvider | None:
         fb = build(other) if other and other.id != first.id else None
     except (ProviderError, UnsupportedKind, secrets.SecretsUnavailable):
         fb = None
-    return FallbackProvider(prim, fb)
+    return FallbackProvider(prim, fb, task)

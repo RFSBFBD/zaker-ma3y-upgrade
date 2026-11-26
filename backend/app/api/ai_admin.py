@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import Integer, select, update
 from sqlalchemy.orm import Session
 
 from ..core import secrets
@@ -175,4 +175,12 @@ def usage(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> d
         rows = db.execute(select(col, func.count(), func.coalesce(func.sum(L.tokens_in + L.tokens_out), 0), func.coalesce(func.sum(L.cost_usd), 0.0))
                           .where(L.created_at >= month, L.status == "done", L.cache_hit.is_(False)).group_by(col).order_by(func.count().desc()).limit(50)).all()
         return [{"key": r[0], "requests": r[1], "tokens": int(r[2]), "cost_usd": round(float(r[3]), 6)} for r in rows]
-    return {"today": tot(day), "month": tot(month), "by_service": group(L.kind), "by_model": group(L.model), "by_student": group(L.user_id)}
+    from ..models import AiCallLog as C
+    calls = db.execute(select(C.provider, func.count(), func.coalesce(func.avg(C.ms), 0), func.sum(func.cast(C.ok, Integer)))
+                       .where(C.created_at >= month).group_by(C.provider)).all()
+    errs = db.execute(select(C.error, func.count()).where(C.created_at >= month, C.ok.is_(False)).group_by(C.error).order_by(func.count().desc()).limit(10)).all()
+    recent = db.execute(select(C.created_at, C.task, C.provider, C.model, C.ms, C.error).where(C.ok.is_(False)).order_by(C.id.desc()).limit(20)).all()
+    latency = [{"provider": r[0], "calls": r[1], "avg_ms": int(r[2]), "ok": int(r[3] or 0)} for r in calls]
+    return {"latency": latency, "errors": [{"error": e, "count": n} for e, n in errs],
+            "recent_errors": [{"at": r[0].isoformat(), "task": r[1], "provider": r[2], "model": r[3], "ms": r[4], "error": r[5]} for r in recent],
+            "today": tot(day), "month": tot(month), "by_service": group(L.kind), "by_model": group(L.model), "by_student": group(L.user_id)}

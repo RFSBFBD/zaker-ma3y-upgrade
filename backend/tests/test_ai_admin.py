@@ -65,3 +65,13 @@ def test_usage_report_from_ledger_is_admin_only_and_sums(db):
     assert r["month"]["requests"] >= 2 and r["month"]["released_or_failed"] >= 1
     assert {"key": "question", "requests": 1, "tokens": 150, "cost_usd": 0.01} in r["by_service"]      # cache hits do not count
     assert any(x["key"] == u.id and x["requests"] == 2 for x in r["by_student"])
+
+
+def test_usage_report_includes_latency_and_error_classes_without_secrets(db):
+    from app.models import AiCallLog
+    make_user(db, phone="01240000006", role="admin")
+    db.add_all([AiCallLog(task="qa", provider="gemini", model="m", ms=100, ok=True), AiCallLog(task="qa", provider="gemini", model="m", ms=300, ok=False, error="TransientProviderError")]); db.commit()
+    ac, ah = login("01240000006")
+    r = ac.get("/api/admin/ai/usage").json()
+    g = [x for x in r["latency"] if x["provider"] == "gemini"][0]; assert g["calls"] >= 2 and g["avg_ms"] > 0
+    assert any(e["error"] == "TransientProviderError" for e in r["errors"]) and r["recent_errors"][0]["task"] == "qa"

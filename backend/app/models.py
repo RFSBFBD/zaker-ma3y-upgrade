@@ -330,3 +330,16 @@ class AiRoute(Base):
     task: Mapped[str] = mapped_column(String(30), primary_key=True)
     provider_id: Mapped[int | None] = mapped_column(ForeignKey("ai_providers.id", ondelete="SET NULL"), nullable=True)
     model: Mapped[str] = mapped_column(String(100), default="")
+
+
+class AiCallLog(Base):
+    """One external AI call: which provider/model, how long it took, and the error CLASS if it failed (never prompt text, never the key)."""
+    __tablename__ = "ai_call_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task: Mapped[str] = mapped_column(String(30), default="")
+    provider: Mapped[str] = mapped_column(String(30), default="")
+    model: Mapped[str] = mapped_column(String(100), default="")
+    ms: Mapped[int] = mapped_column(Integer, default=0)
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    error: Mapped[str] = mapped_column(String(40), default="")
+    created_at: Mapped[datetime] = _ts()
