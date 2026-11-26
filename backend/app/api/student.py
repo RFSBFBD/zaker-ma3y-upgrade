@@ -134,7 +134,7 @@ def lecture(lecture_id: int, db: Session = Depends(get_db), user: User = Depends
     from ..lectures import video
     return {**lecture_card(db, lec), "pack": lec.pack, "transcript": lec.transcript,
             "video_links": video.segment_links(lec.transcript, lec.source_url) if lec.source_url and lec.transcript else {},
-            "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites, "abstained": m.abstained}
+            "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites, "abstained": m.abstained, "source": m.source}
                      for m in db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id).order_by(ChatMessage.id))]}
 
 
@@ -149,6 +149,30 @@ def retry(lecture_id: int, accept_loss: bool = False, db: Session = Depends(get_
 def delete(lecture_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> None:
     if not storage.delete_lecture(db, user, lecture_id):
         raise HTTPException(404, "not_found")
+
+
+@router.post("/lectures/{lecture_id}/ask-external")
+def ask_external(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """Opt-in: the student asks for a general-knowledge answer after the lecture could not support one. Always labelled as external,
+    never cited, never mixed with lecture answers. Costs one AI question."""
+    from ..orchestration.agent import EXTERNAL_LABEL
+    if not rate_limit(db, f"ask:{user.id}", 30, 60):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    q = body.question.strip()
+    if not 2 <= len(q) <= 600:
+        raise HTTPException(422, "bad_question")
+    lec = db.get(Lecture, lecture_id)
+    if not lec or lec.user_id != user.id or lec.status != "ready":
+        raise HTTPException(404, "not_found")
+    before = db.scalar(select(ChatMessage.id).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)) or 0
+    run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "external", f"ext:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q})
+    if run.status != "done":
+        raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
+    last = db.scalar(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id, ChatMessage.id > before, ChatMessage.role == "assistant").order_by(ChatMessage.id.desc()).limit(1))
+    if last is None:
+        raise HTTPException(409, "retry_with_new_request_id")
+    return {"id": last.id, "role": "assistant", "content": last.content, "cites": [], "abstained": False, "source": "external", "label": EXTERNAL_LABEL}
 
 
 @router.post("/lectures/{lecture_id}/ask")

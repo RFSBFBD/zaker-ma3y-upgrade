@@ -144,7 +144,9 @@ import { NotesPopup } from './notes-popup';
         @case ('ask') {
           <div class="chat">
             @for (m of msgs(); track m.id) { <div class="bub" [class.me]="m.role === 'user'" [class.ai]="m.role !== 'user'">{{ m.content }}@if (m.intent && m.role !== 'user' && !m.abstained) { <span class="small muted"> · {{ 'فهمت إنك عايز:' | t:'I understood you want:' }} {{ intentLabel(m.intent) | t:intentEn(m.intent) }}</span> }
-              @if (m.cites.length) { <div style="margin-top:.3rem">@for (c of m.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</div> } </div> }
+              @if (m.source === 'external') { <div class="note small ext" role="note">{{ 'من خارج المحاضرة: معلومة عامة مش متأكد منها من نص المحاضرة. راجع مرجعك أو دكتورك قبل ما تعتمد عليها.' | t:'From outside the lecture: general knowledge, not checked against the lecture text. Verify with your textbook or doctor before relying on it.' }}</div> }
+              @if (m.cites.length) { <div style="margin-top:.3rem">@for (c of m.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button>@if (videoLink(c); as vl) { <a class="cite vlink" [href]="vl" target="_blank" rel="noopener noreferrer" [attr.aria-label]="'افتح الفيديو عند الدقيقة' | t:'Open the video at this time'">▶</a> } }</div> }
+              @if (m.abstained && m.role !== 'user') { <button class="btn ghost small askext" style="margin-top:.4rem" (click)="askExternal($index)" [disabled]="asking()">{{ 'اسأل من معلومات عامة (من خارج المحاضرة)' | t:'Ask from general knowledge (outside the lecture)' }}</button> } </div> }
             @if (asking()) { <div class="bub ai pulse">{{ 'بيفكر…' | t:'Thinking…' }}</div> }
           </div>
           @for (b of p.brainstorm; track $index) { <div class="idea"><i>؟</i><button class="btn ghost small" (click)="q = b">{{ b }}</button></div> }
@@ -254,6 +256,14 @@ export class LecturePage implements OnInit, OnDestroy {
       const a = await this.api.ask(+this.id(), text, this.xlang()); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]);
       if (a.action === 'quiz' && a.concept) { this.tab.set('prog'); this.asking.set(false); await this.startQuiz(a.concept); return; }
     }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    this.asking.set(false);
+  }
+  videoLink(n: number): string | null { return this.d()?.video_links?.[String(n)] ?? null; }
+  async askExternal(i: number) {
+    const q = this.msgs()[i - 1]; if (!q || q.role !== 'user') return;
+    this.err.set(''); this.asking.set(true);
+    try { const a = await this.api.askExternal(+this.id(), q.content); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]); }
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
     this.asking.set(false);
   }

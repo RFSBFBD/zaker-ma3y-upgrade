@@ -102,6 +102,7 @@ class ChatMessage(Base):
     content: Mapped[str] = mapped_column(Text)
     cites: Mapped[list[int] | None] = mapped_column(JSONB, nullable=True)
     abstained: Mapped[bool] = mapped_column(Boolean, default=False)
+    source: Mapped[str] = mapped_column(String(10), default="lecture")   # lecture | external (general knowledge, not checked against the lecture)
     created_at: Mapped[datetime] = _ts()
 
 

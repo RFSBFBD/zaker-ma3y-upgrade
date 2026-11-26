@@ -201,6 +201,21 @@ def parse_answer(raw: str, allowed: list[Segment]) -> Answer | None:
         return None
 
 
+def parse_external(raw: str) -> dict | None:
+    """General-knowledge answer: plain text 2..1500 chars and a confidence word. No citations are accepted or invented."""
+    try:
+        o = _loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(o, dict):
+        return None
+    ans = _s(o.get("answer"), 1500)
+    conf = o.get("confidence") if o.get("confidence") in ("high", "medium", "low") else "low"
+    if not ans or len(ans) < 2:
+        return None
+    return {"answer": ans, "confidence": conf}
+
+
 class QuizOut(BaseModel):
     question: str = Field(min_length=8, max_length=500)
     options: list[str]
