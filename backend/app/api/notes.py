@@ -45,9 +45,9 @@ def _room(db: Session, user: User, add: int, replacing: int = 0) -> None:
 
 
 def _card(db: Session, n: Note) -> dict:
-    imgs = db.execute(select(NoteImage.id, NoteImage.kind, NoteImage.size_bytes, NoteImage.attribution).where(NoteImage.note_id == n.id).order_by(NoteImage.id)).all()
+    imgs = db.execute(select(NoteImage.id, NoteImage.kind, NoteImage.size_bytes, NoteImage.attribution, NoteImage.lx, NoteImage.ly, NoteImage.lscale, NoteImage.lrot).where(NoteImage.note_id == n.id).order_by(NoteImage.id)).all()
     return {"id": n.id, "title": n.title, "body": n.body, "lecture_id": n.lecture_id, "updated_at": n.updated_at.isoformat(),
-            "images": [{"id": i.id, "kind": i.kind, "bytes": i.size_bytes, "attribution": i.attribution, "url": f"/api/notes/{n.id}/images/{i.id}"} for i in imgs]}
+            "images": [{"id": i.id, "kind": i.kind, "bytes": i.size_bytes, "attribution": i.attribution, "layout": {"x": i.lx, "y": i.ly, "scale": i.lscale, "rot": i.lrot} if i.kind == "sticker" else None, "url": f"/api/notes/{n.id}/images/{i.id}"} for i in imgs]}
 
 
 def _check(body: NoteBody, db: Session, user: User) -> None:
@@ -122,6 +122,25 @@ def get_image(note_id: int, image_id: int, db: Session = Depends(get_db), user: 
         raise HTTPException(404, "image_not_found")
     return Response(im.data, media_type=im.mime, headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store",
                                                           "Content-Security-Policy": "default-src 'none'; sandbox"})
+
+
+class Layout(BaseModel):
+    x: float
+    y: float
+    scale: float
+    rot: float
+
+
+@router.patch("/notes/{note_id}/images/{image_id}/layout")
+def set_layout(note_id: int, image_id: int, b: Layout, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    n = _mine(db, user, note_id)
+    im = db.get(NoteImage, image_id)
+    if not im or im.note_id != note_id or im.kind != "sticker":
+        raise HTTPException(404, "image_not_found")
+    im.lx, im.ly = min(1.0, max(0.0, b.x)), min(1.0, max(0.0, b.y))
+    im.lscale, im.lrot = min(3.0, max(0.3, b.scale)), ((b.rot + 180) % 360) - 180
+    db.commit()
+    return _card(db, n)
 
 
 @router.delete("/notes/{note_id}/images/{image_id}", status_code=204)

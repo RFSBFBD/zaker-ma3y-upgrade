@@ -91,11 +91,14 @@ Notes popup is now a narrow side rail (content gets reserved space, no content u
 |---|---|
 | Faculties: human-medicine, dentistry, physical-therapy, pharmacy, nursing, veterinary, agriculture, education-biology, other (free text) | Verified (registry test, signup/profile read the list from the server). Style lines unreviewed by a specialist. |
 | Library items shared across faculties and subject tags (many-to-many, one source and credit per item) | Backend verified (tests/test_library.py, real Postgres). A student sees only their faculty plus all-faculty items; other faculties' items are not found. |
-| Admin create / publish / retire / delete library items, open-licence whitelist, credit required, GLB header and preview checks | Backend verified. Admin web UI NOT built. |
-| Add a library item to a note as a sticker (quota and 10-image limit apply) | Backend verified. Student UI NOT built. |
+| Admin create / publish / retire / delete library items, open-licence whitelist, credit required, GLB header and preview checks | Verified: backend tests plus admin web UI (web test; real Chrome journey at 390px, axe 0). |
+| Add a library item to a note as a sticker (quota and 10-image limit apply) | Verified (backend tests; real Chrome journey: tap and a synthetic drop event). Real mouse drag-and-drop from the bar is not tested. |
 | 3D model pipeline (STL to small GLB, atlas colours) | Verified on 7 real BodyParts3D parts (17 to 479 KB). Colours are atlas convention, not source data. |
-| Docked library bar, drag and drop, move/resize/rotate stickers | Not built (phase 2). |
+
 | In-note 3D viewer (three.js, one live viewer, snapshot to sticker) | Not built (phase 3). Phone GPU performance untested. |
 | Pencil photo notes with labelled regions | Not built (phase 4). Handwriting reading by AI needs a separate approved live test. |
 | Subject chosen in the student dashboard | Not built (library already tags subjects). |
 | Library content (actual models/images per faculty) | None loaded. Needs admin review and licence/credit per item. Medical accuracy of Arabic labels not reviewed by anyone. |
+| Built-in content pack (7 BodyParts3D items, 452 KB, loaded at deploy, items start as DRAFT until a human publishes) | Verified by tests (load, idempotent, draft, bad licence refused). The compose step that runs it is NOT run (no Docker). |
+| Student library bar in the lecture notes popup, sticker board (move, pinch resize and rotate with touch, buttons, credit line) | Verified in real Chrome with CDP touch events at 390px (drag, two-finger pinch), 3 web tests, backend layout tests (clamped, private, sticker-only). Not tested on a real phone. Bar not yet in the Notebook page. |
+| Student deletes own lectures, notes, note images; storage meter with remaining; admin per-student quota | Verified in real Chrome (usage returns after delete; over-quota upload refused; admin quota change shown to student). Delete confirmation is the native browser confirm. |

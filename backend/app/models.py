@@ -248,6 +248,10 @@ class NoteImage(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(10))  # drawing | image | sticker
     attribution: Mapped[str | None] = mapped_column(Text, nullable=True)  # credit line copied from a library item, shown under the image
+    lx: Mapped[float] = mapped_column(Float, default=0.5)      # sticker layout on the note board: centre x,y in 0..1, scale, rotation (degrees)
+    ly: Mapped[float] = mapped_column(Float, default=0.5)
+    lscale: Mapped[float] = mapped_column(Float, default=1.0)
+    lrot: Mapped[float] = mapped_column(Float, default=0.0)
     mime: Mapped[str] = mapped_column(String(20))
     size_bytes: Mapped[int] = mapped_column(Integer)
     data: Mapped[bytes] = mapped_column(LargeBinary)

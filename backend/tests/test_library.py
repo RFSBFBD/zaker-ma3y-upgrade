@@ -163,3 +163,25 @@ def test_pack_rejects_bad_licence(db, tmp_path):
     import pytest
     with pytest.raises(PackError):
         load_pack(db, tmp_path / "p")
+
+
+def test_sticker_layout_is_clamped_private_and_sticker_only(db):
+    make_user(db, phone="01210000011", role="admin")
+    make_user(db, phone="01210000012", faculty_id="pharmacy")
+    make_user(db, phone="01210000013", faculty_id="pharmacy")
+    ac, ah = login("01210000011")
+    iid = add(ac, ah).json()["id"]
+    ac.post(f"/api/admin/library/{iid}/publish", headers=ah)
+    pc, ph = login("01210000012")
+    n = pc.post("/api/notes", json={"title": "t", "body": "b"}, headers=ph).json()
+    card = pc.post(f"/api/notes/{n['id']}/library/{iid}", headers=ph).json()
+    st = card["images"][0]
+    assert st["kind"] == "sticker" and st["layout"] == {"x": 0.5, "y": 0.5, "scale": 1.0, "rot": 0.0}
+    r = pc.patch(f"/api/notes/{n['id']}/images/{st['id']}/layout", json={"x": 2, "y": -1, "scale": 99, "rot": 190}, headers=ph)
+    assert r.json()["images"][0]["layout"] == {"x": 1.0, "y": 0.0, "scale": 3.0, "rot": -170.0}
+    oc, oh = login("01210000013")
+    assert oc.patch(f"/api/notes/{n['id']}/images/{st['id']}/layout", json={"x": .1, "y": .1, "scale": 1, "rot": 0}, headers=oh).status_code == 404
+    up = pc.post(f"/api/notes/{n['id']}/images", data={"kind": "image"}, files={"file": ("a.png", PNG, "image/png")}, headers=ph).json()
+    plain = [i for i in up["images"] if i["kind"] == "image"][0]
+    assert plain["layout"] is None
+    assert pc.patch(f"/api/notes/{n['id']}/images/{plain['id']}/layout", json={"x": .1, "y": .1, "scale": 1, "rot": 0}, headers=ph).status_code == 404

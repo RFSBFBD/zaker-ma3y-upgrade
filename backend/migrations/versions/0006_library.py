@@ -15,6 +15,8 @@ depends_on = None
 
 def upgrade() -> None:
     op.add_column('note_images', sa.Column('attribution', sa.Text(), nullable=True))
+    for c, d in (('lx', '0.5'), ('ly', '0.5'), ('lscale', '1.0'), ('lrot', '0.0')):
+        op.add_column('note_images', sa.Column(c, sa.Float(), nullable=False, server_default=d))
     op.create_table('library_items',
         sa.Column('id', sa.Integer(), nullable=False),
         sa.Column('faculties', postgresql.JSONB(), nullable=False),
@@ -44,4 +46,6 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table('library_items')
+    for c in ('lrot', 'lscale', 'ly', 'lx'):
+        op.drop_column('note_images', c)
     op.drop_column('note_images', 'attribution')

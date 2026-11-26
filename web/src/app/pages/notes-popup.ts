@@ -1,12 +1,13 @@
 import { Component, ElementRef, ViewChild, inject, input, signal } from '@angular/core';
 import { Api, ApiError, NoteCard, NoteImg } from '../api';
 import { T } from '../i18n';
+import { Stickers } from './stickers';
 
 /** Small side icon on the lecture page. Opens a notes panel beside the lecture (no navigation away),
  *  for notes linked to this lecture: text, pasted/picked images. Same private notes as the Notebook page. */
 @Component({
   selector: 'nb-notes-popup',
-  imports: [T],
+  imports: [T, Stickers],
   styles: [`
     .fab{position:fixed;inset-inline-start:.25rem;bottom:.9rem;z-index:20;width:40px;height:40px;border-radius:50%;border:0;background:var(--ink);color:#fff;font-size:1.2rem;cursor:pointer;box-shadow:0 4px 14px #0003}
     .panel{position:fixed;inset-inline-start:.8rem;bottom:.9rem;z-index:21;width:min(360px,calc(100vw - 1.6rem));max-height:82vh;overflow:auto;background:var(--card,#fff);border:1.5px solid var(--line);border-radius:16px;padding:.8rem;box-shadow:0 8px 28px #0003}
@@ -34,7 +35,7 @@ import { T } from '../i18n';
           <input id="npt" dir="auto" [value]="title()" (input)="title.set(val($event))" maxlength="120" style="width:100%;box-sizing:border-box;border:1.5px solid var(--line);border-radius:10px;padding:.4rem">
           <label class="small" for="npb">{{ 'الملاحظة (ممكن تلزق صورة هنا)' | t:'Note (you can paste an image here)' }}</label>
           <textarea id="npb" dir="auto" [value]="body()" (input)="body.set(val($event))" (paste)="onPaste($event)" maxlength="20000"></textarea>
-          <div class="imgs">@for (i of c.images; track i.id) { <div><a [href]="i.url" target="_blank" rel="noopener" [attr.aria-label]="'افتح الصورة' | t:'Open image'"><img [src]="i.url" alt=""></a>
+          <div class="imgs">@for (i of plain(c); track i.id) { <div><a [href]="i.url" target="_blank" rel="noopener" [attr.aria-label]="'افتح الصورة' | t:'Open image'"><img [src]="i.url" alt=""></a>
             <button class="btn ghost small" (click)="annotate(i)">{{ 'علّق' | t:'Annotate' }}</button></div> }</div>
           @if (ann()) {
             <div role="group" [attr.aria-label]="'التعليق على الصورة' | t:'Annotating the image'">
@@ -50,6 +51,7 @@ import { T } from '../i18n';
           <input type="file" accept="image/png,image/jpeg,image/webp" (change)="file($event)" [attr.aria-label]="'ضيف صورة' | t:'Add an image'">
           <div class="row" style="margin-top:.5rem"><button class="btn teal small" (click)="save()" [disabled]="busy()">{{ 'حفظ' | t:'Save' }}</button>
             @if (msg()) { <span class="small" role="status">{{ msg() }}</span> }</div>
+          <nb-stickers [noteId]="c.id" [images]="c.images" (card)="merge($event)" (removed)="dropImg($event)"></nb-stickers>
                   } @else if (!notes().length) { <p class="muted small">{{ 'لسه مفيش ملاحظات للمحاضرة دي.' | t:'No notes for this lecture yet.' }}</p> }
       </aside>
     }`,
@@ -92,7 +94,9 @@ export class NotesPopup {
     if (this.open()) { const r = await this.run(() => this.api.notes()); if (r) { const mine = r.filter(n => n.lecture_id === this.lecture()); this.notes.set(mine); if (!this.cur() && mine.length) this.pick(mine[0]); } }
   }
   pick(n: NoteCard) { this.cur.set(n); this.title.set(n.title); this.body.set(n.body); }
-  private merge(n: NoteCard) { this.notes.update(l => l.some(x => x.id === n.id) ? l.map(x => x.id === n.id ? n : x) : [...l, n]); this.cur.set(n); }
+  plain(c: NoteCard) { return c.images.filter(i => i.kind !== 'sticker'); }
+  async dropImg(i: NoteImg) { const c = this.cur(); if (!c) return; if ((await this.run(() => this.api.deleteNoteImage(c.id, i.id))) === undefined && this.err()) return; const r = await this.run(() => this.api.notes()); const n = r?.find(x => x.id === c.id); if (n) this.merge(n); }
+  merge(n: NoteCard) { this.notes.update(l => l.some(x => x.id === n.id) ? l.map(x => x.id === n.id ? n : x) : [...l, n]); this.cur.set(n); }
   async add() { const n = await this.run(() => this.api.createNote('', '', this.lecture())); if (n) { this.merge(n); this.pick(n); } }
   async save() { const c = this.cur(); if (!c) return; const n = await this.run(() => this.api.saveNote(c.id, this.title(), this.body(), this.lecture())); if (n) { this.merge(n); this.msg.set('اتحفظت. / Saved.'); } }
   private async upload(f: Blob, name: string) { const c = this.cur(); if (!c) return; const n = await this.run(() => this.api.addNoteImage(c.id, name === 'annotated.png' ? 'drawing' : 'image', f, name)); if (n) this.merge(n); }
