@@ -29,6 +29,8 @@ export interface ProgressOverview {
   subjects: { subject_id: number; name: string; lectures: number; concepts: number; seen: number; coverage: number; readiness: number; band: string;
     weak: { lecture_id: number; concept: string; seen: boolean }[]; strong: { lecture_id: number; concept: string }[] }[];
 }
+export interface PlanTask { id: number; subject_id: number | null; lecture_id: number | null; title: string; due_date: string; priority: number; minutes: number; kind: string; done: boolean; overdue: boolean; today: boolean }
+export interface PlanList { today: string; tasks: PlanTask[]; overdue: number; done: number; total: number }
 export interface Quiz { id: number; concept: string; question: string; options: string[] }
 
 export class ApiError extends Error {
@@ -105,6 +107,13 @@ export class Api {
   genCards(lectureId: number, concept: string) { return this.call<{ saved: number }>('POST', `/api/lectures/${lectureId}/flashcards/generate`, { concept, request_id: crypto.randomUUID() }); }
   progressOverview() { return this.call<ProgressOverview>('GET', '/api/progress/overview'); }
   progressHistory(days = 14) { return this.call<{ date: string; answered: number; correct: number; cards: number }[]>('GET', `/api/progress/history?days=${days}`); }
+  planExams() { return this.call<{ subject_id: number; exam_date: string }[]>('GET', '/api/plan/exams'); }
+  setExam(subjectId: number, date: string) { return this.call('PUT', `/api/plan/exams/${subjectId}`, { exam_date: date }); }
+  planTasks() { return this.call<PlanList>('GET', '/api/plan/tasks'); }
+  planGenerate() { return this.call<{ created: number }>('POST', '/api/plan/generate'); }
+  addTask(title: string, due: string, subjectId: number | null = null) { return this.call<PlanTask>('POST', '/api/plan/tasks', { title, due_date: due, subject_id: subjectId }); }
+  markTask(id: number, done: boolean) { return this.call<PlanTask>('PATCH', `/api/plan/tasks/${id}`, { done }); }
+  deleteTask(id: number) { return this.call<void>('DELETE', `/api/plan/tasks/${id}`); }
   deleteCard(id: number) { return this.call<void>('DELETE', `/api/flashcards/${id}`); }
   reviewCard(id: number, grade: number) { return this.call<FlashCard>('POST', `/api/flashcards/${id}/review`, { grade }); }
   quotaRequest() { return this.call<{ status: string | null }>('GET', '/api/quota-request'); }

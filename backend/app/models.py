@@ -1,7 +1,7 @@
 from __future__ import annotations
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
-from sqlalchemy import LargeBinary, BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import LargeBinary, BigInteger, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -381,4 +381,30 @@ class StudyEvent(Base):
     kind: Mapped[str] = mapped_column(String(10))            # concept | card
     lecture_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     correct: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    created_at: Mapped[datetime] = _ts()
+
+
+class SubjectExam(Base):
+    """The student's exam date for one of their subjects (drives the planner)."""
+    __tablename__ = "subject_exams"
+    __table_args__ = (UniqueConstraint("user_id", "subject_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"))
+    exam_date: Mapped[date] = mapped_column(Date)
+
+
+class StudyTask(Base):
+    """One planner task. kind=auto tasks are rebuilt by the generator while still open; manual and done tasks are never touched."""
+    __tablename__ = "study_tasks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"), nullable=True)
+    lecture_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    title: Mapped[str] = mapped_column(String(160))
+    due_date: Mapped[date] = mapped_column(Date)
+    priority: Mapped[int] = mapped_column(Integer, default=2)      # 1 low .. 3 high
+    minutes: Mapped[int] = mapped_column(Integer, default=30)
+    kind: Mapped[str] = mapped_column(String(10), default="manual")  # manual | auto | weak | final
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = _ts()

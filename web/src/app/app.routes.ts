@@ -12,6 +12,7 @@ export const routes: Routes = [
   { path: '', canActivate: [authed], loadComponent: () => import('./pages/home').then(m => m.HomePage) },
   { path: 'محاضرة/:id', canActivate: [authed], loadComponent: () => import('./pages/lecture').then(m => m.LecturePage) },
   { path: 'النوتبوك', canActivate: [authed], loadComponent: () => import('./pages/notebook').then(m => m.NotebookPage) },
+  { path: 'الخطة', canActivate: [authed], loadComponent: () => import('./pages/plan').then(m => m.PlanPage) },
   { path: 'التقدم', canActivate: [authed], loadComponent: () => import('./pages/progress').then(m => m.ProgressPage) },
   { path: 'البطاقات', canActivate: [authed], loadComponent: () => import('./pages/flashcards').then(m => m.FlashcardsPage) },
   { path: 'حسابي', canActivate: [authed], loadComponent: () => import('./pages/account').then(m => m.AccountPage) },
