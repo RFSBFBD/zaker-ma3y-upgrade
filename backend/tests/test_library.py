@@ -208,3 +208,14 @@ def test_model_snapshot_becomes_a_credited_sticker_within_quota_and_rules(db):
     n2 = dc.post("/api/notes", json={"title": "t", "body": "b"}, headers=dh).json()
     assert dc.post(f"/api/notes/{n2['id']}/library/{iid}/snapshot", files=files, headers=dh).status_code == 404   # another faculty
     assert pc.get(f"/api/notes/{n['id']}/images/{st['id']}").status_code == 200
+
+
+def test_pack_files_are_included_in_the_installed_package():
+    """The container installs the package with `pip install .`; files outside the package-data globs would be missing there and the
+    migrate step (python -m app.library_pack) would fail. Found by building a wheel: it contained none of them."""
+    import fnmatch, re
+    from app.library_pack import ROOT
+    txt = (ROOT.parents[1] / "pyproject.toml").read_text("utf-8")
+    cfg = re.findall(r'"([^"]+)"', re.search(r"\[tool\.setuptools\.package-data\]\s*app = \[(.*?)\]", txt, re.S).group(1))
+    files = [f.relative_to(ROOT.parent).as_posix() for f in ROOT.rglob("*") if f.is_file()]
+    assert files and all(any(fnmatch.fnmatch(f, g) for g in cfg) for f in files), [f for f in files if not any(fnmatch.fnmatch(f, g) for g in cfg)]
