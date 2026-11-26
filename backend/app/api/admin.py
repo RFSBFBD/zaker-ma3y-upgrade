@@ -11,6 +11,7 @@ from ..core.settings_store import all_settings, set_setting
 from ..jobs.queue import enqueue
 from ..lectures import storage
 from ..models import AgentRun, AgentStep, AuditLog, LedgerEntry, Lecture, User
+from ..orchestration import registry
 from ..orchestration.provider import get_provider
 from .deps import admin_user, get_db
 
@@ -37,7 +38,7 @@ def _audit(db: Session, admin: User, action: str, detail: dict) -> None:
 def overview(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
     today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     spent = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(LedgerEntry.created_at >= today, LedgerEntry.status != "released")) or 0
-    p = get_provider()
+    p = registry.resolve(db, "qa", get_provider)
     s = get_settings()
     return {
         "spent_today_usd": round(float(spent), 4),

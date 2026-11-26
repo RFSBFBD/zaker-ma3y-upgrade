@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from ..core.db import new_session
 from ..lectures import service, storage
 from ..orchestration.provider import AiProvider, get_provider
+from ..orchestration import registry
 from . import queue
 
 log = logging.getLogger("worker")
@@ -51,7 +52,7 @@ def main(poll_seconds: float = 2.0, cleanup_every: int = 300) -> None:  # pragma
                 storage.purge_expired(db)
                 db.commit()
                 last_cleanup = time.time()
-            busy = run_once(db, provider)
+            busy = run_once(db, registry.resolve(db, "summary") or provider)   # admin changes apply to the next job, no restart
         finally:
             db.close()
         if not busy and not stop["now"]:

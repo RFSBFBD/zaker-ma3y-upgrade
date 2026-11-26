@@ -12,6 +12,7 @@ from ..faculties.registry import FACULTIES, STAGES, faculty_display
 from ..identity import service as ident
 from ..lectures import storage
 from ..models import SessionRow, User
+from ..orchestration import registry
 from ..orchestration.provider import get_image_provider, get_provider
 from .deps import COOKIE, check_origin, client_ip, current, get_db
 
@@ -48,7 +49,7 @@ def me_payload(db: Session, user: User, sess: SessionRow) -> dict:
         "access": {"state": access.state, "days_left": access.days_left, "reason": access.reason},
         "storage": {**u, "quota_bytes": storage.quota_bytes(db, user)},
         "whatsapp_number": get_setting(db, "whatsapp_number"),
-        "capabilities": {"ai": get_provider() is not None, "illustrations": get_image_provider() is not None},
+        "capabilities": {"ai": registry.resolve(db, "qa", get_provider) is not None, "illustrations": get_image_provider() is not None},
     }
 
 

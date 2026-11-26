@@ -53,11 +53,11 @@ class FallbackProvider:
         return self.primary.estimate_cost(tokens_in, tokens_out, audio)
 
 
-def resolve(db: Session, task: str) -> AiProvider | None:
+def resolve(db: Session, task: str, env=None) -> AiProvider | None:
     """DB-configured providers win. With none configured the old environment provider is used. None = 'AI not connected'."""
     rows = {r.role: r for r in db.scalars(select(AiProviderRow).where(AiProviderRow.enabled.is_(True), AiProviderRow.role != "none"))}
     if not rows:
-        return get_provider()
+        return (env or get_provider)()
     route = db.get(AiRoute, task)
     routed = db.get(AiProviderRow, route.provider_id) if route and route.provider_id else None
     first = routed if routed and routed.enabled else rows.get("primary") or rows.get("fallback")

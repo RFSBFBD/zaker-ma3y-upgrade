@@ -11,6 +11,7 @@ from ..lectures import service, storage
 from ..models import ChatMessage, Job, Lecture, Subject, Upload, User
 from ..orchestration import budget
 from ..orchestration.agent import run_goal
+from ..orchestration import registry
 from ..orchestration.provider import get_image_provider, get_provider
 from .deps import current_user, get_db
 
@@ -133,7 +134,7 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
         if not nxt:
             raise HTTPException(422, {"code": "no_concepts", "message": "مفيش مفاهيم في المحاضرة دي لسه."})
         return {"id": 0, "content": "تمام، هنختبرك على المفهوم ده.", "cites": [], "abstained": False, "intent": "quiz_me", "action": "quiz", "concept": nxt["concept"]}
-    run = run_goal(db, get_provider(), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang)})
+    run = run_goal(db, registry.resolve(db, "qa", get_provider), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
         raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
@@ -226,7 +227,7 @@ def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), us
     from ..models import Mastery
     m = db.scalar(select(Mastery).where(Mastery.user_id == user.id, Mastery.lecture_id == lecture_id, Mastery.concept == body.concept))
     level = adaptive.level_for(m.box, m.wrong, m.right) if m else "foundation"
-    run = run_goal(db, get_provider(), user, "quiz", f"quiz:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"concept": body.concept, "level": level})
+    run = run_goal(db, registry.resolve(db, "quiz", get_provider), user, "quiz", f"quiz:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"concept": body.concept, "level": level})
     if run.status == "abstained":
         raise HTTPException(422, {"code": "no_grounded_question", "message": "مقدرتش أطلع سؤال مدعوم بنص المحاضرة للمفهوم ده."})
     if run.status != "done":
@@ -282,7 +283,7 @@ def clarify(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), u
     if concept:
         mastery_mod.record(db, user.id, lec, concept, False)
     q = f"بسّطلي الجزء ده من الشرح: {sec.get('title', '')}"[:600]
-    run = run_goal(db, get_provider(), user, "answer", f"clarify:{user.id}:{lecture_id}:{body.section}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": "simplify", "lang": lang_mod.clean(body.lang)})
+    run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "answer", f"clarify:{user.id}:{lecture_id}:{body.section}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": "simplify", "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
         raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
@@ -310,7 +311,7 @@ def explain_section(lecture_id: int, body: ClarifyBody, db: Session = Depends(ge
         return {"id": 0, "content": cached["text"], "cites": cached["cites"], "abstained": False, "intent": "explain", "cached": True, "lang": body.lang}
     q = f"اشرحلي الجزء ده: {secs[body.section].get('title', '')}\n{secs[body.section].get('text', '')[:600]}"[:1200]
     before = db.scalar(select(ChatMessage.id).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)) or 0
-    run = run_goal(db, get_provider(), user, "answer", f"explain:{user.id}:{lecture_id}:{body.section}:{body.lang}:{body.request_id[:60]}", lecture_id,
+    run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "answer", f"explain:{user.id}:{lecture_id}:{body.section}:{body.lang}:{body.request_id[:60]}", lecture_id,
                    {"question": q, "intent": "explain", "lang": body.lang})
     if run.status == "failed":
         raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
