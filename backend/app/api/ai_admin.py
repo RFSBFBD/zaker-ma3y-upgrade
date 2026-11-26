@@ -133,3 +133,23 @@ def set_route(task: str, body: RouteBody, db: Session = Depends(get_db), admin: 
     db.add(r)
     _audit(db, admin, "ai_route_set", {"task": task, "provider_id": body.provider_id, "model": body.model})
     return {"task": task, "provider_id": body.provider_id, "model": body.model}
+
+
+@router.post("/providers/{pid}/test")
+def test_connection(pid: int, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    """Sends one fixed 'ping' prompt (no student content). The key is never part of the response."""
+    from ..orchestration import registry
+    from ..orchestration.provider import ProviderError, TransientProviderError
+    p = _get(db, pid)
+    ok, reason = False, ""
+    try:
+        r = registry.build(p).generate("Reply with the word OK.", "ping")
+        ok = bool(r.text.strip())
+    except registry.UnsupportedKind:
+        reason = "adapter_not_built"
+    except secrets.SecretsUnavailable:
+        reason = "secret_key_not_configured"
+    except (ProviderError, TransientProviderError) as e:
+        reason = "provider_error"
+    _audit(db, admin, "ai_provider_tested", {"id": p.id, "ok": ok, "reason": reason})
+    return {"ok": ok, "reason": reason}
