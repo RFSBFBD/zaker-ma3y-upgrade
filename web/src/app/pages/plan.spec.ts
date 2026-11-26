@@ -18,7 +18,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('PlanPage', () => {
   it('shows tasks with overdue and today markers and the saved exam date', async () => {
     const { el, c } = await mount();
-    expect(el.querySelectorAll('#tasks .task').length).toBe(3);            // 2 tasks + the add row
+    expect(el.querySelectorAll('#tasks .task').length).toBe(2); expect(el.querySelector('#tasks .addrow')).not.toBeNull();
     expect(el.querySelector('#overdue')!.textContent).toContain('1'); expect(el.querySelector('#tasks')!.textContent).toContain('النهارده');
     expect(c.examOf(1)).toBe('2026-12-10');
   });
