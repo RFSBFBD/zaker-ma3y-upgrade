@@ -252,6 +252,7 @@ class NoteImage(Base):
     ly: Mapped[float] = mapped_column(Float, default=0.5)
     lscale: Mapped[float] = mapped_column(Float, default=1.0)
     lrot: Mapped[float] = mapped_column(Float, default=0.0)
+    labels: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON list of {x,y,w,h,text}: named regions on a photo/drawing, normalised 0..1
     mime: Mapped[str] = mapped_column(String(20))
     size_bytes: Mapped[int] = mapped_column(Integer)
     data: Mapped[bytes] = mapped_column(LargeBinary)

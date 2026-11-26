@@ -77,3 +77,22 @@ def test_note_cannot_link_someone_elses_lecture(db):
     a, h = login("01200000205")
     assert a.post("/api/notes", json={"body": "x", "lecture_id": 999999}, headers=h).status_code == 404
     assert a.post("/api/notes", json={"body": "x" * 20001}, headers=h).status_code == 422
+
+
+def test_photo_regions_are_named_clamped_private_and_photo_only(db):
+    make_user(db, phone="01200000211"); make_user(db, phone="01200000212")
+    a, ha = login("01200000211"); b, hb = login("01200000212")
+    n = a.post("/api/notes", json={"title": "ورقة", "body": ""}, headers=ha).json()
+    card = a.post(f"/api/notes/{n['id']}/images", data={"kind": "image"}, files={"file": ("p.png", png(4), "image/png")}, headers=ha).json()
+    iid = card["images"][0]["id"]; url = f"/api/notes/{n['id']}/images/{iid}/labels"
+    assert card["images"][0]["labels"] == []
+    r = a.put(url, json={"regions": [{"x": 0.8, "y": -1, "w": 0.9, "h": 0.1, "text": "  الأذين   الأيمن  "}]}, headers=ha)
+    lab = r.json()["images"][0]["labels"][0]
+    assert r.status_code == 200 and lab["text"] == "الأذين الأيمن" and lab["y"] == 0 and abs(lab["x"] + lab["w"] - 1.0) < 1e-9
+    assert a.put(url, json={"regions": [{"x": 0, "y": 0, "w": .1, "h": .1, "text": "  "}]}, headers=ha).status_code == 422
+    assert a.put(url, json={"regions": [{"x": 0, "y": 0, "w": .1, "h": .1, "text": "x"}] * 21}, headers=ha).status_code == 422
+    assert b.put(url, json={"regions": []}, headers=hb).status_code == 404       # someone else's note
+    assert a.put(url, json={"regions": []}, headers=ha).json()["images"][0]["labels"] == []  # clear
+    assert a.put(url, json={"regions": []}).status_code == 403                   # csrf
+    stk = a.post(f"/api/notes/{n['id']}/images", data={"kind": "drawing"}, files={"file": ("d.png", png(4), "image/png")}, headers=ha).json()["images"][-1]["id"]
+    assert a.put(f"/api/notes/{n['id']}/images/{stk}/labels", json={"regions": []}, headers=ha).status_code == 200  # drawings allowed

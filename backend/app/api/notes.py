@@ -1,4 +1,5 @@
 from __future__ import annotations
+import json
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -45,9 +46,9 @@ def _room(db: Session, user: User, add: int, replacing: int = 0) -> None:
 
 
 def _card(db: Session, n: Note) -> dict:
-    imgs = db.execute(select(NoteImage.id, NoteImage.kind, NoteImage.size_bytes, NoteImage.attribution, NoteImage.lx, NoteImage.ly, NoteImage.lscale, NoteImage.lrot).where(NoteImage.note_id == n.id).order_by(NoteImage.id)).all()
+    imgs = db.execute(select(NoteImage.id, NoteImage.kind, NoteImage.size_bytes, NoteImage.attribution, NoteImage.lx, NoteImage.ly, NoteImage.lscale, NoteImage.lrot, NoteImage.labels).where(NoteImage.note_id == n.id).order_by(NoteImage.id)).all()
     return {"id": n.id, "title": n.title, "body": n.body, "lecture_id": n.lecture_id, "updated_at": n.updated_at.isoformat(),
-            "images": [{"id": i.id, "kind": i.kind, "bytes": i.size_bytes, "attribution": i.attribution, "layout": {"x": i.lx, "y": i.ly, "scale": i.lscale, "rot": i.lrot} if i.kind == "sticker" else None, "url": f"/api/notes/{n.id}/images/{i.id}"} for i in imgs]}
+            "images": [{"id": i.id, "kind": i.kind, "bytes": i.size_bytes, "attribution": i.attribution, "layout": {"x": i.lx, "y": i.ly, "scale": i.lscale, "rot": i.lrot} if i.kind == "sticker" else None, "labels": json.loads(i.labels) if i.labels else [], "url": f"/api/notes/{n.id}/images/{i.id}"} for i in imgs]}
 
 
 def _check(body: NoteBody, db: Session, user: User) -> None:
@@ -139,6 +140,42 @@ def set_layout(note_id: int, image_id: int, b: Layout, db: Session = Depends(get
         raise HTTPException(404, "image_not_found")
     im.lx, im.ly = min(1.0, max(0.0, b.x)), min(1.0, max(0.0, b.y))
     im.lscale, im.lrot = min(3.0, max(0.3, b.scale)), ((b.rot + 180) % 360) - 180
+    db.commit()
+    return _card(db, n)
+
+
+MAX_LABELS = 20
+
+
+class Region(BaseModel):
+    x: float
+    y: float
+    w: float
+    h: float
+    text: str
+
+
+class Labels(BaseModel):
+    regions: list[Region]
+
+
+@router.put("/notes/{note_id}/images/{image_id}/labels")
+def set_labels(note_id: int, image_id: int, b: Labels, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """Named boxes the student draws on their own photo or drawing. Text is stored as plain text and clamped; nothing is read from the picture."""
+    n = _mine(db, user, note_id)
+    im = db.get(NoteImage, image_id)
+    if not im or im.note_id != note_id or im.kind not in ("image", "drawing"):
+        raise HTTPException(404, "image_not_found")
+    if len(b.regions) > MAX_LABELS:
+        raise HTTPException(422, "too_many_labels")
+    clean = []
+    for r in b.regions:
+        t = " ".join(r.text.split())[:40]
+        if not t:
+            raise HTTPException(422, "label_text_required")
+        x, y = min(1.0, max(0.0, r.x)), min(1.0, max(0.0, r.y))
+        clean.append({"x": x, "y": y, "w": min(1.0 - x, max(0.02, r.w)), "h": min(1.0 - y, max(0.02, r.h)), "text": t})
+    im.labels = json.dumps(clean, ensure_ascii=False) if clean else None
     db.commit()
     return _card(db, n)
 
