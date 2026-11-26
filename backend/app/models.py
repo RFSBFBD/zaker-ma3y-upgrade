@@ -306,3 +306,27 @@ class QuotaRequest(Base):
     note: Mapped[str] = mapped_column(String(300), default="")
     status: Mapped[str] = mapped_column(String(12), default="pending")   # pending | done | dismissed
     created_at: Mapped[datetime] = _ts()
+
+
+class AiProviderRow(Base):
+    """An external AI provider the admin configured. The API key is stored encrypted (core/secrets.py) and never returned."""
+    __tablename__ = "ai_providers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60), unique=True)
+    kind: Mapped[str] = mapped_column(String(20))              # gemini | cloudflare | openai_compat
+    base_url: Mapped[str] = mapped_column(String(200), default="")
+    model: Mapped[str] = mapped_column(String(100), default="")
+    account_id: Mapped[str] = mapped_column(String(80), default="")   # Cloudflare only
+    key_enc: Mapped[str] = mapped_column(Text, default="")
+    key_last4: Mapped[str] = mapped_column(String(8), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    role: Mapped[str] = mapped_column(String(10), default="none")      # primary | fallback | none
+    created_at: Mapped[datetime] = _ts()
+
+
+class AiRoute(Base):
+    """Which provider/model handles which task. A missing row means: use the primary provider with its own model."""
+    __tablename__ = "ai_routes"
+    task: Mapped[str] = mapped_column(String(30), primary_key=True)
+    provider_id: Mapped[int | None] = mapped_column(ForeignKey("ai_providers.id", ondelete="SET NULL"), nullable=True)
+    model: Mapped[str] = mapped_column(String(100), default="")
