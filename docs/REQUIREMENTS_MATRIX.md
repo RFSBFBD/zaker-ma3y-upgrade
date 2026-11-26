@@ -85,3 +85,17 @@ Tests (scripted provider): faithful paraphrase passes with a judge call and the 
 Notes popup is now a narrow side rail (content gets reserved space, no content under the icon), the annotation controls are sticky and reachable on a 520px-high viewport with a tall image (tall images scale small; no real software keyboard test).
 
 | Long lectures (more than 24 segments, about 8,000 characters) | Built, fake-provider tested only for the splitting logic | study_pack runs one call per 24-segment window with local numbering, cites mapped back to the lecture's own segment numbers, parts merged in order (exact duplicates dropped with their cites merged, map ids prefixed per part). Fails closed: one bad or truncated part fails the whole run and nothing partial is saved; needs more calls than the per-run cap (default 3) fails before any model call (admin must raise the cap, it is never raised silently); max 12 windows; no repair call for multi-part packs (weak items stay flagged). Real-model behavior of multi-part packs NOT live-tested. |
+
+## Library, 3D and faculties (Nov 26 request)
+| Item | Status |
+|---|---|
+| Faculties: human-medicine, dentistry, physical-therapy, pharmacy, nursing, veterinary, agriculture, education-biology, other (free text) | Verified (registry test, signup/profile read the list from the server). Style lines unreviewed by a specialist. |
+| Library items shared across faculties and subject tags (many-to-many, one source and credit per item) | Backend verified (tests/test_library.py, real Postgres). A student sees only their faculty plus all-faculty items; other faculties' items are not found. |
+| Admin create / publish / retire / delete library items, open-licence whitelist, credit required, GLB header and preview checks | Backend verified. Admin web UI NOT built. |
+| Add a library item to a note as a sticker (quota and 10-image limit apply) | Backend verified. Student UI NOT built. |
+| 3D model pipeline (STL to small GLB, atlas colours) | Verified on 7 real BodyParts3D parts (17 to 479 KB). Colours are atlas convention, not source data. |
+| Docked library bar, drag and drop, move/resize/rotate stickers | Not built (phase 2). |
+| In-note 3D viewer (three.js, one live viewer, snapshot to sticker) | Not built (phase 3). Phone GPU performance untested. |
+| Pencil photo notes with labelled regions | Not built (phase 4). Handwriting reading by AI needs a separate approved live test. |
+| Subject chosen in the student dashboard | Not built (library already tags subjects). |
+| Library content (actual models/images per faculty) | None loaded. Needs admin review and licence/credit per item. Medical accuracy of Arabic labels not reviewed by anyone. |
