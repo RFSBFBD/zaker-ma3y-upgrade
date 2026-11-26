@@ -226,3 +226,72 @@ def parse_quiz(raw: str, allowed: list[Segment]) -> QuizOut | None:
         return None
     q.options = opts
     return q
+
+
+# ---------------- long lectures: windows, remap, merge ----------------
+WINDOW_SEGS = 24      # segments per model call (about 8,000 characters): keeps one call well under the output limit
+MAX_WINDOWS = 12
+
+
+def split_windows(segs: list[Segment], size: int = WINDOW_SEGS) -> list[list[Segment]]:
+    return [segs[i:i + size] for i in range(0, len(segs), size)] or [[]]
+
+
+def local_segments(window: list[Segment]) -> list[Segment]:
+    """Renumber a window 1..k for the prompt; cites are mapped back to the lecture's own numbers afterwards."""
+    return [Segment(i + 1, s.text) for i, s in enumerate(window)]
+
+
+def remap_pack(pack: StudyPack, window: list[Segment]) -> StudyPack:
+    g = {i + 1: s.n for i, s in enumerate(window)}
+    for it in [*pack.summary, *pack.explanation]:
+        it.cites = [g[c] for c in it.cites if c in g]
+    return pack
+
+
+def _norm(t: str) -> str:
+    return re.sub(r"\W+", " ", _DIACRITICS.sub("", t)).strip().lower()
+
+
+def merge_packs(parts: list[StudyPack]) -> StudyPack:
+    """Concatenate parts in lecture order. Exact duplicates (after normalising) are dropped, the citations of the
+    dropped copy are added to the kept one. Map nodes of later parts get a per-part id prefix and hang under the first root."""
+    summary: list[Cited] = []
+    seen: dict[str, Cited] = {}
+    for p in parts:
+        for it in p.summary:
+            k = _norm(it.text)
+            if k in seen:
+                seen[k].cites = sorted(set(seen[k].cites) | set(it.cites))[:8]
+                seen[k].important = seen[k].important or it.important
+            else:
+                seen[k] = it
+                summary.append(it)
+    explanation: list[Section] = []
+    titles: set[str] = set()
+    for p in parts:
+        for sec in p.explanation:
+            k = _norm(sec.title)
+            if k in titles:
+                continue
+            titles.add(k)
+            explanation.append(sec)
+    nodes: list[MapNode] = []
+    labels: set[str] = set()
+    for i, p in enumerate(parts):
+        pre = f"p{i + 1}_"
+        for n in p.map.nodes:
+            if _norm(n.label) in labels:
+                continue
+            labels.add(_norm(n.label))
+            nodes.append(MapNode(id=n.id if i == 0 else pre + n.id, label=n.label,
+                                 parent="root" if n.parent == "root" else (n.parent if i == 0 else pre + n.parent)))
+    kept = {n.id for n in nodes} | {"root"}
+    nodes = [n for n in nodes if n.parent in kept][:40]
+    brain: list[str] = []
+    for p in parts:
+        for b in p.brainstorm:
+            if _norm(b) not in {_norm(x) for x in brain}:
+                brain.append(b)
+    return StudyPack(summary=summary[:60], explanation=explanation[:36], map=StudyMap(root=parts[0].map.root, nodes=nodes),
+                     brainstorm=brain[:8], dropped=sum(p.dropped for p in parts))

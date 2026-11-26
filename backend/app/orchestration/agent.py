@@ -27,7 +27,7 @@ from ..models import AgentRun, AgentStep, AiCache, ChatMessage, Lecture, User
 from . import budget
 from .state_schema import validate_output
 from .provider import AiProvider, ProviderError, TransientProviderError
-from .study import (parse_quiz, Segment, cache_key, estimate_tokens, numbered, parse_answer, parse_pack, retrieve,
+from .study import (MAX_WINDOWS, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, Segment, cache_key, estimate_tokens, numbered, parse_answer, parse_pack, retrieve,
                     segment_transcript, support_ratio)
 
 ABSTAIN_TEXT = "مش لاقي الإجابة دي في المحاضرة دي، فمش هخمّن. جرّب تسأل بصيغة تانية أو راجع مصدرك."
@@ -180,7 +180,12 @@ def t_estimate_cost(c: Ctx) -> dict[str, Any]:
     if c.state.get("cached"):
         return {"_skip": "cached"}
     assert c.provider
-    est = c.provider.estimate_cost(estimate_tokens(numbered(c.segs)) + PROMPT_OVERHEAD, OUT_TOKENS_PACK)
+    n = len(split_windows(c.segs))
+    if n > MAX_WINDOWS:
+        raise StepFailed("lecture_too_long")
+    if n > int(get_num(c.db, "max_llm_calls_per_run")):
+        raise StepFailed("lecture_needs_more_calls")  # fail closed before any call: the per-run call cap is never raised silently
+    est = c.provider.estimate_cost(estimate_tokens(numbered(c.segs)) + PROMPT_OVERHEAD * n, OUT_TOKENS_PACK * n)
     return {"est_cost": round(est, 6)}
 
 
@@ -199,11 +204,26 @@ def t_generate_pack(c: Ctx) -> dict[str, Any]:
         return {"_skip": "cached"}
     assert c.provider
     system, _ = policy_for(c.profile)
-    prompt = f"{PACK_INSTRUCTIONS}\n\n<lecture_segments>\n{numbered(c.segs)}\n</lecture_segments>"
-    res = c.llm("generate_pack", "process", 0, c.state.get("est_cost", 0.0),
-                lambda: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
-    pack = parse_pack(res.text, c.segs)
-    return {"pack": pack.model_dump() if pack else None}
+    wins = split_windows(c.segs)
+    if len(wins) == 1:
+        prompt = f"{PACK_INSTRUCTIONS}\n\n<lecture_segments>\n{numbered(c.segs)}\n</lecture_segments>"
+        res = c.llm("generate_pack", "process", 0, c.state.get("est_cost", 0.0),
+                    lambda: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
+        pack = parse_pack(res.text, c.segs)
+        return {"pack": pack.model_dump() if pack else None}
+    parts = []
+    per = c.state.get("est_cost", 0.0) / len(wins)
+    for i, w in enumerate(wins):
+        loc = local_segments(w)
+        prompt = (f"{PACK_INSTRUCTIONS}\n\nده الجزء {i + 1} من {len(wins)} من المحاضرة. لخّص الجزء ده بس.\n"
+                  f"<lecture_segments>\n{numbered(loc)}\n</lecture_segments>")
+        res = c.llm(f"generate_pack_{i + 1}", "process", 0, per,
+                    lambda prompt=prompt: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
+        part = parse_pack(res.text, loc)
+        if not part:
+            raise StepFailed("bad_model_output")  # one bad part fails the whole pack: never persist a partial lecture as complete
+        parts.append(remap_pack(part, w))
+    return {"pack": merge_packs(parts).model_dump()}
 
 
 @tool("verify_pack", "Check citations and lexical support; decide whether one repair call is justified")
@@ -220,7 +240,7 @@ def t_verify_pack(c: Ctx) -> dict[str, Any]:
 
 @tool("repair_pack", "At most one repair call, only when verification asked for it", kind="llm")
 def t_repair_pack(c: Ctx) -> dict[str, Any]:
-    if not c.state.get("needs_repair") or c.state.get("cached"):
+    if not c.state.get("needs_repair") or c.state.get("cached") or len(split_windows(c.segs)) > 1:  # no repair for multi-part packs: weak items stay flagged
         return {"_skip": "not_needed"}
     assert c.provider
     system, _ = policy_for(c.profile)
