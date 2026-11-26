@@ -1,5 +1,6 @@
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { Api, ApiError, mb } from '../api';
 import { Prefs, T } from '../i18n';
 
@@ -24,7 +25,7 @@ const LABELS: Record<string, string> = {
 
 @Component({
   selector: 'admin-page',
-  imports: [FormsModule, T],
+  imports: [FormsModule, RouterLink, T],
   styles: [`
     .item{display:grid;gap:.35rem;padding:.85rem 0;border-top:1px solid var(--line)} .item:first-of-type{border-top:0}
     .nm{font-weight:700} .acts{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
@@ -38,6 +39,7 @@ const LABELS: Record<string, string> = {
   `],
   template: `
   <h1>{{ 'الإدارة' | t:'Admin' }}</h1>
+  <p><a routerLink="/الإدارة/الذكاء" class="btn teal small" id="ai-link">{{ 'إدارة الذكاء الاصطناعي' | t:'AI Management' }}</a></p>
   @if (ov(); as o) {
     <section class="card" style="margin-bottom:1rem">
       <div class="row"><h2 class="grow" style="margin:0">{{ 'الذكاء الاصطناعي' | t:'Artificial intelligence' }}</h2>
@@ -132,7 +134,7 @@ export class AdminPage implements OnInit {
   licences: [string, string][] = [['CC0-1.0', 'CC0 1.0'], ['PD', 'Public domain'], ['CC-BY-4.0', 'CC BY 4.0'], ['CC-BY-3.0', 'CC BY 3.0'], ['CC-BY-SA-4.0', 'CC BY-SA 4.0'], ['CC-BY-SA-3.0', 'CC BY-SA 3.0'], ['CC-BY-SA-2.1-JP', 'CC BY-SA 2.1 Japan']];
   lib: any = { title: '', all: false, facs: {}, subjects: '', author: '', source_url: '', license: 'CC-BY-SA-4.0', attribution: '' }; files: { preview?: File; model?: File } = {};
   err = signal(''); msg = signal(''); vals: Record<string, string> = {}; quota: Record<number, number | null> = {}; aiOn = true; mbv = mb;
-  keys(o: any) { return Object.keys(o.setting_defaults).filter(k => k !== 'ai_enabled'); }
+  keys(o: any) { return Object.keys(o.setting_defaults).filter(k => k !== 'ai_enabled' && !k.startsWith('ai_off_') && !k.startsWith('ai_daily_')); }
   label(k: string) { return (this.prefs.lang() === 'en' ? LABELS_EN[k] : undefined) ?? LABELS[k] ?? k; }
   qreqs = signal<{ id: number; name: string; phone: string; note: string }[]>([]);
   async loadReqs() { try { this.qreqs.set(await this.api.admin('GET', '/quota-requests')); } catch { /* keep */ } }
@@ -151,7 +153,7 @@ export class AdminPage implements OnInit {
   }
   async save() {
     this.err.set('');
-    try { await this.api.admin('PUT', '/settings', { values: { ...this.vals, ai_enabled: this.aiOn ? '1' : '0' } }); this.msg.set('اتحفظ'); }
+    try { await this.api.admin('PUT', '/settings', { values: { ...Object.fromEntries(Object.entries(this.vals).filter(([k]) => !k.startsWith('ai_off_') && !k.startsWith('ai_daily_'))), ai_enabled: this.aiOn ? '1' : '0' } }); this.msg.set('اتحفظ'); }
     catch (e) { this.msg.set(''); this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
   }
   async setQuota(id: number) { this.err.set(''); try { await this.api.admin('POST', `/users/${id}/quota`, { mb: this.quota[id] ?? null }); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'القيمة مش مقبولة'); } }

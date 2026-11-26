@@ -14,5 +14,6 @@ export const routes: Routes = [
   { path: 'النوتبوك', canActivate: [authed], loadComponent: () => import('./pages/notebook').then(m => m.NotebookPage) },
   { path: 'حسابي', canActivate: [authed], loadComponent: () => import('./pages/account').then(m => m.AccountPage) },
   { path: 'الإدارة', canActivate: [authed, admin], loadComponent: () => import('./pages/admin').then(m => m.AdminPage) },
+  { path: 'الإدارة/الذكاء', canActivate: [authed, admin], loadComponent: () => import('./pages/ai-admin').then(m => m.AiAdminPage) },
   { path: '**', redirectTo: '' },
 ];

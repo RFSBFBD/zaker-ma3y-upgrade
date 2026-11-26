@@ -1,0 +1,151 @@
+import { Component, inject, OnInit, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Api, ApiError } from '../api';
+import { T } from '../i18n';
+
+export interface Prov { id: number; name: string; kind: string; base_url: string; model: string; account_id: string; enabled: boolean; role: string; key: string }
+export interface Route { provider_id: number | null; model: string }
+const TASKS: [string, string, string][] = [
+  ['summary', 'تلخيص المحاضرات', 'Lecture summaries'], ['explain', 'الشرح', 'Explanations'], ['qa', 'أسئلة وأجوبة', 'Q&A'], ['quiz', 'توليد الاختبارات', 'Quiz generator'],
+  ['flashcards', 'البطاقات', 'Flashcards'], ['concept_map', 'خرائط المفاهيم', 'Concept maps'], ['video', 'تحليل الفيديو', 'Video analysis'], ['admin', 'مهام الإدارة', 'Admin tasks'],
+];
+
+/** Admin-only AI Management. The API key is typed here once, sent over the session to the backend, stored encrypted, and shown back only as the last 4 characters. */
+@Component({
+  selector: 'ai-admin-page',
+  imports: [FormsModule, T],
+  styles: [`
+    .row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;padding:.6rem 0;border-top:1px solid var(--line)}
+    .row:first-of-type{border-top:0}
+    input,select{border:1.5px solid var(--line);border-radius:10px;padding:.4rem;min-height:40px;max-width:100%}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.5rem;margin:.5rem 0}
+    .pill2{border-radius:99px;padding:.1rem .6rem;font-size:.75rem;border:1.5px solid var(--line)}
+    .warn{color:var(--bad,#a40)}
+    table{width:100%;border-collapse:collapse;font-size:.85rem} td,th{padding:.3rem .4rem;border-top:1px solid var(--line);text-align:start}
+  `],
+  template: `
+  <h1>{{ 'إدارة الذكاء الاصطناعي' | t:'AI Management' }}</h1>
+  <p class="muted small">{{ 'المفاتيح بتتخزن مشفرة على السيرفر وبتظهر آخر 4 حروف بس. مفيش مفتاح بيوصل لمتصفح الطالب.' | t:'Keys are stored encrypted on the server and only the last 4 characters are shown. No key ever reaches a student browser.' }}</p>
+  @if (!canStore()) { <p class="warn" role="alert" id="nokey">{{ 'مفتاح التشفير الرئيسي (MSP_SECRET_KEY) مش متظبط على السيرفر، فمش هينفع تحفظ مفاتيح لسه.' | t:'The server master secret (MSP_SECRET_KEY) is not set, so keys cannot be saved yet.' }}</p> }
+  @if (err()) { <p class="warn" role="alert" id="err">{{ err() }}</p> }
+  @if (msg()) { <p role="status" id="msg">{{ msg() }}</p> }
+
+  @for (a of alerts(); track $index) {
+    <p class="warn" role="status">{{ a.code === 'rotate_key' ? (('غيّر مفتاح ' | t:'Rotate the key of ') + a.provider + ' (' + a.age_days + ' ' + ('يوم' | t:'days') + ')') : ('الصرف اليومي عدى 80% من السقف' | t:'Daily spend passed 80% of the cap') }}</p>
+  }
+
+  <section class="card" id="providers"><h2>{{ 'المزودين' | t:'Providers' }}</h2>
+    @for (p of provs(); track p.id) {
+      <div class="row" [attr.data-prov]="p.name">
+        <b dir="ltr">{{ p.name }}</b><span class="pill2" dir="ltr">{{ p.kind }}</span><span class="small" dir="ltr">{{ p.model || '-' }}</span>
+        <span class="small" dir="ltr">{{ p.key || ('من غير مفتاح' | t:'no key') }}</span>
+        <span class="pill2">{{ p.role === 'primary' ? ('أساسي' | t:'Primary') : p.role === 'fallback' ? ('احتياطي' | t:'Fallback') : ('-' | t:'-') }}</span>
+        @if (!p.enabled) { <span class="pill2">{{ 'موقوف' | t:'Off' }}</span> }
+        <button class="btn small ghost" (click)="role(p, 'primary')" [disabled]="!p.enabled">{{ 'خليه أساسي' | t:'Make primary' }}</button>
+        <button class="btn small ghost" (click)="role(p, 'fallback')" [disabled]="!p.enabled">{{ 'خليه احتياطي' | t:'Make fallback' }}</button>
+        <button class="btn small ghost" (click)="toggle(p)">{{ p.enabled ? ('وقّف' | t:'Disable') : ('شغّل' | t:'Enable') }}</button>
+        <button class="btn small ghost" (click)="test(p)">{{ 'اختبر الاتصال' | t:'Test connection' }}</button>
+        <button class="btn small ghost" (click)="edit(p)">{{ 'عدّل' | t:'Edit' }}</button>
+        <button class="btn small ghost" (click)="remove(p)">{{ 'امسح' | t:'Delete' }}</button>
+      </div>
+    } @empty { <p class="muted">{{ 'مفيش مزود متضاف. لحد ما تضيف، بيتستخدم المزود بتاع إعدادات السيرفر (لو موجود).' | t:'No provider added. Until you add one, the server-environment provider is used (if any).' }}</p> }
+    <h3>{{ form.id ? ('تعديل مزود' | t:'Edit provider') : ('إضافة مزود' | t:'Add provider') }}</h3>
+    <div class="grid">
+      <label>{{ 'الاسم' | t:'Name' }}<input id="pn" [(ngModel)]="form.name" maxlength="60" dir="ltr"></label>
+      <label>{{ 'النوع' | t:'Type' }}<select id="pk" [(ngModel)]="form.kind"><option value="gemini">Gemini</option><option value="cloudflare">Cloudflare Workers AI</option><option value="openai_compat">OpenAI-compatible (not usable yet)</option></select></label>
+      <label>{{ 'الموديل' | t:'Model' }}<input id="pm" [(ngModel)]="form.model" maxlength="100" dir="ltr"></label>
+      <label>Base URL<input id="pu" [(ngModel)]="form.base_url" maxlength="200" dir="ltr" placeholder="https://"></label>
+      @if (form.kind === 'cloudflare') { <label>Account ID<input id="pa" [(ngModel)]="form.account_id" maxlength="80" dir="ltr"></label> }
+      <label>{{ 'مفتاح الـAPI' | t:'API key' }}<input id="pkey" type="password" autocomplete="new-password" [(ngModel)]="form.api_key" maxlength="400" dir="ltr" [placeholder]="form.id ? ('سيبه فاضي عشان يفضل القديم' | t:'Leave empty to keep the stored key') : ''"></label>
+    </div>
+    <div class="row"><button class="btn teal" id="psave" (click)="save()" [disabled]="busy()">{{ 'حفظ' | t:'Save' }}</button>
+      @if (form.id) { <button class="btn ghost" (click)="reset()">{{ 'إلغاء' | t:'Cancel' }}</button> }</div>
+  </section>
+
+  <section class="card" id="routing" style="margin-top:1rem"><h2>{{ 'توجيه الموديلات لكل مهمة' | t:'Model routing per task' }}</h2>
+    @for (t of tasks; track t[0]) {
+      <div class="row" [attr.data-task]="t[0]"><span style="min-width:9rem">{{ t[1] | t:t[2] }}</span>
+        <select [attr.aria-label]="t[1]" [ngModel]="routes()[t[0]]?.provider_id ?? ''" (ngModelChange)="setRoute(t[0], $event, routes()[t[0]]?.model ?? '')">
+          <option value="">{{ 'الأساسي (افتراضي)' | t:'Primary (default)' }}</option>
+          @for (p of provs(); track p.id) { <option [value]="p.id">{{ p.name }}</option> }
+        </select>
+        <input [attr.aria-label]="t[1] + ' model'" dir="ltr" maxlength="100" [ngModel]="routes()[t[0]]?.model ?? ''" (change)="setRoute(t[0], routes()[t[0]]?.provider_id ?? '', $any($event.target).value)" [placeholder]="'موديل (اختياري)' | t:'Model (optional)'">
+        <label class="small"><input type="checkbox" [checked]="off(t[0])" (change)="switchOff(t[0], $any($event.target).checked)"> {{ 'وقّف الخدمة دي' | t:'Switch this service off' }}</label>
+      </div>
+    }
+  </section>
+
+  <section class="card" id="limits" style="margin-top:1rem"><h2>{{ 'حدود الطلبة اليومية' | t:'Daily student limits' }}</h2>
+    <div class="grid">
+      <label>{{ 'أقصى طلبات AI في اليوم لكل طالب (0 = من غير حد)' | t:'Max AI requests per student per day (0 = no limit)' }}<input id="lreq" type="number" min="0" [(ngModel)]="limReq" dir="ltr"></label>
+      <label>{{ 'أقصى Tokens في اليوم لكل طالب (0 = من غير حد)' | t:'Max tokens per student per day (0 = no limit)' }}<input id="ltok" type="number" min="0" [(ngModel)]="limTok" dir="ltr"></label>
+    </div>
+    <button class="btn teal" id="lsave" (click)="saveLimits()">{{ 'حفظ الحدود' | t:'Save limits' }}</button>
+    <p class="small muted">{{ 'حد لطالب معين أو إيقاف الـAI عنده: لسه مفيش شاشة، موجود في الـAPI بس.' | t:'Limits or a block for one student: API only so far, no screen yet.' }}</p>
+  </section>
+
+  <section class="card" id="usage" style="margin-top:1rem"><h2>{{ 'الاستهلاك والتكلفة' | t:'Usage and cost' }}</h2>
+    @if (usage(); as u) {
+      <p>{{ 'النهاردة' | t:'Today' }}: {{ u.today.requests }} {{ 'طلب' | t:'requests' }} · {{ u.today.tokens_in + u.today.tokens_out }} tokens · $<span dir="ltr">{{ u.today.cost_usd }}</span></p>
+      <p>{{ 'الشهر' | t:'This month' }}: {{ u.month.requests }} · {{ u.month.tokens_in + u.month.tokens_out }} tokens · $<span dir="ltr">{{ u.month.cost_usd }}</span> · {{ 'فشل/ملغي' | t:'failed/released' }} {{ u.month.released_or_failed }}</p>
+      @if (u.latency.length) { <table><tr><th>{{ 'المزود' | t:'Provider' }}</th><th>{{ 'نداءات' | t:'Calls' }}</th><th>{{ 'متوسط الزمن (ms)' | t:'Avg ms' }}</th><th>OK</th></tr>
+        @for (l of u.latency; track l.provider) { <tr><td dir="ltr">{{ l.provider }}</td><td>{{ l.calls }}</td><td>{{ l.avg_ms }}</td><td>{{ l.ok }}</td></tr> }</table> }
+      @if (u.by_service.length) { <h3>{{ 'حسب الخدمة' | t:'By service' }}</h3><table>@for (s of u.by_service; track s.key) { <tr><td dir="ltr">{{ s.key }}</td><td>{{ s.requests }}</td><td>{{ s.tokens }} tokens</td><td dir="ltr">\${{ s.cost_usd }}</td></tr> }</table> }
+      @if (u.recent_errors.length) { <h3>{{ 'آخر الأخطاء' | t:'Recent errors' }}</h3><table>@for (e of u.recent_errors; track $index) { <tr><td dir="ltr">{{ e.task }}</td><td dir="ltr">{{ e.provider }}</td><td dir="ltr">{{ e.error }}</td><td>{{ e.ms }} ms</td></tr> }</table> }
+      @if (!u.month.requests && !u.latency.length) { <p class="muted">{{ 'مفيش استهلاك لسه.' | t:'No usage yet.' }}</p> }
+    }
+  </section>`,
+})
+export class AiAdminPage implements OnInit {
+  private api = inject(Api);
+  tasks = TASKS;
+  provs = signal<Prov[]>([]); routes = signal<Record<string, Route>>({}); canStore = signal(true);
+  usage = signal<any>(null); alerts = signal<{ code: string; provider?: string; age_days?: number }[]>([]);
+  err = signal(''); msg = signal(''); busy = signal(false);
+  settings: Record<string, string> = {}; limReq = 0; limTok = 0;
+  form: { id: number | null; name: string; kind: string; model: string; base_url: string; account_id: string; api_key: string; enabled: boolean } = this.blank();
+  private blank() { return { id: null, name: '', kind: 'gemini', model: '', base_url: '', account_id: '', api_key: '', enabled: true }; }
+  reset() { this.form = this.blank(); }
+  async ngOnInit() { await this.load(); }
+  async load() {
+    try {
+      const r: any = await this.api.admin('GET', '/ai/providers');
+      const u: any = await this.api.admin('GET', '/ai/usage');
+      const o: any = await this.api.admin('GET', '/overview'); this.settings = o.settings ?? {};
+      const d = o.setting_defaults ?? {}; this.limReq = +(this.settings['ai_daily_requests_per_student'] ?? d['ai_daily_requests_per_student'] ?? 0); this.limTok = +(this.settings['ai_daily_tokens_per_student'] ?? d['ai_daily_tokens_per_student'] ?? 0);
+      this.offs = Object.fromEntries(TASKS.map(t => [t[0], (this.settings['ai_off_' + t[0]] ?? d['ai_off_' + t[0]] ?? '0') === '1']));
+      // plain fields are assigned first; the signals last, because setting a signal is what re-renders the page
+      this.usage.set(u); this.alerts.set(u.alerts); this.canStore.set(r.can_store_keys); this.routes.set(r.routes); this.provs.set(r.providers);
+    } catch (e) { this.fail(e); }
+  }
+  offs: Record<string, boolean> = {};
+  off(t: string) { return !!this.offs[t]; }
+  private fail(e: unknown) { this.err.set(e instanceof ApiError ? this.map(e.code) : 'حصل خطأ. جرب تاني.'); }
+  private map(c: string) { return ({ name_taken: 'الاسم ده مستخدم.', base_url_must_be_https: 'الرابط لازم يبدأ بـ https.', base_url_required: 'الرابط مطلوب للنوع ده.', secret_key_not_configured: 'مفتاح التشفير الرئيسي مش متظبط على السيرفر.', provider_disabled: 'المزود موقوف.' } as Record<string, string>)[c] ?? 'حصل خطأ: ' + c; }
+  edit(p: Prov) { this.form = { id: p.id, name: p.name, kind: p.kind, model: p.model, base_url: p.base_url, account_id: p.account_id, api_key: '', enabled: p.enabled }; }
+  async save() {
+    this.err.set(''); this.msg.set(''); this.busy.set(true);
+    try {
+      const f = this.form; const body = { name: f.name, kind: f.kind, model: f.model, base_url: f.base_url, account_id: f.account_id, api_key: f.api_key, enabled: f.enabled };
+      if (f.id) await this.api.admin('PUT', `/ai/providers/${f.id}`, body); else await this.api.admin('POST', '/ai/providers', body);
+      this.reset(); this.msg.set('اتحفظ.'); await this.load();
+    } catch (e) { this.fail(e); } finally { this.busy.set(false); }   // the typed key is dropped from the form either way
+  }
+  async toggle(p: Prov) { await this.put(p, { ...p, api_key: '', enabled: !p.enabled }); }
+  private async put(p: Prov, b: object) { this.err.set(''); try { await this.api.admin('PUT', `/ai/providers/${p.id}`, b); await this.load(); } catch (e) { this.fail(e); } }
+  async role(p: Prov, role: string) { this.err.set(''); try { await this.api.admin('PUT', `/ai/providers/${p.id}/role`, { role }); await this.load(); } catch (e) { this.fail(e); } }
+  async remove(p: Prov) { if (!confirm('تمسح المزود ' + p.name + '؟')) return; try { await this.api.admin('DELETE', `/ai/providers/${p.id}`); await this.load(); } catch (e) { this.fail(e); } }
+  async test(p: Prov) {
+    this.err.set(''); this.msg.set('');
+    try { const r: any = await this.api.admin('POST', `/ai/providers/${p.id}/test`); this.msg.set(r.ok ? p.name + ': الاتصال شغال.' : p.name + ': فشل (' + r.reason + ').'); await this.load(); } catch (e) { this.fail(e); }
+  }
+  async setRoute(task: string, provider: unknown, model: string) {
+    this.err.set('');
+    try { await this.api.admin('PUT', `/ai/routes/${task}`, { provider_id: provider === '' || provider === null ? null : +(provider as string), model: model ?? '' }); await this.load(); } catch (e) { this.fail(e); }
+  }
+  async switchOff(task: string, on: boolean) { this.err.set(''); try { await this.api.admin('PUT', '/settings', { values: { ['ai_off_' + task]: on ? '1' : '0' } }); await this.load(); } catch (e) { this.fail(e); } }
+  async saveLimits() {
+    this.err.set(''); this.msg.set('');
+    try { await this.api.admin('PUT', '/settings', { values: { ai_daily_requests_per_student: String(Math.max(0, +this.limReq || 0)), ai_daily_tokens_per_student: String(Math.max(0, +this.limTok || 0)) } }); this.msg.set('اتحفظت الحدود.'); await this.load(); } catch (e) { this.fail(e); }
+  }
+}
