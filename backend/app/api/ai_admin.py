@@ -1,4 +1,5 @@
 from __future__ import annotations
+from datetime import datetime, timezone
 from typing import Literal
 from urllib.parse import urlparse
 
@@ -76,7 +77,7 @@ def add(body: ProviderBody, db: Session = Depends(get_db), admin: User = Depends
     p = AiProviderRow(name=body.name, kind=body.kind, base_url=body.base_url, model=body.model, account_id=body.account_id, enabled=body.enabled)
     if body.api_key:
         try:
-            p.key_enc, p.key_last4 = secrets.encrypt(body.api_key), body.api_key[-4:]
+            p.key_enc, p.key_last4, p.key_set_at = secrets.encrypt(body.api_key), body.api_key[-4:], datetime.now(timezone.utc)
         except secrets.SecretsUnavailable:
             raise HTTPException(503, "secret_key_not_configured")
     db.add(p); db.flush()
@@ -93,7 +94,7 @@ def edit(pid: int, body: ProviderBody, db: Session = Depends(get_db), admin: Use
     rotated = False
     if body.api_key:
         try:
-            p.key_enc, p.key_last4, rotated = secrets.encrypt(body.api_key), body.api_key[-4:], True
+            p.key_enc, p.key_last4, rotated, p.key_set_at = secrets.encrypt(body.api_key), body.api_key[-4:], True, datetime.now(timezone.utc)
         except secrets.SecretsUnavailable:
             raise HTTPException(503, "secret_key_not_configured")
     p.name, p.kind, p.base_url, p.model, p.account_id, p.enabled = body.name, body.kind, body.base_url, body.model, body.account_id, body.enabled
@@ -181,6 +182,31 @@ def usage(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> d
     errs = db.execute(select(C.error, func.count()).where(C.created_at >= month, C.ok.is_(False)).group_by(C.error).order_by(func.count().desc()).limit(10)).all()
     recent = db.execute(select(C.created_at, C.task, C.provider, C.model, C.ms, C.error).where(C.ok.is_(False)).order_by(C.id.desc()).limit(20)).all()
     latency = [{"provider": r[0], "calls": r[1], "avg_ms": int(r[2]), "ok": int(r[3] or 0)} for r in calls]
-    return {"latency": latency, "errors": [{"error": e, "count": n} for e, n in errs],
+    from ..core.settings_store import get_num
+    alerts = []
+    if get_num(db, "daily_global_budget_usd") and tot(day)["cost_usd"] >= 0.8 * get_num(db, "daily_global_budget_usd"):
+        alerts.append({"code": "daily_budget_80", "cost_usd": tot(day)["cost_usd"], "budget_usd": get_num(db, "daily_global_budget_usd")})
+    for pr in db.scalars(select(AiProviderRow).where(AiProviderRow.key_enc != "")):
+        age = (now - (pr.key_set_at or pr.created_at)).days
+        if age >= 90:
+            alerts.append({"code": "rotate_key", "provider": pr.name, "age_days": age})
+    return {"alerts": alerts, "latency": latency, "errors": [{"error": e, "count": n} for e, n in errs],
             "recent_errors": [{"at": r[0].isoformat(), "task": r[1], "provider": r[2], "model": r[3], "ms": r[4], "error": r[5]} for r in recent],
             "today": tot(day), "month": tot(month), "by_service": group(L.kind), "by_model": group(L.model), "by_student": group(L.user_id)}
+
+
+class LimitsBody(BaseModel):
+    requests: int | None = Field(default=None, ge=0, le=100000)
+    tokens: int | None = Field(default=None, ge=0, le=100000000)
+    blocked: bool = False
+
+
+@router.put("/students/{uid}/limits")
+def student_limits(uid: int, body: LimitsBody, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    """Per-student override of the AI daily limits (0 or empty = use the global default) or a full block of that student's AI."""
+    u = db.get(User, uid)
+    if not u or u.role != "student":
+        raise HTTPException(404, "not_found")
+    u.ai_limits = {k: v for k, v in {"requests": body.requests or None, "tokens": body.tokens or None, "blocked": body.blocked or None}.items() if v} or None
+    _audit(db, admin, "ai_student_limits", {"user_id": uid, "limits": u.ai_limits})
+    return {"user_id": uid, "limits": u.ai_limits}

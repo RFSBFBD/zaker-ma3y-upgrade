@@ -21,6 +21,9 @@ REASON_AR = {
     "recording_cap": "خلصت ساعات التسجيل المسموحة في التجربة.",
     "question_cap": "خلصت أسئلة الشات المسموحة في التجربة.",
     "daily_global": "الحد اليومي للمنصة خلص. جرب بكرة.",
+    "ai_blocked": "الذكاء الاصطناعي متوقف على حسابك من الإدارة.",
+    "daily_requests": "وصلت لعدد الطلبات اليومي المسموح. جرب بكرة.",
+    "daily_tokens": "وصلت لحد الاستهلاك اليومي المسموح. جرب بكرة.",
     "daily_user": "وصلت للحد اليومي بتاعك. جرب بكرة.",
 }
 
@@ -68,6 +71,16 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
     if glob + est_cost > get_num(db, "daily_global_budget_usd"):
         return Reservation(False, reason="daily_global")
     if access.state != "admin":
+        lim = user.ai_limits or {}
+        if lim.get("blocked"):
+            return Reservation(False, reason="ai_blocked")
+        max_req = int(lim.get("requests") or get_num(db, "ai_daily_requests_per_student"))   # 0 = no limit
+        max_tok = int(lim.get("tokens") or get_num(db, "ai_daily_tokens_per_student"))
+        base = (LedgerEntry.user_id == user.id, LedgerEntry.created_at >= since, live, LedgerEntry.cache_hit.is_(False))
+        if max_req and (db.scalar(select(func.count()).select_from(LedgerEntry).where(*base)) or 0) + 1 > max_req:
+            return Reservation(False, reason="daily_requests")
+        if max_tok and (db.scalar(select(func.coalesce(func.sum(LedgerEntry.tokens_in + LedgerEntry.tokens_out), 0)).where(*base)) or 0) >= max_tok:
+            return Reservation(False, reason="daily_tokens")
         mine = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(
             LedgerEntry.user_id == user.id, LedgerEntry.created_at >= since, live)) or 0
         if mine + est_cost > get_num(db, "user_daily_budget_usd"):

@@ -32,6 +32,7 @@ class User(Base):
     active_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     quota_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # admin override of the default quota
     my_subjects: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)  # library subject tags the student follows; None = never chosen
+    ai_limits: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)  # admin override: {requests, tokens, blocked}; None = global defaults
     created_at: Mapped[datetime] = _ts()
 
 
@@ -319,6 +320,7 @@ class AiProviderRow(Base):
     account_id: Mapped[str] = mapped_column(String(80), default="")   # Cloudflare only
     key_enc: Mapped[str] = mapped_column(Text, default="")
     key_last4: Mapped[str] = mapped_column(String(8), default="")
+    key_set_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)   # for the rotation reminder
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     role: Mapped[str] = mapped_column(String(10), default="none")      # primary | fallback | none
     created_at: Mapped[datetime] = _ts()

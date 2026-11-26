@@ -34,6 +34,8 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "max_llm_calls_per_run": "3",
     "max_steps_per_run": "12",
     "ai_enabled": "1",
+    "ai_daily_requests_per_student": "0",
+    "ai_daily_tokens_per_student": "0",
     "ai_off_summary": "0",
     "ai_off_explain": "0",
     "ai_off_qa": "0",

@@ -75,3 +75,47 @@ def test_usage_report_includes_latency_and_error_classes_without_secrets(db):
     r = ac.get("/api/admin/ai/usage").json()
     g = [x for x in r["latency"] if x["provider"] == "gemini"][0]; assert g["calls"] >= 2 and g["avg_ms"] > 0
     assert any(e["error"] == "TransientProviderError" for e in r["errors"]) and r["recent_errors"][0]["task"] == "qa"
+
+
+def test_per_student_ai_limits_overrides_and_block(db):
+    from app.core.settings_store import set_setting
+    from app.orchestration import budget
+    from app.models import LedgerEntry
+    make_user(db, phone="01240000007", role="admin"); u = make_user(db, phone="01240000008"); v = make_user(db, phone="01240000009")
+    ac, ah = login("01240000007"); sc, sh = login("01240000008")
+    assert sc.put(f"/api/admin/ai/students/{u.id}/limits", json={"requests": 1}, headers=sh).status_code == 403
+    assert budget.reserve(db, u, "question", 1, 0.001, "l1").ok
+    assert budget.reserve(db, u, "question", 1, 0.001, "l2").ok                                      # no limit set yet
+    assert ac.put(f"/api/admin/ai/students/{u.id}/limits", json={"requests": 2}, headers=ah).json()["limits"] == {"requests": 2}
+    db.refresh(u)
+    assert budget.reserve(db, u, "question", 1, 0.001, "l3").reason == "daily_requests"              # 2 already used today
+    assert budget.reserve(db, u, "question", 1, 0.001, "l1").duplicate                              # a retry is not a new request
+    assert budget.reserve(db, v, "question", 1, 0.001, "v1").ok                                      # other students unaffected
+    ac.put(f"/api/admin/ai/students/{u.id}/limits", json={"requests": 0, "tokens": 100}, headers=ah); db.refresh(u)
+    e = db.scalars(__import__("sqlalchemy").select(LedgerEntry).where(LedgerEntry.idem_key == "l1")).one(); e.tokens_in, e.tokens_out = 80, 30; db.flush()
+    assert budget.reserve(db, u, "question", 1, 0.001, "l4").reason == "daily_tokens"
+    ac.put(f"/api/admin/ai/students/{u.id}/limits", json={"blocked": True}, headers=ah); db.refresh(u)
+    assert budget.reserve(db, u, "question", 1, 0.001, "l5").reason == "ai_blocked" and budget.REASON_AR["ai_blocked"]
+    assert ac.put(f"/api/admin/ai/students/{u.id}/limits", json={}, headers=ah).json()["limits"] is None; db.refresh(u)
+    set_setting(db, "ai_daily_requests_per_student", "2"); db.flush()
+    assert budget.reserve(db, u, "question", 1, 0.001, "l6").reason == "daily_requests"              # global default applies again
+    set_setting(db, "ai_daily_requests_per_student", "0")
+    assert ac.put("/api/admin/ai/students/999999/limits", json={}, headers=ah).status_code == 404
+
+
+def test_alerts_for_budget_and_old_keys(db, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.models import LedgerEntry
+    monkeypatch.setenv("MSP_SECRET_KEY", "master-secret-for-tests-1")
+    make_user(db, phone="01240000010", role="admin"); u = make_user(db, phone="01240000011")
+    ac, ah = login("01240000010")
+    pid = ac.post("/api/admin/ai/providers", json={"name": "old-key", "kind": "gemini", "api_key": "abcd-old-1234"}, headers=ah).json()["id"]
+    assert not [a for a in ac.get("/api/admin/ai/usage").json()["alerts"] if a["code"] == "rotate_key"]       # fresh key: no reminder
+    row = db.get(AiProviderRow, pid); row.key_set_at = datetime.now(timezone.utc) - timedelta(days=95); db.commit()
+    a = ac.get("/api/admin/ai/usage").json()["alerts"]
+    assert {"code": "rotate_key", "provider": "old-key", "age_days": 95} in a
+    ac.post("/api/admin/ai/providers", json={"name": "old-key", "kind": "gemini"}, headers=ah)               # 409, key unchanged
+    ac.put(f"/api/admin/ai/providers/{pid}", json={"name": "old-key", "kind": "gemini", "api_key": "new-key-5678"}, headers=ah)
+    assert not [x for x in ac.get("/api/admin/ai/usage").json()["alerts"] if x["code"] == "rotate_key" and x["provider"] == "old-key"]   # rotating resets the age
+    db.add(LedgerEntry(user_id=u.id, kind="process", cost_usd=1.7, status="done", tokens_in=1, tokens_out=1)); db.commit()
+    assert any(x["code"] == "daily_budget_80" for x in ac.get("/api/admin/ai/usage").json()["alerts"])      # default budget is $2
