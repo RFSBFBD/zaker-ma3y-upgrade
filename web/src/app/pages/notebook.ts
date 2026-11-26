@@ -3,10 +3,11 @@ import { Api, ApiError, NoteCard, NoteImg } from '../api';
 import { T } from '../i18n';
 import { PhotoLabels } from './photo-labels';
 import { Stickers } from './stickers';
+import { NoteCanvas } from './note-canvas';
 
 @Component({
   selector: 'nb-notebook',
-  imports: [T, PhotoLabels, Stickers],
+  imports: [T, PhotoLabels, Stickers, NoteCanvas],
   template: `
     <div class="row no-print">
       <h1 class="grow">{{ 'النوتبوك' | t:'Notebook' }}</h1>
@@ -56,7 +57,8 @@ import { Stickers } from './stickers';
               }
             </div>
           }
-          <nb-stickers [noteId]="c.id" [images]="c.images" (card)="merge($event)" (removed)="dropImg($event)"></nb-stickers>
+          <nb-canvas [card]="c" (changed)="merge($event)"></nb-canvas>
+          <nb-stickers [noteId]="c.id" [images]="c.images" [onCanvas]="canvasImgs(c)" (card)="merge($event)" (removed)="dropImg($event)"></nb-stickers>
           <div class="row no-print" style="margin-top:1rem">
             <button class="btn teal" (click)="save()" [disabled]="busy()">{{ 'حفظ' | t:'Save' }}</button>
             <button class="btn ghost" (click)="print()">{{ 'طباعة' | t:'Print' }}</button>
@@ -156,4 +158,5 @@ export class NotebookPage implements OnInit {
     const blob = await new Promise<Blob | null>(r => c.toBlob(r, 'image/png'));
     if (blob) { await this.upload('drawing', blob, 'drawing.png'); this.clear(); }
   }
+  canvasImgs(c: NoteCard): number[] { return (c.scene ?? []).filter(o => o.type === 'image').map(o => o.image_id as number); }
 }

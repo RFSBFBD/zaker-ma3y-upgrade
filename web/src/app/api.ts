@@ -125,6 +125,7 @@ export class Api {
   mySubjects() { return this.call<MySubjectsState>('GET', '/api/my-subjects'); }
   setMySubjects(subjects: string[]) { return this.call<MySubjectsState>('PUT', '/api/my-subjects', { subjects }); }
   addSnapshot(noteId: number, itemId: number, blob: Blob) { const f = new FormData(); f.append('file', blob, 'model.png'); return this.call<NoteCard>('POST', `/api/notes/${noteId}/library/${itemId}/snapshot`, undefined, f); }
+  saveScene(noteId: number, objects: SceneObj[]) { return this.call<{ id: number; scene: SceneObj[] }>('PUT', `/api/notes/${noteId}/scene`, { objects }); }
   addSticker(noteId: number, itemId: number) { return this.call<NoteCard>('POST', `/api/notes/${noteId}/library/${itemId}`); }
   setLayout(noteId: number, imageId: number, l: Layout) { return this.call<NoteCard>('PATCH', `/api/notes/${noteId}/images/${imageId}/layout`, l); }
   setLabels(noteId: number, imageId: number, regions: Region[]) { return this.call<NoteCard>('PUT', `/api/notes/${noteId}/images/${imageId}/labels`, { regions }); }
@@ -176,7 +177,8 @@ export interface Region { x: number; y: number; w: number; h: number; text: stri
 export interface MySubjectsState { chosen: string[]; available: string[] }
 export interface LibItem { id: number; title: string; title_en: string; kind: 'image' | 'model3d'; subjects: string[]; topic: string; preview_url: string; model_url: string | null; model_bytes: number; attribution: string; license_name: string }
 export interface FlashCard { id: number; front: string; back: string; lecture_id: number | null; source: string; reps: number; interval_days: number; due_at: string }
-export interface NoteCard { id: number; title: string; body: string; tags?: string[]; lecture_id: number | null; updated_at: string; images: NoteImg[] }
+export interface SceneObj { id: string; type: 'stroke' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'frame' | 'comment' | 'model3d' | 'image'; x: number; y: number; w: number; h: number; color: string; text?: string; points?: number[][]; item_id?: number | null; image_id?: number | null; z?: 'above' | 'below' }
+export interface NoteCard { scene?: SceneObj[]; id: number; title: string; body: string; tags?: string[]; lecture_id: number | null; updated_at: string; images: NoteImg[] }
 
 export interface ExamCard { id: number; subject_id: number; title: string; lecturer: string; chars: number; questions: number }
 export interface Emphasis { exams: number; total_questions: number; small_sample: boolean; concepts: { concept: string; questions: number; examples: { exam: string; text: string }[] }[]; no_match: string[] }

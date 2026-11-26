@@ -63,7 +63,7 @@ def _room(db: Session, user: User, add: int, replacing: int = 0) -> None:
 
 def _card(db: Session, n: Note) -> dict:
     imgs = db.execute(select(NoteImage.id, NoteImage.kind, NoteImage.size_bytes, NoteImage.attribution, NoteImage.lx, NoteImage.ly, NoteImage.lscale, NoteImage.lrot, NoteImage.labels).where(NoteImage.note_id == n.id).order_by(NoteImage.id)).all()
-    return {"id": n.id, "title": n.title, "body": n.body, "lecture_id": n.lecture_id, "tags": n.tags or [], "updated_at": n.updated_at.isoformat(),
+    return {"id": n.id, "title": n.title, "body": n.body, "lecture_id": n.lecture_id, "tags": n.tags or [], "scene": n.scene or [], "updated_at": n.updated_at.isoformat(),
             "images": [{"id": i.id, "kind": i.kind, "bytes": i.size_bytes, "attribution": i.attribution, "layout": {"x": i.lx, "y": i.ly, "scale": i.lscale, "rot": i.lrot} if i.kind == "sticker" else None, "labels": json.loads(i.labels) if i.labels else [], "url": f"/api/notes/{n.id}/images/{i.id}"} for i in imgs]}
 
 

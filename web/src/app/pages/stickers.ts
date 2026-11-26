@@ -75,6 +75,8 @@ import { ModelViewer } from './model-viewer';
 export class Stickers implements OnInit {
   noteId = input.required<number>();
   images = input.required<NoteImg[]>();
+  /** sticker ids already placed on the note canvas (shown there, not on this board) */
+  onCanvas = input<number[]>([]);
   card = output<NoteCard>();
   removed = output<NoteImg>();
   private api = inject(Api);
@@ -85,7 +87,7 @@ export class Stickers implements OnInit {
   private gest: { s: NoteImg; l: Layout; d: number; a: number } | null = null;
   private cur: Layout | null = null;
 
-  stickers() { return this.images().filter(i => i.kind === 'sticker'); }
+  stickers() { return this.images().filter(i => i.kind === 'sticker' && !this.onCanvas().includes(i.id)); }
   selected() { return this.stickers().find(s => s.id === this.sel()) ?? null; }
   credits() { return [...new Set(this.stickers().map(s => s.attribution).filter((x): x is string => !!x))]; }
   async ngOnInit() {

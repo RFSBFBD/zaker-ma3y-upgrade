@@ -242,6 +242,7 @@ class Note(Base):
     title: Mapped[str] = mapped_column(String(120), default="")
     body: Mapped[str] = mapped_column(Text, default="")
     tags: Mapped[list[Any]] = mapped_column(JSONB, default=list)
+    scene: Mapped[list[Any]] = mapped_column(JSONB, default=list)   # canvas objects (shapes, text, 3D models); see app/api/scene.py
     created_at: Mapped[datetime] = _ts()
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 

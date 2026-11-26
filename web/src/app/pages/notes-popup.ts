@@ -2,12 +2,13 @@ import { Component, ElementRef, ViewChild, inject, input, signal } from '@angula
 import { Api, ApiError, NoteCard, NoteImg } from '../api';
 import { T } from '../i18n';
 import { Stickers } from './stickers';
+import { NoteCanvas } from './note-canvas';
 
 /** Small side icon on the lecture page. Opens a notes panel beside the lecture (no navigation away),
  *  for notes linked to this lecture: text, pasted/picked images. Same private notes as the Notebook page. */
 @Component({
   selector: 'nb-notes-popup',
-  imports: [T, Stickers],
+  imports: [T, Stickers, NoteCanvas],
   styles: [`
     .fab{position:fixed;inset-inline-start:.25rem;bottom:.9rem;z-index:20;width:40px;height:40px;border-radius:50%;border:0;background:var(--ink);color:#fff;font-size:1.2rem;cursor:pointer;box-shadow:0 4px 14px #0003}
     .panel{position:fixed;inset-inline-start:.8rem;bottom:.9rem;z-index:21;width:min(360px,calc(100vw - 1.6rem));max-height:82vh;overflow:auto;background:var(--card,#fff);border:1.5px solid var(--line);border-radius:16px;padding:.8rem;box-shadow:0 8px 28px #0003}
@@ -51,7 +52,8 @@ import { Stickers } from './stickers';
           <input type="file" accept="image/png,image/jpeg,image/webp" (change)="file($event)" [attr.aria-label]="'ضيف صورة' | t:'Add an image'">
           <div class="row" style="margin-top:.5rem"><button class="btn teal small" (click)="save()" [disabled]="busy()">{{ 'حفظ' | t:'Save' }}</button>
             @if (msg()) { <span class="small" role="status">{{ msg() }}</span> }</div>
-          <nb-stickers [noteId]="c.id" [images]="c.images" (card)="merge($event)" (removed)="dropImg($event)"></nb-stickers>
+          <nb-canvas [card]="c" (changed)="merge($event)"></nb-canvas>
+          <nb-stickers [noteId]="c.id" [images]="c.images" [onCanvas]="canvasImgs(c)" (card)="merge($event)" (removed)="dropImg($event)"></nb-stickers>
                   } @else if (!notes().length) { <p class="muted small">{{ 'لسه مفيش ملاحظات للمحاضرة دي.' | t:'No notes for this lecture yet.' }}</p> }
       </aside>
     }`,
@@ -102,4 +104,5 @@ export class NotesPopup {
   private async upload(f: Blob, name: string) { const c = this.cur(); if (!c) return; const n = await this.run(() => this.api.addNoteImage(c.id, name === 'annotated.png' ? 'drawing' : 'image', f, name)); if (n) this.merge(n); }
   async file(e: Event) { const el = e.target as HTMLInputElement; const f = el.files?.[0]; if (f) await this.upload(f, f.name); el.value = ''; }
   async onPaste(e: ClipboardEvent) { const f = Array.from(e.clipboardData?.files ?? []).find(x => x.type.startsWith('image/')); if (f) { e.preventDefault(); await this.upload(f, f.name || 'pasted.png'); } }
+  canvasImgs(c: NoteCard): number[] { return (c.scene ?? []).filter(o => o.type === 'image').map(o => o.image_id as number); }
 }
