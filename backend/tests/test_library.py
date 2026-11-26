@@ -145,9 +145,11 @@ def test_builtin_pack_loads_as_draft_and_is_idempotent(db):
     assert load_pack(db) == {"created": 0, "updated": 0, "unchanged": n}
     from app.models import LibraryItem
     items = db.query(LibraryItem).filter(LibraryItem.pack_key.isnot(None)).all()
-    assert len(items) == n and all(i.status == "draft" and i.attribution and i.license == "CC-BY-SA-2.1-JP" for i in items)
-    assert all(i.model and i.model[:4] == b"glTF" for i in items)
-    assert sum(len(i.model) + len(i.preview) for i in items) < 1_000_000
+    assert len(items) == n and all(i.status == "draft" and i.attribution for i in items)
+    assert all(i.license == "CC-BY-SA-2.1-JP" and i.model and i.model[:4] == b"glTF" for i in items if i.pack_key.startswith("bp3d-"))
+    soil = next(i for i in items if i.pack_key == "nrcs-soil-profile-iowa")          # first agriculture item: image only, public domain, credited
+    assert soil.kind == "image" and soil.model is None and soil.license == "PD" and soil.faculties == ["agriculture"] and "Lynn Betts" in soil.attribution
+    assert sum(len(i.model or b"") + len(i.preview) for i in items) < 1_000_000
     items[0].status = "published"; db.commit()           # a reviewer publishes one
     assert load_pack(db)["unchanged"] == n and db.get(LibraryItem, items[0].id).status == "published"
     items[0].pack_hash = "stale"; db.commit()            # a changed pack version sends it back to draft

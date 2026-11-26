@@ -146,6 +146,23 @@
    "author": "BodyParts3D, DBCLS",
    "license": "CC-BY-SA-2.1-JP",
    "attribution": "BodyParts3D, Copyright 2008 Life Science Integrated Database Center, licensed under CC BY-SA 2.1 Japan. Simplified, recoloured and compressed by this project."
+  },
+  {
+   "key": "nrcs-soil-profile-iowa",
+   "preview": "previews/soil-profile-iowa.jpg",
+   "faculties": [
+    "agriculture"
+   ],
+   "subjects": [
+    "soil-science"
+   ],
+   "topic": "soil",
+   "title": "قطاع تربة في وسط ولاية أيوا",
+   "title_en": "Soil profile, central Iowa",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Soil_profile_in_Iowa.jpg",
+   "author": "Lynn Betts, USDA Natural Resources Conservation Service",
+   "license": "PD",
+   "attribution": "Photo by Lynn Betts, USDA Natural Resources Conservation Service. Public domain (US federal government work), via Wikimedia Commons."
   }
  ]
 }
