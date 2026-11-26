@@ -75,7 +75,7 @@ describe('LecturePage quiz and ask states', () => {
     vi.spyOn(api, 'ask').mockResolvedValue({ id: 0, role: 'assistant', content: 'تمام', cites: [], abstained: false, intent: 'quiz_me', action: 'quiz', concept: 'ج' } as any);
     const quiz = vi.spyOn(api, 'quiz').mockResolvedValue({ id: 3, concept: 'ج', question: 'س؟', options: ['1', '2'] });
     c.q = 'اختبرني'; await c.ask();
-    expect(c.tab()).toBe('prog'); expect(quiz).toHaveBeenCalledWith(5, 'ج'); expect(c.asking()).toBe(false);
+    expect(c.tab()).toBe('prog'); expect(quiz).toHaveBeenCalledWith(5, 'ج', { qtype: 'mcq', difficulty: null }); expect(c.asking()).toBe(false);
   });
 
   it('shows why the next concept was chosen', async () => {
@@ -103,7 +103,7 @@ describe('LecturePage illustrations', () => {
     expect(c.tab()).toBe('ask'); expect(c.msgs().at(-1)?.content).toBe('ببساطة'); expect(c.checkConcept()).toBe('ج');
     const quiz = vi.spyOn(api, 'quiz').mockResolvedValue({ id: 1, concept: 'ج', question: 'س', options: ['1', '2', '3', '4'] } as any);
     await c.checkNow('ج');
-    expect(quiz).toHaveBeenCalledWith(5, 'ج'); expect(c.tab()).toBe('prog'); expect(c.checkConcept()).toBeNull();
+    expect(quiz).toHaveBeenCalledWith(5, 'ج', { qtype: 'mcq', difficulty: null }); expect(c.tab()).toBe('prog'); expect(c.checkConcept()).toBeNull();
     vi.spyOn(api, 'clarify').mockRejectedValue(new ApiError(422, 'ai_not_connected', 'مش متوصلة'));
     await c.unclear(0);
     expect(c.err()).toContain('مش متوصلة'); expect(c.checkConcept()).toBeNull();
@@ -133,5 +133,23 @@ describe('LecturePage illustrations', () => {
     add.mockRejectedValue(new ApiError(409, 'quota_exceeded', 'مساحتك مش مكفية.'));
     c.exTitle = 'ب'; c.exBody = 'نص'; await c.addExam();
     expect(c.exErr()).toContain('مساحتك'); expect(c.exBody).toBe('نص');
+  });
+
+  it('AI summary sends the chosen mode and depth, shows cites, and shows an abstain message', async () => {
+    const { f, api, c, el } = await mount();
+    const sm = vi.spyOn(api, 'summary').mockResolvedValueOnce({ content: 'نقطة 1', cites: [2], abstained: false, mode: 'exam', depth: 'advanced' });
+    c.sumMode = 'exam'; c.sumDepth = 'advanced'; await c.makeSummary(); f.detectChanges();
+    expect(sm).toHaveBeenCalledWith(5, 'exam', 'advanced', ''); expect(el.querySelector('#sumout')!.textContent).toContain('نقطة 1');
+    sm.mockResolvedValueOnce({ content: '', cites: [], abstained: true, mode: 'exam', depth: 'advanced' }); await c.makeSummary(); f.detectChanges();
+    expect(el.querySelector('#sumout')!.textContent).toContain('مقدرتش');
+    sm.mockRejectedValueOnce(new ApiError(503, 'ai_not_connected', 'مش متوصلة')); await c.makeSummary(); f.detectChanges();
+    expect(c.sumErr()).toContain('مش متوصلة'); expect(c.sumOut()).toBeNull();
+  });
+  it('quiz uses the chosen type and difficulty (auto difficulty sends none)', async () => {
+    const { api, c } = await mount();
+    const q = vi.spyOn(api, 'quiz').mockResolvedValue({ id: 1, concept: 'ج', question: 'س؟', options: ['صح', 'غلط'] });
+    c.qtype = 'tf'; c.qdiff = 'challenge'; await c.startQuiz('ج');
+    expect(q).toHaveBeenCalledWith(5, 'ج', { qtype: 'tf', difficulty: 'challenge' });
+    c.qdiff = ''; await c.startQuiz('ج'); expect(q).toHaveBeenLastCalledWith(5, 'ج', { qtype: 'tf', difficulty: null });
   });
 });

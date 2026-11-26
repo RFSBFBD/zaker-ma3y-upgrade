@@ -209,7 +209,7 @@ class QuizOut(BaseModel):
     cites: list[int]
 
 
-def parse_quiz(raw: str, allowed: list[Segment]) -> QuizOut | None:
+def parse_quiz(raw: str, allowed: list[Segment], n_options: int = 4) -> QuizOut | None:
     """Strict: exactly 4 distinct short options, a valid answer index, cites that exist, explanation grounded in cited text."""
     try:
         o = _loads(raw)
@@ -220,9 +220,9 @@ def parse_quiz(raw: str, allowed: list[Segment]) -> QuizOut | None:
     except Exception:  # noqa: BLE001 - untrusted output; any failure means reject
         return None
     opts = [x.strip() for x in q.options]
-    if len(opts) != 4 or len(set(opts)) != 4 or any(not x or len(x) > 160 for x in opts):
+    if len(opts) != n_options or len(set(opts)) != n_options or any(not x or len(x) > 160 for x in opts):
         return None
-    if not 0 <= q.answer_idx < 4 or not q.cites:
+    if not 0 <= q.answer_idx < n_options or not q.cites:
         return None
     q.options = opts
     return q

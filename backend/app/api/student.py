@@ -204,6 +204,9 @@ def record_progress(lecture_id: int, body: MasteryBody, db: Session = Depends(ge
 class QuizBody(BaseModel):
     concept: str
     request_id: str
+    qtype: str = "mcq"          # mcq | tf | case
+    difficulty: str | None = None   # foundation | application | challenge; default follows the student's mastery
+    count: int = 1              # 1..5 questions
 
 
 class ChoiceBody(BaseModel):
@@ -226,14 +229,29 @@ def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), us
     from ..learning import adaptive
     from ..models import Mastery
     m = db.scalar(select(Mastery).where(Mastery.user_id == user.id, Mastery.lecture_id == lecture_id, Mastery.concept == body.concept))
-    level = adaptive.level_for(m.box, m.wrong, m.right) if m else "foundation"
-    run = run_goal(db, registry.resolve(db, "quiz", get_provider), user, "quiz", f"quiz:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"concept": body.concept, "level": level})
-    if run.status == "abstained":
-        raise HTTPException(422, {"code": "no_grounded_question", "message": "مقدرتش أطلع سؤال مدعوم بنص المحاضرة للمفهوم ده."})
-    if run.status != "done":
-        raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
-    item = db.scalar(select(QuizItem).where(QuizItem.lecture_id == lecture_id, QuizItem.user_id == user.id).order_by(QuizItem.id.desc()).limit(1))
-    return _public(item)
+    from ..learning.modes import DIFFICULTIES, MAX_QUIZ_COUNT, QUIZ_TYPES
+    if body.qtype not in QUIZ_TYPES or (body.difficulty is not None and body.difficulty not in DIFFICULTIES) or not 1 <= body.count <= MAX_QUIZ_COUNT:
+        raise HTTPException(422, "bad_quiz_options")
+    level = body.difficulty or (adaptive.level_for(m.box, m.wrong, m.right) if m else "foundation")
+    items = []
+    for i in range(body.count):
+        before = db.scalar(select(QuizItem.id).where(QuizItem.lecture_id == lecture_id, QuizItem.user_id == user.id).order_by(QuizItem.id.desc()).limit(1)) or 0
+        run = run_goal(db, registry.resolve(db, "quiz", get_provider), user, "quiz", f"quiz:{user.id}:{lecture_id}:{body.request_id[:50]}:{i}", lecture_id,
+                       {"concept": body.concept, "level": level, "qtype": body.qtype})
+        if run.status == "abstained":
+            if items:
+                break  # keep what was grounded; never pad with ungrounded questions
+            raise HTTPException(422, {"code": "no_grounded_question", "message": "مقدرتش أطلع سؤال مدعوم بنص المحاضرة للمفهوم ده."})
+        if run.status != "done":
+            if items:
+                break
+            raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
+        item = db.scalar(select(QuizItem).where(QuizItem.lecture_id == lecture_id, QuizItem.user_id == user.id, QuizItem.id > before).order_by(QuizItem.id.desc()).limit(1))
+        if item:
+            items.append(item)
+    if body.count == 1:
+        return _public(items[0])
+    return {"items": [_public(q) for q in items], "requested": body.count}
 
 
 class CardsGenBody(BaseModel):
@@ -312,6 +330,42 @@ def clarify(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), u
         raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
     return {"id": last.id, "content": last.content, "cites": last.cites, "abstained": last.abstained, "intent": "simplify", "concept": concept}
+
+
+class SummaryBody(BaseModel):
+    mode: str = "quick"        # quick | detailed | exam | definitions
+    depth: str = "normal"      # beginner | normal | advanced
+    lang: str = ""
+    request_id: str
+
+
+@router.post("/lectures/{lecture_id}/summary")
+def summary(lecture_id: int, body: SummaryBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """A grounded, cited summary of the whole lecture in one of 4 modes and 3 depths. Not stored in the chat. Abstains if unsupported."""
+    from ..learning import lang as lang_mod
+    from ..learning.modes import DEPTHS, SUMMARY_MODES
+    if body.mode not in SUMMARY_MODES or body.depth not in DEPTHS or (body.lang and not lang_mod.clean(body.lang)):
+        raise HTTPException(422, "bad_summary_options")
+    if not rate_limit(db, f"ask:{user.id}", 30, 60):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    lec = db.get(Lecture, lecture_id)
+    if not lec or lec.user_id != user.id or lec.status != "ready":
+        raise HTTPException(404, "not_found")
+    before = db.scalar(select(ChatMessage.id).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)) or 0
+    run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "answer", f"summary:{user.id}:{lecture_id}:{body.mode}:{body.depth}:{body.request_id[:50]}", lecture_id,
+                   {"question": f"لخص المحاضرة: {lec.title}"[:300], "intent": "summarize", "mode": body.mode, "depth": body.depth, "whole": True, "lang": lang_mod.clean(body.lang)})
+    if run.status == "failed":
+        raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
+    msgs = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id, ChatMessage.id > before).order_by(ChatMessage.id)).all()
+    last = msgs[-1] if msgs else None
+    if last is None:
+        raise HTTPException(409, "retry_with_new_request_id")
+    out = {"content": last.content, "cites": last.cites, "abstained": last.abstained, "mode": body.mode, "depth": body.depth}
+    for m in msgs:
+        db.delete(m)
+    db.commit()
+    return out
 
 
 @router.post("/lectures/{lecture_id}/explain")
