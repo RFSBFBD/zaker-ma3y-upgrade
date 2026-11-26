@@ -1,0 +1,43 @@
+"""admin-curated library items and sticker attribution
+
+Revision ID: 0006
+Revises: 0005
+"""
+from alembic import op
+import sqlalchemy as sa
+
+revision = '0006'
+down_revision = '0005'
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    op.add_column('note_images', sa.Column('attribution', sa.Text(), nullable=True))
+    op.create_table('library_items',
+        sa.Column('id', sa.Integer(), nullable=False),
+        sa.Column('faculty_id', sa.String(length=40), nullable=False),
+        sa.Column('topic', sa.String(length=60), nullable=False),
+        sa.Column('title', sa.String(length=120), nullable=False),
+        sa.Column('title_en', sa.String(length=120), nullable=False),
+        sa.Column('kind', sa.String(length=10), nullable=False),
+        sa.Column('preview_mime', sa.String(length=20), nullable=False),
+        sa.Column('preview', sa.LargeBinary(), nullable=False),
+        sa.Column('model', sa.LargeBinary(), nullable=True),
+        sa.Column('source_url', sa.String(length=300), nullable=False),
+        sa.Column('author', sa.String(length=200), nullable=False),
+        sa.Column('license', sa.String(length=30), nullable=False),
+        sa.Column('attribution', sa.String(length=500), nullable=False),
+        sa.Column('status', sa.String(length=10), nullable=False),
+        sa.Column('reviewed_by', sa.Integer(), nullable=True),
+        sa.Column('reviewed_at', sa.DateTime(timezone=True), nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(['reviewed_by'], ['users.id'], ondelete='SET NULL'),
+        sa.PrimaryKeyConstraint('id'))
+    op.create_index(op.f('ix_library_items_faculty_id'), 'library_items', ['faculty_id'], unique=False)
+    op.create_index(op.f('ix_library_items_status'), 'library_items', ['status'], unique=False)
+
+
+def downgrade() -> None:
+    op.drop_table('library_items')
+    op.drop_column('note_images', 'attribution')

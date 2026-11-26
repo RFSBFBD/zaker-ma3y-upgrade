@@ -246,7 +246,8 @@ class NoteImage(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     note_id: Mapped[int] = mapped_column(ForeignKey("notes.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    kind: Mapped[str] = mapped_column(String(10))  # drawing | image
+    kind: Mapped[str] = mapped_column(String(10))  # drawing | image | sticker
+    attribution: Mapped[str | None] = mapped_column(Text, nullable=True)  # credit line copied from a library item, shown under the image
     mime: Mapped[str] = mapped_column(String(20))
     size_bytes: Mapped[int] = mapped_column(Integer)
     data: Mapped[bytes] = mapped_column(LargeBinary)
@@ -262,4 +263,27 @@ class ExamRef(Base):
     title: Mapped[str] = mapped_column(String(120))
     lecturer: Mapped[str] = mapped_column(String(80), default="")
     body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = _ts()
+
+
+class LibraryItem(Base):
+    """An admin-curated educational image or 3D model shared with every student of a faculty. Visible to students only
+    when published, which needs an admin review mark. Licence, author and source are required: no item without provenance."""
+    __tablename__ = "library_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    faculty_id: Mapped[str] = mapped_column(String(40), index=True)   # a faculty id, or "*" for all faculties
+    topic: Mapped[str] = mapped_column(String(60), default="")
+    title: Mapped[str] = mapped_column(String(120))
+    title_en: Mapped[str] = mapped_column(String(120), default="")
+    kind: Mapped[str] = mapped_column(String(10))                      # image | model3d
+    preview_mime: Mapped[str] = mapped_column(String(20))
+    preview: Mapped[bytes] = mapped_column(LargeBinary)
+    model: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # GLB, model3d only
+    source_url: Mapped[str] = mapped_column(String(300))
+    author: Mapped[str] = mapped_column(String(200))
+    license: Mapped[str] = mapped_column(String(30))
+    attribution: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(10), default="draft", index=True)  # draft | published | retired
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = _ts()

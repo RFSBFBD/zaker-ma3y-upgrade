@@ -1,0 +1,125 @@
+from __future__ import annotations
+import base64
+from pathlib import Path
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.main import app
+from app.models import AuditLog, LibraryItem, NoteImage, User
+from app.lectures import storage
+from conftest import make_user
+
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+GLB = Path(__file__).parent.joinpath("fixtures", "kidney.glb").read_bytes()   # right kidney, BodyParts3D, CC BY-SA 2.1 Japan
+
+
+def login(phone):
+    c = TestClient(app)
+    me = c.post("/api/auth/login", json={"phone": phone, "password": "password123"}).json()
+    return c, {"x-csrf-token": me["csrf"]}
+
+
+FORM = dict(faculty_id="pharmacy", topic="كلى", title="كلية يمنى", title_en="Right kidney", source_url="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html",
+            author="Life Science Integrated Database Center", license="CC-BY-SA-2.1-JP",
+            attribution="BodyParts3D, Copyright 2008 Life Science Integrated Database Center licensed by CC Display-Inheritance 2.1 Japan")
+
+
+def add(ac, h, model=True, **over):
+    files = {"preview": ("p.png", PNG, "image/png")}
+    if model:
+        files["model"] = ("m.glb", GLB, "model/gltf-binary")
+    return ac.post("/api/admin/library", data={**FORM, **over}, files=files, headers=h)
+
+
+def test_item_needs_open_licence_credit_https_source_and_real_files(db):
+    make_user(db, phone="01210000001", role="admin")
+    ac, h = login("01210000001")
+    assert add(ac, h, license="CC-BY-NC-4.0").status_code == 422
+    assert add(ac, h, license="all-rights-reserved").status_code == 422
+    assert add(ac, h, attribution="").json()["detail"] == "attribution_required"     # CC BY-SA needs a credit line
+    assert add(ac, h, source_url="http://example.com/x").json()["detail"] == "source_url_must_be_https"
+    assert add(ac, h, author=" ").status_code == 422
+    assert add(ac, h, faculty_id="nope").json()["detail"] == "bad_faculty"
+    bad = ac.post("/api/admin/library", data=FORM, files={"preview": ("p.png", b"not an image", "image/png")}, headers=h)
+    assert bad.status_code == 415
+    badm = ac.post("/api/admin/library", data=FORM, files={"preview": ("p.png", PNG, "image/png"), "model": ("m.glb", b"glTF" + b"\0" * 40, "x")}, headers=h)
+    assert badm.status_code == 415 and badm.json()["detail"] == "unsupported_model"
+    r = add(ac, h)
+    assert r.status_code == 201 and r.json()["status"] == "draft" and r.json()["kind"] == "model3d"
+    cc0 = add(ac, h, model=False, license="CC0-1.0", attribution="")
+    assert cc0.status_code == 201 and cc0.json()["kind"] == "image"
+
+
+def test_draft_hidden_publish_scoped_to_faculty_and_review_recorded(db):
+    a = make_user(db, phone="01210000002", role="admin")
+    make_user(db, phone="01210000003", faculty="pharmacy")
+    make_user(db, phone="01210000004", faculty="dentistry")
+    ac, h = login("01210000002"); pc, ph = login("01210000003"); dc, dh = login("01210000004")
+    iid = add(ac, h).json()["id"]
+    assert pc.get("/api/library").json() == []
+    assert pc.get(f"/api/library/{iid}/preview").status_code == 404 and pc.get(f"/api/library/{iid}/model").status_code == 404
+    pub = ac.post(f"/api/admin/library/{iid}/publish", headers=h).json()
+    assert pub["status"] == "published" and pub["reviewed_by"] == a.id and pub["reviewed_at"]
+    lst = pc.get("/api/library").json()
+    assert [x["id"] for x in lst] == [iid] and lst[0]["attribution"].startswith("BodyParts3D") and "status" not in lst[0]
+    assert pc.get(f"/api/library/{iid}/model").content == GLB
+    assert pc.get(f"/api/library/{iid}/preview").headers["content-type"] == "image/png"
+    assert dc.get("/api/library").json() == [] and dc.get(f"/api/library/{iid}/preview").status_code == 404   # another faculty
+    allf = add(ac, h, faculty_id="*", title="رسم عام").json()["id"]
+    ac.post(f"/api/admin/library/{allf}/publish", headers=h)
+    assert [x["id"] for x in dc.get("/api/library").json()] == [allf]
+    ac.post(f"/api/admin/library/{iid}/retire", headers=h)
+    assert pc.get(f"/api/library/{iid}/preview").status_code == 404
+    assert {"library_created", "library_published", "library_retired"} <= {x.action for x in db.scalars(select(AuditLog))}
+
+
+def test_student_cannot_manage_library(db):
+    make_user(db, phone="01210000005", role="admin")
+    make_user(db, phone="01210000006")
+    ac, h = login("01210000005"); sc, sh = login("01210000006")
+    iid = add(ac, h).json()["id"]
+    assert sc.post("/api/admin/library", data=FORM, files={"preview": ("p.png", PNG, "image/png")}, headers=sh).status_code in (401, 403)
+    assert sc.post(f"/api/admin/library/{iid}/publish", headers=sh).status_code in (401, 403)
+    assert sc.delete(f"/api/admin/library/{iid}", headers=sh).status_code in (401, 403)
+    assert sc.get("/api/admin/library").status_code in (401, 403)
+
+
+def test_insert_copies_picture_with_credit_counts_toward_quota_and_survives_retire(db):
+    make_user(db, phone="01210000007", role="admin")
+    s = make_user(db, phone="01210000008")
+    ac, h = login("01210000007"); sc, sh = login("01210000008")
+    iid = add(ac, h).json()["id"]
+    note = sc.post("/api/notes", json={"title": "ن", "body": "x"}, headers=sh).json()
+    assert sc.post(f"/api/notes/{note['id']}/library/{iid}", headers=sh).status_code == 404          # still a draft
+    ac.post(f"/api/admin/library/{iid}/publish", headers=h)
+    before = storage.usage(db, s.id)["derived_bytes"]
+    r = sc.post(f"/api/notes/{note['id']}/library/{iid}", headers=sh)
+    assert r.status_code == 201
+    im = r.json()["images"][0]
+    assert im["kind"] == "sticker" and im["attribution"].startswith("BodyParts3D") and im["bytes"] == len(PNG)
+    db.expire_all()
+    assert storage.usage(db, s.id)["derived_bytes"] == before + len(PNG)
+    ac.post(f"/api/admin/library/{iid}/retire", headers=h)
+    ac.delete(f"/api/admin/library/{iid}", headers=h)
+    assert sc.get(im["url"]).content == PNG                       # the student's own copy stays
+    other = make_user(db, phone="01210000009")
+    oc, oh = login("01210000009")
+    on = oc.post("/api/notes", json={"title": "n", "body": ""}, headers=oh).json()
+    assert oc.post(f"/api/notes/{note['id']}/library/{iid}", headers=oh).status_code == 404
+    assert oc.post(f"/api/notes/{on['id']}/library/{iid}", headers=oh).status_code == 404
+
+
+def test_insert_respects_quota_and_image_limit(db):
+    make_user(db, phone="01210000010", role="admin")
+    s = make_user(db, phone="01210000011")
+    ac, h = login("01210000010"); sc, sh = login("01210000011")
+    iid = add(ac, h, model=False).json()["id"]
+    ac.post(f"/api/admin/library/{iid}/publish", headers=h)
+    note = sc.post("/api/notes", json={"title": "ن", "body": ""}, headers=sh).json()
+    for _ in range(10):
+        assert sc.post(f"/api/notes/{note['id']}/library/{iid}", headers=sh).status_code == 201
+    assert sc.post(f"/api/notes/{note['id']}/library/{iid}", headers=sh).json()["detail"] == "too_many_images"
+    n2 = sc.post("/api/notes", json={"title": "٢", "body": ""}, headers=sh).json()
+    s.quota_bytes = storage.usage(db, s.id)["derived_bytes"] + 1
+    db.commit()
+    assert sc.post(f"/api/notes/{n2['id']}/library/{iid}", headers=sh).json()["detail"] == "quota_exceeded"

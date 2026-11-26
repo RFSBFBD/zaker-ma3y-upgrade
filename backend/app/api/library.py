@@ -1,0 +1,165 @@
+"""Admin-curated image/3D library: admin upload and review, student browse, and copy into a note.
+Rules: only open licences from a fixed list; source, author and credit line are required; nothing is visible to students
+until an admin publishes it (the review mark); an inserted copy is the student's own stored file and counts toward their quota."""
+from __future__ import annotations
+import re
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from ..faculties.registry import FACULTIES
+from ..lectures import storage
+from ..models import AuditLog, LibraryItem, Note, NoteImage, User
+from .deps import admin_user, current_user, get_db
+from .notes import MAX_IMAGES_PER_NOTE, sniff
+
+router = APIRouter(prefix="/api")
+
+# Open licences only. "Free to view", non-commercial (NC), no-derivatives (ND) and unknown licences are refused.
+LICENSES = {"CC0-1.0": "CC0 1.0", "PD": "Public domain", "CC-BY-4.0": "CC BY 4.0", "CC-BY-3.0": "CC BY 3.0",
+            "CC-BY-SA-4.0": "CC BY-SA 4.0", "CC-BY-SA-3.0": "CC BY-SA 3.0", "CC-BY-SA-2.1-JP": "CC BY-SA 2.1 Japan"}
+NEEDS_CREDIT = set(LICENSES) - {"CC0-1.0", "PD"}
+MAX_PREVIEW = 400_000
+MAX_MODEL = 1_500_000
+PREVIEW_HEADERS = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600",
+                   "Content-Security-Policy": "default-src 'none'; sandbox"}
+
+
+def is_glb(b: bytes) -> bool:
+    return len(b) > 20 and b[:4] == b"glTF" and int.from_bytes(b[4:8], "little") == 2 and int.from_bytes(b[8:12], "little") == len(b)
+
+
+def _meta(it: LibraryItem, admin: bool = False) -> dict:
+    d = {"id": it.id, "faculty_id": it.faculty_id, "topic": it.topic, "title": it.title, "title_en": it.title_en, "kind": it.kind,
+         "license": it.license, "license_name": LICENSES.get(it.license, it.license), "author": it.author, "source_url": it.source_url,
+         "attribution": it.attribution, "preview_url": f"/api/library/{it.id}/preview",
+         "model_url": f"/api/library/{it.id}/model" if it.model else None,
+         "preview_bytes": len(it.preview), "model_bytes": len(it.model) if it.model else 0}
+    if admin:
+        d.update(status=it.status, reviewed_by=it.reviewed_by, reviewed_at=it.reviewed_at.isoformat() if it.reviewed_at else None)
+    return d
+
+
+# ---------------- admin ----------------
+@router.post("/admin/library", status_code=201)
+async def create_item(faculty_id: str = Form(...), topic: str = Form(""), title: str = Form(...), title_en: str = Form(""),
+                      source_url: str = Form(...), author: str = Form(...), license: str = Form(...), attribution: str = Form(""),
+                      preview: UploadFile = File(...), model: UploadFile | None = File(None),
+                      db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    if faculty_id != "*" and faculty_id not in FACULTIES:
+        raise HTTPException(422, "bad_faculty")
+    if license not in LICENSES:
+        raise HTTPException(422, "license_not_allowed")
+    title, author, attribution, source_url = title.strip(), author.strip(), attribution.strip(), source_url.strip()
+    if not title or len(title) > 120 or len(topic) > 60 or len(title_en) > 120:
+        raise HTTPException(422, "bad_title")
+    if not author or len(author) > 200:
+        raise HTTPException(422, "author_required")
+    if not re.fullmatch(r"https://[^\s]{4,280}", source_url):
+        raise HTTPException(422, "source_url_must_be_https")
+    if license in NEEDS_CREDIT and not attribution:
+        raise HTTPException(422, "attribution_required")
+    if len(attribution) > 500:
+        raise HTTPException(422, "attribution_too_long")
+    pdata = await preview.read(MAX_PREVIEW + 1)
+    if not pdata or len(pdata) > MAX_PREVIEW:
+        raise HTTPException(413, "preview_too_large")
+    pmime = sniff(pdata)
+    if not pmime:
+        raise HTTPException(415, "unsupported_image")
+    mdata = None
+    if model is not None and model.filename:
+        mdata = await model.read(MAX_MODEL + 1)
+        if len(mdata) > MAX_MODEL:
+            raise HTTPException(413, "model_too_large")
+        if not is_glb(mdata):
+            raise HTTPException(415, "unsupported_model")
+    it = LibraryItem(faculty_id=faculty_id, topic=topic.strip(), title=title, title_en=title_en.strip(), kind="model3d" if mdata else "image",
+                     preview_mime=pmime, preview=pdata, model=mdata, source_url=source_url, author=author, license=license,
+                     attribution=attribution or f"{author}, {LICENSES[license]}", status="draft")
+    db.add(it)
+    db.flush()
+    db.add(AuditLog(actor_id=admin.id, action="library_created", detail={"id": it.id, "license": license}))
+    return _meta(it, True)
+
+
+@router.get("/admin/library")
+def admin_list(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> list[dict]:
+    return [_meta(i, True) for i in db.scalars(select(LibraryItem).order_by(LibraryItem.id.desc()))]
+
+
+def _item(db: Session, item_id: int) -> LibraryItem:
+    it = db.get(LibraryItem, item_id)
+    if not it:
+        raise HTTPException(404, "item_not_found")
+    return it
+
+
+@router.post("/admin/library/{item_id}/publish")
+def publish(item_id: int, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    it = _item(db, item_id)
+    it.status, it.reviewed_by, it.reviewed_at = "published", admin.id, datetime.now(timezone.utc)
+    db.add(AuditLog(actor_id=admin.id, action="library_published", detail={"id": it.id}))
+    return _meta(it, True)
+
+
+@router.post("/admin/library/{item_id}/retire")
+def retire(item_id: int, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    it = _item(db, item_id)
+    it.status = "retired"
+    db.add(AuditLog(actor_id=admin.id, action="library_retired", detail={"id": it.id}))
+    return _meta(it, True)
+
+
+@router.delete("/admin/library/{item_id}", status_code=204)
+def delete_item(item_id: int, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> None:
+    it = _item(db, item_id)
+    db.delete(it)
+    db.add(AuditLog(actor_id=admin.id, action="library_deleted", detail={"id": item_id}))
+
+
+# ---------------- student ----------------
+def _visible(db: Session, user: User, item_id: int) -> LibraryItem:
+    it = db.get(LibraryItem, item_id)
+    if not it or it.status != "published" or it.faculty_id not in ("*", user.faculty_id):
+        raise HTTPException(404, "item_not_found")  # same answer for "missing", "draft" and "another faculty's"
+    return it
+
+
+@router.get("/library")
+def list_items(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict]:
+    q = select(LibraryItem).where(LibraryItem.status == "published", or_(LibraryItem.faculty_id == "*", LibraryItem.faculty_id == user.faculty_id))
+    return [_meta(i) for i in db.scalars(q.order_by(LibraryItem.topic, LibraryItem.id))]
+
+
+@router.get("/library/{item_id}/preview")
+def get_preview(item_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> Response:
+    it = _visible(db, user, item_id)
+    return Response(it.preview, media_type=it.preview_mime, headers=PREVIEW_HEADERS)
+
+
+@router.get("/library/{item_id}/model")
+def get_model(item_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> Response:
+    it = _visible(db, user, item_id)
+    if not it.model:
+        raise HTTPException(404, "item_not_found")
+    return Response(it.model, media_type="model/gltf-binary", headers=PREVIEW_HEADERS)
+
+
+@router.post("/notes/{note_id}/library/{item_id}", status_code=201)
+def insert_into_note(note_id: int, item_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """Copy the item's picture into the student's own note as a sticker. The copy is stored with its credit line, counts toward
+    the student's quota, and stays if the library item is later retired or deleted."""
+    from .notes import _card, _mine, _room
+    n = _mine(db, user, note_id)
+    it = _visible(db, user, item_id)
+    storage.lock_user(db, user.id)
+    if len(db.scalars(select(NoteImage.id).where(NoteImage.note_id == n.id)).all()) >= MAX_IMAGES_PER_NOTE:
+        raise HTTPException(409, "too_many_images")
+    _room(db, user, len(it.preview))
+    db.add(NoteImage(note_id=n.id, user_id=user.id, kind="sticker", mime=it.preview_mime, size_bytes=len(it.preview), data=it.preview,
+                     attribution=it.attribution))
+    n.body = n.body
+    db.flush()
+    return _card(db, n)

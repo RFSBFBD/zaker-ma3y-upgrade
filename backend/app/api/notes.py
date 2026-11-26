@@ -45,9 +45,9 @@ def _room(db: Session, user: User, add: int, replacing: int = 0) -> None:
 
 
 def _card(db: Session, n: Note) -> dict:
-    imgs = db.execute(select(NoteImage.id, NoteImage.kind, NoteImage.size_bytes).where(NoteImage.note_id == n.id).order_by(NoteImage.id)).all()
+    imgs = db.execute(select(NoteImage.id, NoteImage.kind, NoteImage.size_bytes, NoteImage.attribution).where(NoteImage.note_id == n.id).order_by(NoteImage.id)).all()
     return {"id": n.id, "title": n.title, "body": n.body, "lecture_id": n.lecture_id, "updated_at": n.updated_at.isoformat(),
-            "images": [{"id": i.id, "kind": i.kind, "bytes": i.size_bytes, "url": f"/api/notes/{n.id}/images/{i.id}"} for i in imgs]}
+            "images": [{"id": i.id, "kind": i.kind, "bytes": i.size_bytes, "attribution": i.attribution, "url": f"/api/notes/{n.id}/images/{i.id}"} for i in imgs]}
 
 
 def _check(body: NoteBody, db: Session, user: User) -> None:

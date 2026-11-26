@@ -1,0 +1,3 @@
+{"note":"Conventional atlas colours by tissue, chosen by us (BodyParts3D has no colour data). Schematic, not photographic.",
+ "bone":"E6D9B8","tooth":"F3EEDC","kidney":"8E3B3A","liver":"7D3A2C","lung":"E8A9A4","heart":"B03A3F","stomach":"D98C7A",
+ "items":{"FMA7204":"kidney","FMA24474":"bone","FMA55698":"tooth","FMA7197":"liver","FMA7333":"lung","FMA52748":"bone","FMA7274":"heart"}}
