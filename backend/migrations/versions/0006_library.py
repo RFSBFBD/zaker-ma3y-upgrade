@@ -5,6 +5,7 @@ Revises: 0005
 """
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 revision = '0006'
 down_revision = '0005'
@@ -16,7 +17,8 @@ def upgrade() -> None:
     op.add_column('note_images', sa.Column('attribution', sa.Text(), nullable=True))
     op.create_table('library_items',
         sa.Column('id', sa.Integer(), nullable=False),
-        sa.Column('faculty_id', sa.String(length=40), nullable=False),
+        sa.Column('faculties', postgresql.JSONB(), nullable=False),
+        sa.Column('subjects', postgresql.JSONB(), nullable=False),
         sa.Column('topic', sa.String(length=60), nullable=False),
         sa.Column('title', sa.String(length=120), nullable=False),
         sa.Column('title_en', sa.String(length=120), nullable=False),
@@ -34,7 +36,6 @@ def upgrade() -> None:
         sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(['reviewed_by'], ['users.id'], ondelete='SET NULL'),
         sa.PrimaryKeyConstraint('id'))
-    op.create_index(op.f('ix_library_items_faculty_id'), 'library_items', ['faculty_id'], unique=False)
     op.create_index(op.f('ix_library_items_status'), 'library_items', ['status'], unique=False)
 
 

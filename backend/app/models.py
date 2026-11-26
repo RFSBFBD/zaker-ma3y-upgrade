@@ -271,7 +271,8 @@ class LibraryItem(Base):
     when published, which needs an admin review mark. Licence, author and source are required: no item without provenance."""
     __tablename__ = "library_items"
     id: Mapped[int] = mapped_column(primary_key=True)
-    faculty_id: Mapped[str] = mapped_column(String(40), index=True)   # a faculty id, or "*" for all faculties
+    faculties: Mapped[list[str]] = mapped_column(JSONB, default=list)  # faculty ids this item is shared with, or ["*"] for all; one stored item, many faculties
+    subjects: Mapped[list[str]] = mapped_column(JSONB, default=list)   # subject tags (anatomy, histology, pharmacology...), shared across faculties
     topic: Mapped[str] = mapped_column(String(60), default="")
     title: Mapped[str] = mapped_column(String(120))
     title_en: Mapped[str] = mapped_column(String(120), default="")

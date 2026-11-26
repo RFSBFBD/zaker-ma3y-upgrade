@@ -31,7 +31,7 @@ def is_glb(b: bytes) -> bool:
 
 
 def _meta(it: LibraryItem, admin: bool = False) -> dict:
-    d = {"id": it.id, "faculty_id": it.faculty_id, "topic": it.topic, "title": it.title, "title_en": it.title_en, "kind": it.kind,
+    d = {"id": it.id, "faculties": it.faculties, "subjects": it.subjects, "topic": it.topic, "title": it.title, "title_en": it.title_en, "kind": it.kind,
          "license": it.license, "license_name": LICENSES.get(it.license, it.license), "author": it.author, "source_url": it.source_url,
          "attribution": it.attribution, "preview_url": f"/api/library/{it.id}/preview",
          "model_url": f"/api/library/{it.id}/model" if it.model else None,
@@ -43,12 +43,16 @@ def _meta(it: LibraryItem, admin: bool = False) -> dict:
 
 # ---------------- admin ----------------
 @router.post("/admin/library", status_code=201)
-async def create_item(faculty_id: str = Form(...), topic: str = Form(""), title: str = Form(...), title_en: str = Form(""),
+async def create_item(faculties: str = Form(...), subjects: str = Form(""), topic: str = Form(""), title: str = Form(...), title_en: str = Form(""),
                       source_url: str = Form(...), author: str = Form(...), license: str = Form(...), attribution: str = Form(""),
                       preview: UploadFile = File(...), model: UploadFile | None = File(None),
                       db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
-    if faculty_id != "*" and faculty_id not in FACULTIES:
+    facs = list(dict.fromkeys(x.strip() for x in faculties.split(",") if x.strip()))
+    if not facs or (facs != ["*"] and (any(f not in FACULTIES for f in facs) or "*" in facs)):
         raise HTTPException(422, "bad_faculty")
+    subs = list(dict.fromkeys(x.strip().lower() for x in subjects.split(",") if x.strip()))
+    if len(subs) > 8 or any(not re.fullmatch(r"[a-z0-9\-]{2,30}", x) for x in subs):
+        raise HTTPException(422, "bad_subjects")
     if license not in LICENSES:
         raise HTTPException(422, "license_not_allowed")
     title, author, attribution, source_url = title.strip(), author.strip(), attribution.strip(), source_url.strip()
@@ -75,7 +79,7 @@ async def create_item(faculty_id: str = Form(...), topic: str = Form(""), title:
             raise HTTPException(413, "model_too_large")
         if not is_glb(mdata):
             raise HTTPException(415, "unsupported_model")
-    it = LibraryItem(faculty_id=faculty_id, topic=topic.strip(), title=title, title_en=title_en.strip(), kind="model3d" if mdata else "image",
+    it = LibraryItem(faculties=facs, subjects=subs, topic=topic.strip(), title=title, title_en=title_en.strip(), kind="model3d" if mdata else "image",
                      preview_mime=pmime, preview=pdata, model=mdata, source_url=source_url, author=author, license=license,
                      attribution=attribution or f"{author}, {LICENSES[license]}", status="draft")
     db.add(it)
@@ -122,14 +126,17 @@ def delete_item(item_id: int, db: Session = Depends(get_db), admin: User = Depen
 # ---------------- student ----------------
 def _visible(db: Session, user: User, item_id: int) -> LibraryItem:
     it = db.get(LibraryItem, item_id)
-    if not it or it.status != "published" or it.faculty_id not in ("*", user.faculty_id):
+    if not it or it.status != "published" or not (it.faculties == ["*"] or user.faculty_id in it.faculties):
         raise HTTPException(404, "item_not_found")  # same answer for "missing", "draft" and "another faculty's"
     return it
 
 
 @router.get("/library")
-def list_items(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict]:
-    q = select(LibraryItem).where(LibraryItem.status == "published", or_(LibraryItem.faculty_id == "*", LibraryItem.faculty_id == user.faculty_id))
+def list_items(subject: str = "", db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict]:
+    q = select(LibraryItem).where(LibraryItem.status == "published",
+                                  or_(LibraryItem.faculties.contains(["*"]), LibraryItem.faculties.contains([user.faculty_id])))
+    if subject:
+        q = q.where(LibraryItem.subjects.contains([subject.strip().lower()]))
     return [_meta(i) for i in db.scalars(q.order_by(LibraryItem.topic, LibraryItem.id))]
 
 

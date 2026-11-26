@@ -19,7 +19,7 @@ def login(phone):
     return c, {"x-csrf-token": me["csrf"]}
 
 
-FORM = dict(faculty_id="pharmacy", topic="كلى", title="كلية يمنى", title_en="Right kidney", source_url="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html",
+FORM = dict(faculties="pharmacy", subjects="anatomy", topic="كلى", title="كلية يمنى", title_en="Right kidney", source_url="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html",
             author="Life Science Integrated Database Center", license="CC-BY-SA-2.1-JP",
             attribution="BodyParts3D, Copyright 2008 Life Science Integrated Database Center licensed by CC Display-Inheritance 2.1 Japan")
 
@@ -39,7 +39,7 @@ def test_item_needs_open_licence_credit_https_source_and_real_files(db):
     assert add(ac, h, attribution="").json()["detail"] == "attribution_required"     # CC BY-SA needs a credit line
     assert add(ac, h, source_url="http://example.com/x").json()["detail"] == "source_url_must_be_https"
     assert add(ac, h, author=" ").status_code == 422
-    assert add(ac, h, faculty_id="nope").json()["detail"] == "bad_faculty"
+    assert add(ac, h, faculties="nope").json()["detail"] == "bad_faculty"
     bad = ac.post("/api/admin/library", data=FORM, files={"preview": ("p.png", b"not an image", "image/png")}, headers=h)
     assert bad.status_code == 415
     badm = ac.post("/api/admin/library", data=FORM, files={"preview": ("p.png", PNG, "image/png"), "model": ("m.glb", b"glTF" + b"\0" * 40, "x")}, headers=h)
@@ -65,9 +65,14 @@ def test_draft_hidden_publish_scoped_to_faculty_and_review_recorded(db):
     assert pc.get(f"/api/library/{iid}/model").content == GLB
     assert pc.get(f"/api/library/{iid}/preview").headers["content-type"] == "image/png"
     assert dc.get("/api/library").json() == [] and dc.get(f"/api/library/{iid}/preview").status_code == 404   # another faculty
-    allf = add(ac, h, faculty_id="*", title="رسم عام").json()["id"]
+    shared = add(ac, h, faculties="pharmacy,dentistry", subjects="anatomy,histology", title="مشترك").json()["id"]
+    ac.post(f"/api/admin/library/{shared}/publish", headers=h)
+    assert shared in [x["id"] for x in dc.get("/api/library").json()] and shared in [x["id"] for x in pc.get("/api/library").json()]
+    assert [x["id"] for x in dc.get("/api/library?subject=histology").json()] == [shared] and dc.get("/api/library?subject=pharmacology").json() == []
+    assert add(ac, h, faculties="*,pharmacy").status_code == 422 and add(ac, h, subjects="Bad Tag!").status_code == 422
+    allf = add(ac, h, faculties="*", title="رسم عام").json()["id"]
     ac.post(f"/api/admin/library/{allf}/publish", headers=h)
-    assert [x["id"] for x in dc.get("/api/library").json()] == [allf]
+    assert allf in [x["id"] for x in dc.get("/api/library").json()] and iid not in [x["id"] for x in dc.get("/api/library").json()]
     ac.post(f"/api/admin/library/{iid}/retire", headers=h)
     assert pc.get(f"/api/library/{iid}/preview").status_code == 404
     assert {"library_created", "library_published", "library_retired"} <= {x.action for x in db.scalars(select(AuditLog))}
