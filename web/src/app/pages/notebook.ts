@@ -2,10 +2,11 @@ import { Component, ElementRef, OnInit, ViewChild, inject, signal } from '@angul
 import { Api, ApiError, NoteCard, NoteImg } from '../api';
 import { T } from '../i18n';
 import { PhotoLabels } from './photo-labels';
+import { Stickers } from './stickers';
 
 @Component({
   selector: 'nb-notebook',
-  imports: [T, PhotoLabels],
+  imports: [T, PhotoLabels, Stickers],
   template: `
     <div class="row no-print">
       <h1 class="grow">{{ 'النوتبوك' | t:'Notebook' }}</h1>
@@ -40,10 +41,10 @@ import { PhotoLabels } from './photo-labels';
             <div class="field"><label for="nf">{{ 'ضيف صورة (أو الزقها في الملاحظة)' | t:'Add an image (or paste it into the note)' }}</label>
               <input id="nf" type="file" accept="image/png,image/jpeg,image/webp" (change)="pick($event)"></div>
           </div>
-          @if (c.images.length) {
+          @if (hasPics(c)) {
             <h3>{{ 'الصور والرسومات' | t:'Images and drawings' }}</h3>
             <div class="imgs">
-              @for (i of c.images; track i.id) {
+              @for (i of pics(c); track i.id) {
                 <figure>
                   <button class="thumb" (click)="zoom(i)" [attr.aria-label]="'افتح الصورة' | t:'Open image'"><img [src]="i.url" alt="" loading="lazy"></button>
                   <button class="btn ghost small no-print" (click)="dropImg(i)">{{ 'امسح' | t:'Delete' }}</button>
@@ -51,6 +52,7 @@ import { PhotoLabels } from './photo-labels';
               }
             </div>
           }
+          <nb-stickers class="no-print" [noteId]="c.id" [images]="c.images" (card)="merge($event)" (removed)="dropImg($event)"></nb-stickers>
           <div class="row no-print" style="margin-top:1rem">
             <button class="btn teal" (click)="save()" [disabled]="busy()">{{ 'حفظ' | t:'Save' }}</button>
             <button class="btn ghost" (click)="print()">{{ 'طباعة' | t:'Print' }}</button>
@@ -114,6 +116,8 @@ export class NotebookPage implements OnInit {
   async reload() { const r = await this.run(() => this.api.notes()); if (r) { this.notes.set(r); const c = this.cur(); if (c) this.cur.set(r.find(n => n.id === c.id) ?? null); } }
   open(n: NoteCard) { this.cur.set(n); this.title.set(n.title); this.body.set(n.body); this.msg.set(''); this.err.set(''); this.drawn.set(false); queueMicrotask(() => this.clear()); }
   async newNote() { const n = await this.run(() => this.api.createNote('', '')); if (n) { await this.reload(); this.open(n); } }
+  pics(c: NoteCard) { return c.images.filter(i => i.kind !== 'sticker'); }
+  hasPics(c: NoteCard) { return this.pics(c).length > 0; }
   labelled(n: NoteCard, id: number) { this.merge(n); this.big.set(n.images.find(x => x.id === id) ?? null); }
   merge(n: NoteCard) { this.notes.update(l => l.map(x => x.id === n.id ? n : x)); this.cur.set(n); }
   async save() { const c = this.cur(); if (!c) return; const n = await this.run(() => this.api.saveNote(c.id, this.title(), this.body(), c.lecture_id)); if (n) { this.merge(n); this.msg.set('اتحفظت. / Saved.'); } }
