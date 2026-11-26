@@ -154,6 +154,27 @@ def get_model(item_id: int, db: Session = Depends(get_db), user: User = Depends(
     return Response(it.model, media_type="model/gltf-binary", headers=PREVIEW_HEADERS)
 
 
+@router.post("/notes/{note_id}/library/{item_id}/snapshot", status_code=201)
+async def insert_snapshot(note_id: int, item_id: int, file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """A picture of the 3D model as the student turned it (taken in their browser). Stored as a sticker with the item's credit line, in their quota."""
+    from .notes import _card, _mine, _room, MAX_IMAGE
+    n = _mine(db, user, note_id)
+    it = _visible(db, user, item_id)
+    data = await file.read(MAX_IMAGE + 1)
+    if not data or len(data) > MAX_IMAGE:
+        raise HTTPException(413, "image_too_large")
+    mime = sniff(data)
+    if not mime:
+        raise HTTPException(415, "unsupported_image")
+    storage.lock_user(db, user.id)
+    if len(db.scalars(select(NoteImage.id).where(NoteImage.note_id == n.id)).all()) >= MAX_IMAGES_PER_NOTE:
+        raise HTTPException(409, "too_many_images")
+    _room(db, user, len(data))
+    db.add(NoteImage(note_id=n.id, user_id=user.id, kind="sticker", mime=mime, size_bytes=len(data), data=data, attribution=it.attribution))
+    db.flush()
+    return _card(db, n)
+
+
 @router.post("/notes/{note_id}/library/{item_id}", status_code=201)
 def insert_into_note(note_id: int, item_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
     """Copy the item's picture into the student's own note as a sticker. The copy is stored with its credit line, counts toward

@@ -185,3 +185,24 @@ def test_sticker_layout_is_clamped_private_and_sticker_only(db):
     plain = [i for i in up["images"] if i["kind"] == "image"][0]
     assert plain["layout"] is None
     assert pc.patch(f"/api/notes/{n['id']}/images/{plain['id']}/layout", json={"x": .1, "y": .1, "scale": 1, "rot": 0}, headers=ph).status_code == 404
+
+
+def test_model_snapshot_becomes_a_credited_sticker_within_quota_and_rules(db):
+    make_user(db, phone="01210000021", role="admin")
+    make_user(db, phone="01210000022", faculty="pharmacy")
+    make_user(db, phone="01210000023", faculty="dentistry")
+    ac, ah = login("01210000021"); pc, ph = login("01210000022"); dc, dh = login("01210000023")
+    iid = add(ac, ah).json()["id"]
+    n = pc.post("/api/notes", json={"title": "t", "body": "b"}, headers=ph).json()
+    url = f"/api/notes/{n['id']}/library/{iid}/snapshot"
+    files = {"file": ("s.png", PNG, "image/png")}
+    assert pc.post(url, files=files, headers=ph).status_code == 404            # still a draft
+    ac.post(f"/api/admin/library/{iid}/publish", headers=ah)
+    r = pc.post(url, files=files, headers=ph)
+    st = r.json()["images"][0]
+    assert r.status_code == 201 and st["kind"] == "sticker" and "BodyParts3D" in st["attribution"]
+    assert pc.post(url, files={"file": ("s.png", b"not an image", "image/png")}, headers=ph).status_code == 415
+    assert pc.post(url, files={"file": ("s.png", PNG + b"0" * 1_500_001, "image/png")}, headers=ph).status_code == 413
+    n2 = dc.post("/api/notes", json={"title": "t", "body": "b"}, headers=dh).json()
+    assert dc.post(f"/api/notes/{n2['id']}/library/{iid}/snapshot", files=files, headers=dh).status_code == 404   # another faculty
+    assert pc.get(f"/api/notes/{n['id']}/images/{st['id']}").status_code == 200

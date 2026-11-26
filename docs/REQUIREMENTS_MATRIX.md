@@ -95,7 +95,7 @@ Notes popup is now a narrow side rail (content gets reserved space, no content u
 | Add a library item to a note as a sticker (quota and 10-image limit apply) | Verified (backend tests; real Chrome journey: tap and a synthetic drop event). Real mouse drag-and-drop from the bar is not tested. |
 | 3D model pipeline (STL to small GLB, atlas colours) | Verified on 7 real BodyParts3D parts (17 to 479 KB). Colours are atlas convention, not source data. |
 
-| In-note 3D viewer (three.js, one live viewer, snapshot to sticker) | Not built (phase 3). Phone GPU performance untested. |
+| In-note 3D viewer (three.js, lazy chunks, one live viewer, snapshot to credited sticker) | Real headless Chrome journey with SwiftShader software GL: model renders, drags rotate, snapshot lands in the note as a credited sticker; no-WebGL path falls back to the preview image. Phone GPU performance NOT measured. Heart GLB colour fixed to match its preview. |
 | Pencil photo notes with labelled regions | Not built (phase 4). Handwriting reading by AI needs a separate approved live test. |
 | Subject chosen in the student dashboard | Not built (library already tags subjects). |
 | Library content (actual models/images per faculty) | None loaded. Needs admin review and licence/credit per item. Medical accuracy of Arabic labels not reviewed by anyone. |

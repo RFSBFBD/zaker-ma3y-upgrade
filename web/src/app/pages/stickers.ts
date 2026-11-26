@@ -1,13 +1,14 @@
 import { Component, ElementRef, OnInit, ViewChild, inject, input, output, signal } from '@angular/core';
 import { Api, ApiError, Layout, LibItem, NoteCard, NoteImg } from '../api';
 import { Prefs, T } from '../i18n';
+import { ModelViewer } from './model-viewer';
 
 /** Docked library bar plus the sticker board of one note. Tap or drag a library item to add it as a sticker; drag a sticker to move it,
  *  pinch (two fingers) or use the buttons to resize and rotate. Each library item is one stored file shared by faculty; adding it copies
  *  one preview into THIS student's note (counted in their quota) with its credit line. */
 @Component({
   selector: 'nb-stickers',
-  imports: [T],
+  imports: [T, ModelViewer],
   styles: [`
     :host{display:block}
     .board{position:relative;width:100%;aspect-ratio:4/3;border:1.5px dashed var(--line);border-radius:12px;background:#fff8;overflow:hidden;margin:.4rem 0;touch-action:pan-y}
@@ -24,6 +25,8 @@ import { Prefs, T } from '../i18n';
     .it{flex:0 0 auto;width:64px;border:1.5px solid var(--line);border-radius:10px;background:#fff;padding:2px;cursor:pointer;text-align:center;font-size:.65rem}
     .it img{width:100%;height:52px;object-fit:contain;display:block;-webkit-user-drag:auto}
     .it .t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .itw{flex:0 0 auto;display:grid;gap:2px;justify-items:center}
+    .v3{border:1.5px solid var(--line);background:var(--ink);color:#fff;border-radius:8px;min-width:44px;min-height:32px;cursor:pointer;font-size:.75rem}
     .cr{font-size:.7rem;color:var(--mute);margin:.2rem 0}
   `],
   template: `
@@ -49,14 +52,18 @@ import { Prefs, T } from '../i18n';
     } @else {
       <div class="board" #board (dragover)="$event.preventDefault()" (drop)="drop($event)"><div class="hint">{{ 'اسحب أو دوس على صورة من المكتبة تحت عشان تضيفها هنا' | t:'Drag or tap a library item below to add it here' }}</div></div>
     }
+    @if (view(); as v) { <nb-model-viewer [item]="v" [noteId]="noteId()" (card)="card.emit($event)" (close)="view.set(null)"></nb-model-viewer> }
     @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
     <div class="dock no-print" role="region" [attr.aria-label]="'مكتبة الصور والمجسمات' | t:'Image and 3D library'">
       @if (subjects().length) { <div class="chips"><button [attr.aria-pressed]="!subject()" (click)="filter('')">{{ 'الكل' | t:'All' }}</button>
         @for (x of subjects(); track x) { <button [attr.aria-pressed]="subject() === x" (click)="filter(x)">{{ x }}</button> }</div> }
       <div class="strip">
         @for (i of items(); track i.id) {
-          <button class="it" draggable="true" (dragstart)="drag($event, i)" (click)="add(i)" [attr.aria-label]="(prefs.lang() === 'en' && i.title_en ? i.title_en : i.title)">
-            <img [src]="i.preview_url" alt="" loading="lazy" draggable="false"><span class="t" dir="auto">{{ prefs.lang() === 'en' && i.title_en ? i.title_en : i.title }}</span></button>
+          <div class="itw">
+            <button class="it" draggable="true" (dragstart)="drag($event, i)" (click)="add(i)" [attr.aria-label]="(prefs.lang() === 'en' && i.title_en ? i.title_en : i.title)">
+              <img [src]="i.preview_url" alt="" loading="lazy" draggable="false"><span class="t" dir="auto">{{ prefs.lang() === 'en' && i.title_en ? i.title_en : i.title }}</span></button>
+            @if (i.model_url) { <button class="v3" (click)="view.set(i)" [attr.aria-label]="'افتح المجسم 3D: ' + i.title">3D</button> }
+          </div>
         }
         @if (!items().length) { <span class="small muted">{{ 'مفيش حاجة منشورة لكليتك لسه.' | t:'Nothing is published for your faculty yet.' }}</span> }
       </div>
@@ -69,7 +76,7 @@ export class Stickers implements OnInit {
   removed = output<NoteImg>();
   private api = inject(Api);
   prefs = inject(Prefs);
-  items = signal<LibItem[]>([]); subjects = signal<string[]>([]); subject = signal(''); sel = signal<number | null>(null); err = signal('');
+  items = signal<LibItem[]>([]); subjects = signal<string[]>([]); subject = signal(''); sel = signal<number | null>(null); view = signal<LibItem | null>(null); err = signal('');
   @ViewChild('board') board?: ElementRef<HTMLElement>;
   private ptrs = new Map<number, { x: number; y: number }>();
   private gest: { s: NoteImg; l: Layout; d: number; a: number } | null = null;

@@ -92,6 +92,7 @@ export class Api {
     return this.call<NoteCard>('POST', `/api/notes/${id}/images`, undefined, f);
   }
   library(subject = '') { return this.call<LibItem[]>('GET', '/api/library' + (subject ? '?subject=' + encodeURIComponent(subject) : '')); }
+  addSnapshot(noteId: number, itemId: number, blob: Blob) { const f = new FormData(); f.append('file', blob, 'model.png'); return this.call<NoteCard>('POST', `/api/notes/${noteId}/library/${itemId}/snapshot`, undefined, f); }
   addSticker(noteId: number, itemId: number) { return this.call<NoteCard>('POST', `/api/notes/${noteId}/library/${itemId}`); }
   setLayout(noteId: number, imageId: number, l: Layout) { return this.call<NoteCard>('PATCH', `/api/notes/${noteId}/images/${imageId}/layout`, l); }
   deleteNoteImage(id: number, imageId: number) { return this.call('DELETE', `/api/notes/${id}/images/${imageId}`); }
