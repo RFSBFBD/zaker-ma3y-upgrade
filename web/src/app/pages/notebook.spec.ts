@@ -60,10 +60,12 @@ describe('NotebookPage sticker bar', () => {
     expect(c.pics(n).map(i => i.id)).toEqual([9]); expect(c.hasPics(n)).toBe(true);
     expect(c.hasPics({ ...NOTE, images: [ST] })).toBe(false);
   });
-  it('the sticker bar is rendered inside an open note, marked no-print, with the credit line of its stickers', async () => {
+  it('the sticker bar is rendered inside an open note, printed with the note (controls and library dock are no-print), with the credit line of its stickers', async () => {
     const { el } = await mount({ ...NOTE, images: [ST] });
     const bar = el.querySelector('nb-stickers'); expect(bar).not.toBeNull();
-    expect(bar!.classList.contains('no-print')).toBe(true);
+    expect(bar!.classList.contains('no-print')).toBe(false);
+    expect(bar!.querySelector('.board')).not.toBeNull();
+    expect(bar!.querySelector('.dock')!.classList.contains('no-print')).toBe(true);
     expect(bar!.textContent).toContain('BodyParts3D credit');
   });
   it('a card coming back from the bar replaces the open note', async () => {

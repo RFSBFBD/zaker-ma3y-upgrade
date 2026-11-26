@@ -52,7 +52,7 @@ import { Stickers } from './stickers';
               }
             </div>
           }
-          <nb-stickers class="no-print" [noteId]="c.id" [images]="c.images" (card)="merge($event)" (removed)="dropImg($event)"></nb-stickers>
+          <nb-stickers [noteId]="c.id" [images]="c.images" (card)="merge($event)" (removed)="dropImg($event)"></nb-stickers>
           <div class="row no-print" style="margin-top:1rem">
             <button class="btn teal" (click)="save()" [disabled]="busy()">{{ 'حفظ' | t:'Save' }}</button>
             <button class="btn ghost" (click)="print()">{{ 'طباعة' | t:'Print' }}</button>

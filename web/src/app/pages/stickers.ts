@@ -28,6 +28,7 @@ import { ModelViewer } from './model-viewer';
     .itw{flex:0 0 auto;display:grid;gap:2px;justify-items:center}
     .v3{border:1.5px solid var(--line);background:var(--ink);color:#fff;border-radius:8px;min-width:44px;min-height:32px;cursor:pointer;font-size:.75rem}
     .cr{font-size:.7rem;color:var(--mute);margin:.2rem 0}
+    @media print{.board{border:0;background:none;break-inside:avoid;page-break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}.st{outline:0!important;cursor:default}.cr{color:#000;font-size:8pt}}
   `],
   template: `
     @if (stickers().length) {
