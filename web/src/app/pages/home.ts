@@ -88,7 +88,7 @@ import { Api, ApiError, Card, mb, STATUS } from '../api';
         <section class="card">
           <h3>{{ 'المساحة' | t:'Storage' }}</h3>
           <div class="bar" role="progressbar" aria-label="المساحة المستخدمة" [attr.aria-valuenow]="pct()" aria-valuemin="0" aria-valuemax="100"><i [style.width.%]="pct()"></i></div>
-          <p class="small" style="margin:.4rem 0 0">{{ mbv(m.storage.derived_bytes) }} {{ 'من' | t:'of' }} {{ mbv(m.storage.quota_bytes) }}</p>
+          <p class="small" style="margin:.4rem 0 0">{{ mbv(m.storage.derived_bytes) }} {{ 'من' | t:'of' }} {{ mbv(m.storage.quota_bytes) }} · <b id="remain">{{ 'المتبقي' | t:'Remaining' }}: {{ mbv(max0(m.storage.quota_bytes - m.storage.derived_bytes)) }}</b></p>
           <p class="small muted" style="margin:.2rem 0 0">{{ 'بنحتفظ بالنص والملخص بس. الأصل بيتمسح بعد التحويل.' | t:'We keep only the text and the summary. The original is deleted after conversion.' }}</p>
         </section>
       </aside>
@@ -104,6 +104,7 @@ export class HomePage implements OnInit, OnDestroy {
   newSubject = ''; title = '';
   private timer: any; private rec?: MediaRecorder; private chunks: Blob[] = []; private tick: any;
   mbv = mb;
+  max0(n: number) { return Math.max(0, n); }
   pct = computed(() => { const s = this.api.me()?.storage; return s ? Math.min(100, Math.round(100 * s.derived_bytes / s.quota_bytes)) : 0; });
   wa() { const n = (this.api.me()?.whatsapp_number ?? '').replace(/\D/g, ''); if (n.length < 8) return ''; return `https://wa.me/${n}?text=${encodeURIComponent('عايز أفتح حسابي في نبراس')}`; }
   busy(l: Card) { return STATUS[l.status]?.busy ?? false; }

@@ -37,7 +37,7 @@ def _meta(it: LibraryItem, admin: bool = False) -> dict:
          "model_url": f"/api/library/{it.id}/model" if it.model else None,
          "preview_bytes": len(it.preview), "model_bytes": len(it.model) if it.model else 0}
     if admin:
-        d.update(status=it.status, reviewed_by=it.reviewed_by, reviewed_at=it.reviewed_at.isoformat() if it.reviewed_at else None)
+        d.update(builtin=bool(it.pack_key), status=it.status, reviewed_by=it.reviewed_by, reviewed_at=it.reviewed_at.isoformat() if it.reviewed_at else None)
     return d
 
 

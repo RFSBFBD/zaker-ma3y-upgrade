@@ -19,6 +19,8 @@ def upgrade() -> None:
         sa.Column('id', sa.Integer(), nullable=False),
         sa.Column('faculties', postgresql.JSONB(), nullable=False),
         sa.Column('subjects', postgresql.JSONB(), nullable=False),
+        sa.Column('pack_key', sa.String(length=80), nullable=True),
+        sa.Column('pack_hash', sa.String(length=64), nullable=True),
         sa.Column('topic', sa.String(length=60), nullable=False),
         sa.Column('title', sa.String(length=120), nullable=False),
         sa.Column('title_en', sa.String(length=120), nullable=False),
@@ -36,6 +38,7 @@ def upgrade() -> None:
         sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(['reviewed_by'], ['users.id'], ondelete='SET NULL'),
         sa.PrimaryKeyConstraint('id'))
+    op.create_index(op.f('ix_library_items_pack_key'), 'library_items', ['pack_key'], unique=True)
     op.create_index(op.f('ix_library_items_status'), 'library_items', ['status'], unique=False)
 
 

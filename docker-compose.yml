@@ -15,7 +15,7 @@ services:
       retries: 20
   migrate:
     build: ./backend
-    command: ["alembic", "upgrade", "head"]
+    command: ["sh", "-c", "alembic upgrade head && python -m app.library_pack"]
     environment: &appenv
       MSP_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-msp}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-msp}
       MSP_SECURE_COOKIES: ${MSP_SECURE_COOKIES:-false}

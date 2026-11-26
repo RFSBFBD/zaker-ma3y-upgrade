@@ -135,3 +135,31 @@ def test_new_faculties_registered_and_scoped():
     for f in ("nursing", "veterinary", "agriculture", "education-biology"):
         assert f in FACULTIES and FACULTIES[f].name_ar and not FACULTIES[f].free_text_name
     assert "engineering" not in FACULTIES and list(FACULTIES)[-1] == "other-medical"
+
+
+def test_builtin_pack_loads_as_draft_and_is_idempotent(db):
+    from app.library_pack import load_pack, ROOT
+    import json
+    n = len(json.loads((ROOT / "manifest.json").read_text("utf-8"))["items"])
+    assert load_pack(db) == {"created": n, "updated": 0, "unchanged": 0}
+    assert load_pack(db) == {"created": 0, "updated": 0, "unchanged": n}
+    from app.models import LibraryItem
+    items = db.query(LibraryItem).filter(LibraryItem.pack_key.isnot(None)).all()
+    assert len(items) == n and all(i.status == "draft" and i.attribution and i.license == "CC-BY-SA-2.1-JP" for i in items)
+    assert all(i.model and i.model[:4] == b"glTF" for i in items)
+    assert sum(len(i.model) + len(i.preview) for i in items) < 1_000_000
+    items[0].status = "published"; db.commit()           # a reviewer publishes one
+    assert load_pack(db)["unchanged"] == n and db.get(LibraryItem, items[0].id).status == "published"
+    items[0].pack_hash = "stale"; db.commit()            # a changed pack version sends it back to draft
+    assert load_pack(db)["updated"] == 1 and db.get(LibraryItem, items[0].id).status == "draft"
+
+
+def test_pack_rejects_bad_licence(db, tmp_path):
+    import json, shutil
+    from app.library_pack import load_pack, ROOT, PackError
+    shutil.copytree(ROOT, tmp_path / "p")
+    m = json.loads((tmp_path / "p/manifest.json").read_text("utf-8")); m["items"][0]["license"] = "CC-BY-NC-4.0"
+    (tmp_path / "p/manifest.json").write_text(json.dumps(m))
+    import pytest
+    with pytest.raises(PackError):
+        load_pack(db, tmp_path / "p")

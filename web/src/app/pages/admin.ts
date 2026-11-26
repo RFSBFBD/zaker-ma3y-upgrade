@@ -103,7 +103,7 @@ const LABELS: Record<string, string> = {
     </form>
     @for (i of items(); track i.id) {
       <div class="item">
-        <div class="nm">{{ i.title }} <span class="pill" [class]="'pill ' + (i.status === 'published' ? 'ok' : i.status === 'draft' ? 'warn' : 'bad')">{{ itemStatus(i.status) }}</span></div>
+        <div class="nm">{{ i.title }} <span class="pill" [class]="'pill ' + (i.status === 'published' ? 'ok' : i.status === 'draft' ? 'warn' : 'bad')">{{ itemStatus(i.status) }}</span>@if (i.builtin) { <span class="pill">{{ 'من حزمة المنصة' | t:'Built-in pack' }}</span> }</div>
         <div class="small muted">{{ i.faculties.join(', ') }} · {{ i.subjects.join(', ') }} · {{ i.license_name }} · {{ i.kind }}</div>
         <div class="acts">
           @if (i.status !== 'published') { <button class="btn small teal" (click)="libAct(i.id, 'publish')">{{ 'نشر' | t:'Publish' }}</button> }
