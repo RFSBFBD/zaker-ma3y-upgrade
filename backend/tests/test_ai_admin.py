@@ -50,3 +50,18 @@ def test_without_master_secret_a_key_is_refused_not_stored_in_plain_text(db, mon
     assert ac.get("/api/admin/ai/providers").json()["can_store_keys"] is False
     assert ac.post("/api/admin/ai/providers", json=P, headers=ah).json()["detail"] == "secret_key_not_configured"
     assert ac.post("/api/admin/ai/providers", json={**P, "api_key": ""}, headers=ah).status_code == 201   # no key: allowed (key can be added later)
+
+
+def test_usage_report_from_ledger_is_admin_only_and_sums(db):
+    from app.models import LedgerEntry
+    u = make_user(db, phone="01240000004"); make_user(db, phone="01240000005", role="admin")
+    db.add_all([LedgerEntry(user_id=u.id, kind="question", cost_usd=0.01, status="done", provider="gemini", model="m1", tokens_in=100, tokens_out=50),
+                LedgerEntry(user_id=u.id, kind="process", cost_usd=0.02, status="done", provider="gemini", model="m1", tokens_in=200, tokens_out=100),
+                LedgerEntry(user_id=u.id, kind="question", cost_usd=0.5, status="done", cache_hit=True, tokens_in=1, tokens_out=1),
+                LedgerEntry(user_id=u.id, kind="question", cost_usd=0.0, status="released")]); db.commit()
+    sc, sh = login("01240000004"); ac, ah = login("01240000005")
+    assert sc.get("/api/admin/ai/usage").status_code == 403
+    r = ac.get("/api/admin/ai/usage").json()
+    assert r["month"]["requests"] >= 2 and r["month"]["released_or_failed"] >= 1
+    assert {"key": "question", "requests": 1, "tokens": 150, "cost_usd": 0.01} in r["by_service"]      # cache hits do not count
+    assert any(x["key"] == u.id and x["requests"] == 2 for x in r["by_student"])

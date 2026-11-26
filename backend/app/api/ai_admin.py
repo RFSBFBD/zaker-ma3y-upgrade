@@ -153,3 +153,26 @@ def test_connection(pid: int, db: Session = Depends(get_db), admin: User = Depen
         reason = "provider_error"
     _audit(db, admin, "ai_provider_tested", {"id": p.id, "ok": ok, "reason": reason})
     return {"ok": ok, "reason": reason}
+
+
+@router.get("/usage")
+def usage(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    """Usage from the existing ledger: requests, tokens and cost per day/month, per service kind, per model and per student.
+    Not recorded today: latency and error text (so they are not reported)."""
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import func
+    from ..models import LedgerEntry as L
+    now = datetime.now(timezone.utc)
+    day, month = now.replace(hour=0, minute=0, second=0, microsecond=0), now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+    def tot(since):
+        r = db.execute(select(func.count(), func.coalesce(func.sum(L.tokens_in), 0), func.coalesce(func.sum(L.tokens_out), 0), func.coalesce(func.sum(L.cost_usd), 0.0))
+                       .where(L.created_at >= since, L.status == "done", L.cache_hit.is_(False))).one()
+        failed = db.scalar(select(func.count()).where(L.created_at >= since, L.status == "released")) or 0
+        return {"requests": r[0], "tokens_in": int(r[1]), "tokens_out": int(r[2]), "cost_usd": round(float(r[3]), 6), "released_or_failed": failed}
+
+    def group(col):
+        rows = db.execute(select(col, func.count(), func.coalesce(func.sum(L.tokens_in + L.tokens_out), 0), func.coalesce(func.sum(L.cost_usd), 0.0))
+                          .where(L.created_at >= month, L.status == "done", L.cache_hit.is_(False)).group_by(col).order_by(func.count().desc()).limit(50)).all()
+        return [{"key": r[0], "requests": r[1], "tokens": int(r[2]), "cost_usd": round(float(r[3]), 6)} for r in rows]
+    return {"today": tot(day), "month": tot(month), "by_service": group(L.kind), "by_model": group(L.model), "by_student": group(L.user_id)}

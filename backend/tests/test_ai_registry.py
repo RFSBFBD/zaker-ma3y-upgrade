@@ -47,3 +47,14 @@ def test_runtime_uses_db_providers_routing_fallback_and_connection_test(db, monk
     monkeypatch.setattr(registry, "get_provider", lambda: sentinel)
     assert registry.resolve(db, "summary") is sentinel                        # none enabled: the old environment provider is used
 
+
+
+def test_a_single_service_can_be_switched_off_by_the_admin(db, monkeypatch):
+    from app.core.settings_store import set_setting
+    sentinel = object()
+    monkeypatch.setattr(registry, "get_provider", lambda: sentinel)
+    assert registry.resolve(db, "quiz") is sentinel
+    set_setting(db, "ai_off_quiz", "1"); db.commit()
+    assert registry.resolve(db, "quiz") is None and registry.resolve(db, "qa") is sentinel     # only that service
+    set_setting(db, "ai_off_quiz", "0"); db.commit()
+    assert registry.resolve(db, "quiz") is sentinel

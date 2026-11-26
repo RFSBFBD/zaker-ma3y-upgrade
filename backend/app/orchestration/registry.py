@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..core import secrets
+from ..core.config import DEFAULT_SETTINGS
 from ..models import AiProviderRow, AiRoute
 from .provider import AiProvider, CloudflareProvider, GeminiProvider, GenResult, ProviderError, TransientProviderError, get_provider
 
@@ -55,6 +56,9 @@ class FallbackProvider:
 
 def resolve(db: Session, task: str, env=None) -> AiProvider | None:
     """DB-configured providers win. With none configured the old environment provider is used. None = 'AI not connected'."""
+    from ..core.settings_store import get_setting
+    if f"ai_off_{task}" in DEFAULT_SETTINGS and get_setting(db, f"ai_off_{task}") == "1":
+        return None   # this service is switched off by the admin: the student sees the normal "AI not connected" state
     rows = {r.role: r for r in db.scalars(select(AiProviderRow).where(AiProviderRow.enabled.is_(True), AiProviderRow.role != "none"))}
     if not rows:
         return (env or get_provider)()
