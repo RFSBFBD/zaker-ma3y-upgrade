@@ -36,6 +36,6 @@ export class T implements PipeTransform {
 
 /** English names for the built-in faculties and stages, keyed by id. The Arabic names come from the server. */
 export const EN_NAMES: Record<string, string> = {
-  'human-medicine': 'Human medicine', dentistry: 'Dentistry', 'physical-therapy': 'Physical therapy', pharmacy: 'Pharmacy', 'other-medical': 'Another medical faculty',
+  'human-medicine': 'Human medicine', dentistry: 'Dentistry', 'physical-therapy': 'Physical therapy', pharmacy: 'Pharmacy', nursing: 'Nursing', veterinary: 'Veterinary medicine', agriculture: 'Agriculture', 'education-biology': 'Education (Biology)', 'other-medical': 'Another medical faculty',
   basic: 'Basic sciences', clinical: 'Clinical', internship: 'Internship', postgrad: 'Postgraduate', other: 'Other',
 };

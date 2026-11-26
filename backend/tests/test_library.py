@@ -128,3 +128,10 @@ def test_insert_respects_quota_and_image_limit(db):
     s.quota_bytes = storage.usage(db, s.id)["derived_bytes"] + 1
     db.commit()
     assert sc.post(f"/api/notes/{n2['id']}/library/{iid}", headers=sh).json()["detail"] == "quota_exceeded"
+
+
+def test_new_faculties_registered_and_scoped():
+    from app.faculties.registry import FACULTIES
+    for f in ("nursing", "veterinary", "agriculture", "education-biology"):
+        assert f in FACULTIES and FACULTIES[f].name_ar and not FACULTIES[f].free_text_name
+    assert "engineering" not in FACULTIES and list(FACULTIES)[-1] == "other-medical"

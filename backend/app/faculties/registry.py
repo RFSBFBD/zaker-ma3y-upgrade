@@ -1,4 +1,4 @@
-"""Faculties are data. The medical cohort ships as four named faculties plus an extensible 'other'.
+"""Faculties are data. The medical cohort ships as named faculties plus an extensible 'other'.
 
 A policy holds style and emphasis only. It contains NO curriculum, subject lists, doses or facts: all
 content comes from the student's own lecture. Every policy is flagged reviewed=False until a specialist
@@ -37,6 +37,14 @@ FACULTIES: dict[str, Faculty] = {f.id: f for f in [
             "لو المحاضرة بتغطي ده: ركز على الحركة والوظيفة والفحص وربطها بخطة العلاج أو التأهيل."),
     Faculty("pharmacy", "الصيدلة",
             "لو المحاضرة بتغطي ده: ركز على آلية العمل والتفاعلات والاستخدام، ومتكتبش جرعة أو تركيز إلا لو موجود في النص."),
+    Faculty("nursing", "التمريض",
+            "لو المحاضرة بتغطي ده: ركز على الملاحظة والتقييم والتنفيذ الآمن والتوثيق ورعاية المريض، من غير أي جرعة إلا لو موجودة في النص."),
+    Faculty("veterinary", "الطب البيطري",
+            "لو المحاضرة بتغطي ده: ركز على الفروق بين الأنواع والربط بين البنية والوظيفة والمرض والتعامل مع الحالة، وحدد النوع المذكور في النص."),
+    Faculty("agriculture", "الزراعة",
+            "لو المحاضرة بتغطي ده: ركز على العملية الحيوية أو الإنتاجية والعوامل المؤثرة عليها وتطبيقها في الحقل أو المزرعة."),
+    Faculty("education-biology", "التربية (شعبة بيولوجي)",
+            "لو المحاضرة بتغطي ده: اشرح المفهوم البيولوجي ببساطة ووضوح كمدرّس، مع أمثلة وطريقة تبسيط تناسب الشرح للطلبة."),
     Faculty("other-medical", "كلية طبية أخرى",
             "اتبع الأسلوب العام، وراعي اسم الكلية اللي الطالب كتبه في طريقة الربط والأمثلة فقط.", free_text_name=True),
 ]}
