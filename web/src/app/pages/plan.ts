@@ -7,8 +7,10 @@ import { T } from '../i18n';
 @Component({
   selector: 'plan-page',
   imports: [FormsModule, T],
-  styles: [`.task{display:flex;gap:.5rem;align-items:center;padding:.5rem 0;border-top:1px solid var(--line)}.task span{flex:1;overflow-wrap:anywhere}
-    .od{color:var(--bad,#a40);font-weight:700}.done span{text-decoration:line-through;opacity:.6}input[type=date],input[type=text]{border:1.5px solid var(--line);border-radius:10px;padding:.4rem}`],
+  styles: [`.task{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;padding:.5rem 0;border-top:1px solid var(--line)}
+    .task>span{flex:1 1 12rem;min-width:0;overflow-wrap:anywhere}.task input[type=checkbox]{width:1.4rem;height:1.4rem;flex:0 0 auto}
+    .task input[type=date]{flex:0 1 11rem;width:auto}.task button{flex:0 0 auto}.addrow{display:flex;flex-direction:column;gap:.5rem;align-items:stretch;border-top:1px solid var(--line);padding-top:.7rem;margin-top:.5rem}
+    .od{color:var(--bad,#a40);font-weight:700}.done>span{text-decoration:line-through;opacity:.6}input[type=date],input[type=text]{border:1.5px solid var(--line);border-radius:10px;padding:.4rem;min-height:44px}`],
   template: `
   <h1>{{ 'خطة المذاكرة' | t:'Study plan' }}</h1>
   @if (err()) { <p role="alert" id="err">{{ err() }}</p> }
@@ -28,7 +30,7 @@ import { T } from '../i18n';
             @if (t.overdue) { <b class="od"> {{ 'متأخرة' | t:'Overdue' }}</b> } @if (t.today && !t.done) { <b> · {{ 'النهارده' | t:'Today' }}</b> }</span>
           <button class="btn ghost small" (click)="remove(t.id)">{{ 'امسح' | t:'Delete' }}</button></div>
       } @empty { <p class="muted">{{ 'مفيش مهام لسه.' | t:'No tasks yet.' }}</p> }
-      <div class="task"><input type="text" id="nt" dir="auto" maxlength="160" [placeholder]="'مهمة جديدة'" [(ngModel)]="title" name="nt"><input type="date" id="nd" [(ngModel)]="due" name="nd">
+      <div class="addrow"><input type="text" id="nt" dir="auto" maxlength="160" [placeholder]="'مهمة جديدة'" [(ngModel)]="title" name="nt"><input type="date" id="nd" [(ngModel)]="due" name="nd">
         <button class="btn teal small" id="addt" (click)="add()">{{ 'ضيف' | t:'Add' }}</button></div>
     </section>
   }`,
