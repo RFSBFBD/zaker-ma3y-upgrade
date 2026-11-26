@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Api, ApiError, NoteCard } from '../api';
 import { Prefs, T } from '../i18n';
@@ -36,6 +37,39 @@ describe('NotebookPage', () => {
     up.mockClear();
     await c.onPaste({ clipboardData: { files: [new File(['x'], 'a.txt', { type: 'text/plain' })] }, preventDefault: prevent } as any);
     expect(up).not.toHaveBeenCalled();
+  });
+});
+
+describe('NotebookPage sticker bar', () => {
+  const ST = { id: 8, kind: 'sticker', bytes: 1, url: 'u', layout: { x: .5, y: .5, scale: 1, rot: 0 }, attribution: 'BodyParts3D credit' } as any;
+  const PH = { id: 9, kind: 'image', bytes: 1, url: 'u2' } as any;
+  let api: Api;
+  beforeEach(() => { TestBed.configureTestingModule({ providers: [provideRouter([])] }); api = TestBed.inject(Api); });
+  afterEach(() => vi.restoreAllMocks());
+  async function mount(note: NoteCard) {
+    vi.spyOn(api, 'notes').mockResolvedValue([note]);
+    vi.spyOn(api, 'mySubjects').mockResolvedValue({ chosen: [], available: [] });
+    vi.spyOn(api, 'library').mockResolvedValue([]);
+    const f = TestBed.createComponent(NotebookPage); f.detectChanges(); await f.whenStable(); f.detectChanges();
+    f.componentInstance.cur.set(note); f.detectChanges(); await f.whenStable(); f.detectChanges();
+    return { f, c: f.componentInstance, el: f.nativeElement as HTMLElement };
+  }
+  it('stickers are kept out of the photo list; photos stay', () => {
+    const c = TestBed.runInInjectionContext(() => new NotebookPage());
+    const n = { ...NOTE, images: [ST, PH] };
+    expect(c.pics(n).map(i => i.id)).toEqual([9]); expect(c.hasPics(n)).toBe(true);
+    expect(c.hasPics({ ...NOTE, images: [ST] })).toBe(false);
+  });
+  it('the sticker bar is rendered inside an open note, marked no-print, with the credit line of its stickers', async () => {
+    const { el } = await mount({ ...NOTE, images: [ST] });
+    const bar = el.querySelector('nb-stickers'); expect(bar).not.toBeNull();
+    expect(bar!.classList.contains('no-print')).toBe(true);
+    expect(bar!.textContent).toContain('BodyParts3D credit');
+  });
+  it('a card coming back from the bar replaces the open note', async () => {
+    const { c } = await mount({ ...NOTE, images: [] });
+    c.merge({ ...NOTE, images: [ST] });
+    expect(c.cur()!.images.length).toBe(1); expect(c.notes()[0].images[0].id).toBe(8);
   });
 });
 
