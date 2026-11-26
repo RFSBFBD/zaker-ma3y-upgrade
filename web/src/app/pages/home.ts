@@ -91,6 +91,11 @@ import { MySubjects } from './my-subjects';
           <h3>{{ 'المساحة' | t:'Storage' }}</h3>
           <div class="bar" role="progressbar" aria-label="المساحة المستخدمة" [attr.aria-valuenow]="pct()" aria-valuemin="0" aria-valuemax="100"><i [style.width.%]="pct()"></i></div>
           <p class="small" style="margin:.4rem 0 0">{{ mbv(m.storage.derived_bytes) }} {{ 'من' | t:'of' }} {{ mbv(m.storage.quota_bytes) }} · <b id="remain">{{ 'المتبقي' | t:'Remaining' }}: {{ mbv(max0(m.storage.quota_bytes - m.storage.derived_bytes)) }}</b></p>
+          @if (pct() >= 80) {
+            <p class="small" role="alert" id="quota-warn" style="margin:.4rem 0 0;color:var(--bad,#a40)">{{ pct() >= 100 ? ('المساحة امتلأت. امسح حاجة قديمة أو اطلب زيادة.' | t:'Storage is full. Delete something old or ask for more.') : ('قربت تخلّص مساحتك (80% أو أكتر).' | t:'You have used 80% or more of your storage.') }}</p>
+            @if (quotaReq() === 'pending') { <p class="small muted" id="quota-pending">{{ 'طلبك وصل للإدارة وهيتراجع.' | t:'Your request reached the admin and will be reviewed.' }}</p> }
+            @else { <button class="btn ghost small" id="quota-ask" (click)="askQuota()">{{ 'اطلب زيادة المساحة' | t:'Ask for more storage' }}</button> }
+          }
           <p class="small muted" style="margin:.2rem 0 0">{{ 'بنحتفظ بالنص والملخص بس. الأصل بيتمسح بعد التحويل.' | t:'We keep only the text and the summary. The original is deleted after conversion.' }}</p>
         </section>
       </aside>
@@ -114,7 +119,9 @@ export class HomePage implements OnInit, OnDestroy {
   label(l: Card) { return STATUS[l.status]?.label ?? l.status; }
   tone(l: Card) { return STATUS[l.status]?.tone ?? ''; }
   dot(l: Card) { const t = this.tone(l); return t === 'ok' ? 'var(--ok)' : t === 'bad' ? 'var(--bad)' : t === 'warn' ? 'var(--amber)' : 'var(--sky)'; }
-  async ngOnInit() { await this.load(); this.schedule(); }
+  quotaReq = signal<string | null>(null);
+  async askQuota() { try { await this.api.askQuota(); } catch { /* already pending is fine */ } this.quotaReq.set('pending'); }
+  async ngOnInit() { await this.load(); this.schedule(); try { this.quotaReq.set((await this.api.quotaRequest()).status); } catch { /* optional */ } }
   ngOnDestroy() { clearTimeout(this.timer); clearInterval(this.tick); }
   async load() {
     try {

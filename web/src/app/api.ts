@@ -92,6 +92,8 @@ export class Api {
     return this.call<NoteCard>('POST', `/api/notes/${id}/images`, undefined, f);
   }
   library(subject = '', mine = false) { return this.call<LibItem[]>('GET', '/api/library' + (subject ? '?subject=' + encodeURIComponent(subject) : mine ? '?mine=1' : '')); }
+  quotaRequest() { return this.call<{ status: string | null }>('GET', '/api/quota-request'); }
+  askQuota(note = '') { return this.call<{ status: string }>('POST', '/api/quota-request', { note }); }
   mySubjects() { return this.call<MySubjectsState>('GET', '/api/my-subjects'); }
   setMySubjects(subjects: string[]) { return this.call<MySubjectsState>('PUT', '/api/my-subjects', { subjects }); }
   addSnapshot(noteId: number, itemId: number, blob: Blob) { const f = new FormData(); f.append('file', blob, 'model.png'); return this.call<NoteCard>('POST', `/api/notes/${noteId}/library/${itemId}/snapshot`, undefined, f); }

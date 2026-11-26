@@ -53,6 +53,14 @@ const LABELS: Record<string, string> = {
       <div class="row" style="margin-top:.8rem"><button class="btn teal" id="save" (click)="save()">{{ 'حفظ' | t:'Save' }}</button>@if (msg()) { <span class="small" role="status">{{ msg() }}</span> }</div>
     </section>
   }
+  @if (qreqs().length) {
+  <section class="card" id="qreqs" style="margin-bottom:1rem"><h2>{{ 'طلبات زيادة المساحة' | t:'Storage requests' }}</h2>
+    @for (r of qreqs(); track r.id) {
+      <div class="item"><b dir="auto">{{ r.name }}</b> <span class="muted small" dir="ltr">{{ r.phone }}</span> <span dir="auto">{{ r.note }}</span>
+        <button class="btn small ghost" (click)="resolveReq(r.id, 'done')">{{ 'تم' | t:'Done' }}</button>
+        <button class="btn small ghost" (click)="resolveReq(r.id, 'dismissed')">{{ 'تجاهل' | t:'Dismiss' }}</button></div>
+    }
+  </section>}
   <section class="card"><h2>{{ 'الطلبة' | t:'Students' }}</h2>
     @for (u of users(); track u.id) {
       <div class="item">
@@ -126,7 +134,10 @@ export class AdminPage implements OnInit {
   err = signal(''); msg = signal(''); vals: Record<string, string> = {}; quota: Record<number, number | null> = {}; aiOn = true; mbv = mb;
   keys(o: any) { return Object.keys(o.setting_defaults).filter(k => k !== 'ai_enabled'); }
   label(k: string) { return (this.prefs.lang() === 'en' ? LABELS_EN[k] : undefined) ?? LABELS[k] ?? k; }
-  async ngOnInit() { await this.load(); }
+  qreqs = signal<{ id: number; name: string; phone: string; note: string }[]>([]);
+  async loadReqs() { try { this.qreqs.set(await this.api.admin('GET', '/quota-requests')); } catch { /* keep */ } }
+  async resolveReq(id: number, a: string) { try { await this.api.admin('POST', `/quota-requests/${id}/${a}`); } catch { /* ignore */ } await this.loadReqs(); }
+  async ngOnInit() { await this.load(); await this.loadReqs(); }
   async load() {
     try {
       const o: any = await this.api.admin('GET', '/overview'); this.ov.set(o);

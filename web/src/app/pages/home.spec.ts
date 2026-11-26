@@ -70,3 +70,22 @@ describe('HomePage', () => {
     expect(spy).toHaveBeenCalledWith(1, true);
   });
 });
+
+describe('HomePage storage warning', () => {
+  beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
+  afterEach(() => vi.restoreAllMocks());
+  const at = (used: number) => { const m = ME('trial', ''); m.storage.derived_bytes = used * 1048576; return m; };
+  it('no warning under 80 percent', async () => {
+    const { el } = await mount(at(39), []);
+    expect(el.querySelector('#quota-warn')).toBeNull();
+  });
+  it('warning and request button at 80 percent; asking calls the API once and shows pending', async () => {
+    const { el, api, f } = await mount(at(40), []);
+    expect(el.querySelector('#quota-warn')).not.toBeNull();
+    const spy = vi.spyOn(api, 'askQuota').mockResolvedValue({ status: 'pending' });
+    (el.querySelector('#quota-ask') as HTMLButtonElement).click();
+    await f.whenStable(); f.detectChanges();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('#quota-ask')).toBeNull(); expect(el.querySelector('#quota-pending')).not.toBeNull();
+  });
+});

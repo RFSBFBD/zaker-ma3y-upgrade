@@ -296,3 +296,13 @@ class LibraryItem(Base):
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = _ts()
+
+
+class QuotaRequest(Base):
+    """A student's ask for more storage. The admin decides; nothing changes until they do."""
+    __tablename__ = "quota_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(12), default="pending")   # pending | done | dismissed
+    created_at: Mapped[datetime] = _ts()
