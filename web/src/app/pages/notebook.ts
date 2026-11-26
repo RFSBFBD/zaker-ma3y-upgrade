@@ -16,6 +16,9 @@ import { Stickers } from './stickers';
     @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
     <div class="layout">
       <aside class="list no-print" [attr.aria-label]="'الملاحظات' | t:'Notes'">
+        <input id="nq" type="search" dir="auto" maxlength="100" [placeholder]="'ابحث في ملاحظاتك'" [value]="q()" (input)="q.set(val($event)); reload()">
+        @if (tagList().length) { <div class="row small" id="tagbar">@for (t of tagList(); track t.tag) { <button class="btn small" [class.teal]="tag() === t.tag" [class.ghost]="tag() !== t.tag" (click)="pickTag(t.tag)">#{{ t.tag }} ({{ t.count }})</button> }</div> }
+        <a id="review" class="btn ghost small" [href]="reviewUrl()" download="review.md">{{ 'نزّل ملف المراجعة' | t:'Download review file' }}</a>
         @for (n of notes(); track n.id) {
           <button class="item" [class.on]="cur()?.id === n.id" (click)="open(n)">
             <b dir="auto">{{ n.title || ('من غير عنوان' | t:'Untitled') }}</b>
@@ -27,6 +30,7 @@ import { Stickers } from './stickers';
         <section class="card editor" id="print-area">
           <div class="print-only" dir="auto"><h2>{{ title() || ('من غير عنوان' | t:'Untitled') }}</h2><div class="pbody">{{ body() }}</div></div>
           <div class="field no-print"><label for="nt">{{ 'العنوان' | t:'Title' }}</label><input id="nt" dir="auto" [value]="title()" (input)="title.set(val($event))" maxlength="120"></div>
+          <div class="field no-print"><label for="ng">{{ 'الوسوم (افصل بفاصلة)' | t:'Tags (comma separated)' }}</label><input id="ng" dir="auto" [value]="tagText()" (input)="tagText.set(val($event))" maxlength="200"></div>
           <div class="field no-print"><label for="nb">{{ 'الملاحظة' | t:'Note' }}</label><textarea id="nb" dir="auto" rows="8" [value]="body()" (input)="body.set(val($event))" (paste)="onPaste($event)" maxlength="20000"></textarea></div>
           <div class="no-print">
             <h3>{{ 'رسم' | t:'Drawing' }}</h3>
@@ -98,7 +102,9 @@ export class NotebookPage implements OnInit {
   private api = inject(Api);
   notes = signal<NoteCard[]>([]);
   cur = signal<NoteCard | null>(null);
-  title = signal(''); body = signal('');
+  title = signal(''); body = signal(''); q = signal(''); tag = signal(''); tagList = signal<{ tag: string; count: number }[]>([]); tagText = signal('');
+  reviewUrl() { return this.api.reviewFileUrl({ q: this.q(), tag: this.tag() }); }
+  async pickTag(t: string) { this.tag.set(this.tag() === t ? '' : t); await this.reload(); }
   err = signal(''); msg = signal(''); busy = signal(false);
   big = signal<NoteImg | null>(null);
   color = signal('#10202f'); size = signal(3); drawn = signal(false);
@@ -113,14 +119,14 @@ export class NotebookPage implements OnInit {
     this.busy.set(true); this.err.set(''); this.msg.set('');
     try { return await f(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ. حاول تاني.'); return undefined; } finally { this.busy.set(false); }
   }
-  async reload() { const r = await this.run(() => this.api.notes()); if (r) { this.notes.set(r); const c = this.cur(); if (c) this.cur.set(r.find(n => n.id === c.id) ?? null); } }
-  open(n: NoteCard) { this.cur.set(n); this.title.set(n.title); this.body.set(n.body); this.msg.set(''); this.err.set(''); this.drawn.set(false); queueMicrotask(() => this.clear()); }
+  async reload() { const r = await this.run(() => this.api.notes({ q: this.q(), tag: this.tag() })); this.api.noteTags().then(t => this.tagList.set(t)).catch(() => { /* optional */ }); if (r) { this.notes.set(r); const c = this.cur(); if (c) this.cur.set(r.find(n => n.id === c.id) ?? null); } }
+  open(n: NoteCard) { this.cur.set(n); this.title.set(n.title); this.body.set(n.body); this.tagText.set((n.tags ?? []).join('، ')); this.msg.set(''); this.err.set(''); this.drawn.set(false); queueMicrotask(() => this.clear()); }
   async newNote() { const n = await this.run(() => this.api.createNote('', '')); if (n) { await this.reload(); this.open(n); } }
   pics(c: NoteCard) { return c.images.filter(i => i.kind !== 'sticker'); }
   hasPics(c: NoteCard) { return this.pics(c).length > 0; }
   labelled(n: NoteCard, id: number) { this.merge(n); this.big.set(n.images.find(x => x.id === id) ?? null); }
   merge(n: NoteCard) { this.notes.update(l => l.map(x => x.id === n.id ? n : x)); this.cur.set(n); }
-  async save() { const c = this.cur(); if (!c) return; const n = await this.run(() => this.api.saveNote(c.id, this.title(), this.body(), c.lecture_id)); if (n) { this.merge(n); this.msg.set('اتحفظت. / Saved.'); } }
+  async save() { const c = this.cur(); if (!c) return; const n = await this.run(() => this.api.saveNote(c.id, this.title(), this.body(), c.lecture_id, this.tagText().split(/[,،]/).map(x => x.trim()).filter(Boolean))); if (n) { this.merge(n); this.msg.set('اتحفظت. / Saved.'); } }
   async remove() { const c = this.cur(); if (!c) return; if (await this.run(() => this.api.deleteNote(c.id)) === undefined && this.err()) return; this.cur.set(null); await this.reload(); }
   async dropImg(i: NoteImg) { const c = this.cur(); if (!c) return; await this.run(() => this.api.deleteNoteImage(c.id, i.id)); await this.reload(); }
   zoom(i: NoteImg) { this.big.set(i); queueMicrotask(() => this.dlg?.nativeElement.showModal()); }

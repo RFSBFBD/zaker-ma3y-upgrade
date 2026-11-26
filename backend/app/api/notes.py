@@ -1,12 +1,13 @@
 from __future__ import annotations
 import json
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+import re
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..lectures import storage
-from ..models import Lecture, Note, NoteImage, User
+from ..models import Lecture, Note, NoteImage, Subject, User
 from .deps import current_user, get_db
 
 router = APIRouter(prefix="/api")
@@ -27,10 +28,25 @@ def sniff(data: bytes) -> str | None:
     return None
 
 
+MAX_TAGS = 10
+
+
+def clean_tags(tags: list[str]) -> list[str]:
+    out: list[str] = []
+    for t in tags:
+        t = " ".join(t.replace("#", " ").split())[:30]
+        if t and t.lower() not in [x.lower() for x in out]:
+            out.append(t)
+    if len(out) > MAX_TAGS:
+        raise HTTPException(422, "too_many_tags")
+    return out
+
+
 class NoteBody(BaseModel):
     title: str = ""
     body: str = ""
     lecture_id: int | None = None
+    tags: list[str] | None = None   # None on save keeps the current tags
 
 
 def _mine(db: Session, user: User, note_id: int) -> Note:
@@ -47,7 +63,7 @@ def _room(db: Session, user: User, add: int, replacing: int = 0) -> None:
 
 def _card(db: Session, n: Note) -> dict:
     imgs = db.execute(select(NoteImage.id, NoteImage.kind, NoteImage.size_bytes, NoteImage.attribution, NoteImage.lx, NoteImage.ly, NoteImage.lscale, NoteImage.lrot, NoteImage.labels).where(NoteImage.note_id == n.id).order_by(NoteImage.id)).all()
-    return {"id": n.id, "title": n.title, "body": n.body, "lecture_id": n.lecture_id, "updated_at": n.updated_at.isoformat(),
+    return {"id": n.id, "title": n.title, "body": n.body, "lecture_id": n.lecture_id, "tags": n.tags or [], "updated_at": n.updated_at.isoformat(),
             "images": [{"id": i.id, "kind": i.kind, "bytes": i.size_bytes, "attribution": i.attribution, "layout": {"x": i.lx, "y": i.ly, "scale": i.lscale, "rot": i.lrot} if i.kind == "sticker" else None, "labels": json.loads(i.labels) if i.labels else [], "url": f"/api/notes/{n.id}/images/{i.id}"} for i in imgs]}
 
 
@@ -60,9 +76,61 @@ def _check(body: NoteBody, db: Session, user: User) -> None:
             raise HTTPException(404, "lecture_not_found")
 
 
+def _filtered(db: Session, user: User, q: str, tag: str, lecture_id: int | None, subject_id: int | None) -> list[Note]:
+    stmt = select(Note).where(Note.user_id == user.id)
+    if lecture_id is not None:
+        stmt = stmt.where(Note.lecture_id == lecture_id)
+    if subject_id is not None:
+        stmt = stmt.where(Note.lecture_id.in_(select(Lecture.id).where(Lecture.user_id == user.id, Lecture.subject_id == subject_id)))
+    rows = db.scalars(stmt.order_by(Note.updated_at.desc()).limit(MAX_NOTES)).all()
+    q, tag = q.strip().lower(), tag.strip().lower()
+    if q:   # plain substring match in Python: no SQL pattern syntax from the user is ever interpreted
+        rows = [n for n in rows if q in n.title.lower() or q in n.body.lower() or any(q in t.lower() for t in (n.tags or []))]
+    if tag:
+        rows = [n for n in rows if tag in [t.lower() for t in (n.tags or [])]]
+    return rows
+
+
 @router.get("/notes")
-def list_notes(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict]:
-    return [_card(db, n) for n in db.scalars(select(Note).where(Note.user_id == user.id).order_by(Note.updated_at.desc()).limit(MAX_NOTES))]
+def list_notes(q: str = Query("", max_length=100), tag: str = Query("", max_length=30), lecture_id: int | None = None, subject_id: int | None = None,
+               db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict]:
+    """The student's notes, newest first. Optional search text (title, body, tags), one tag, a lecture or a subject."""
+    return [_card(db, n) for n in _filtered(db, user, q, tag, lecture_id, subject_id)]
+
+
+@router.get("/notes/tags")
+def note_tags(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict]:
+    counts: dict[str, int] = {}
+    for n in db.scalars(select(Note).where(Note.user_id == user.id)):
+        for t in n.tags or []:
+            counts[t] = counts.get(t, 0) + 1
+    return [{"tag": k, "count": v} for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+
+@router.get("/notes/review-file")
+def review_file(q: str = Query("", max_length=100), tag: str = Query("", max_length=30), lecture_id: int | None = None, subject_id: int | None = None,
+                db: Session = Depends(get_db), user: User = Depends(current_user)) -> Response:
+    """One Markdown file with the matching notes, grouped by subject and lecture, for revision before an exam. Text only (images are not included)."""
+    notes = _filtered(db, user, q, tag, lecture_id, subject_id)
+    if not notes:
+        raise HTTPException(404, "no_notes")
+    lecs = {l.id: l for l in db.scalars(select(Lecture).where(Lecture.user_id == user.id))}
+    subs = {s.id: s.name for s in db.scalars(select(Subject).where(Subject.user_id == user.id))}
+    groups: dict[tuple[str, str], list[Note]] = {}
+    for n in sorted(notes, key=lambda n: n.created_at):
+        lec = lecs.get(n.lecture_id) if n.lecture_id else None
+        groups.setdefault((subs.get(lec.subject_id, "") if lec else "", lec.title if lec else ""), []).append(n)
+    out = ["# ملف المراجعة", ""]
+    for (sub, lec), ns in sorted(groups.items()):
+        out.append(f"## {sub or 'ملاحظات عامة'}" + (f" / {lec}" if lec else ""))
+        out.append("")
+        for n in ns:
+            out.append(f"### {n.title or 'بدون عنوان'}")
+            if n.tags:
+                out.append("الوسوم: " + "، ".join(n.tags))
+            out += ["", n.body.strip(), ""]
+    return Response("\n".join(out), media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="review.md"', "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
 
 
 @router.post("/notes", status_code=201)
@@ -72,7 +140,7 @@ def create_note(body: NoteBody, db: Session = Depends(get_db), user: User = Depe
     if db.scalar(select(func.count()).select_from(Note).where(Note.user_id == user.id)) >= MAX_NOTES:
         raise HTTPException(409, "too_many_notes")
     _room(db, user, len(body.body.encode()))
-    n = Note(user_id=user.id, title=body.title.strip(), body=body.body, lecture_id=body.lecture_id)
+    n = Note(user_id=user.id, title=body.title.strip(), body=body.body, lecture_id=body.lecture_id, tags=clean_tags(body.tags or []))
     db.add(n); db.commit()
     return _card(db, n)
 
@@ -84,6 +152,8 @@ def save_note(note_id: int, body: NoteBody, db: Session = Depends(get_db), user:
     storage.lock_user(db, user.id)
     _room(db, user, len(body.body.encode()), replacing=len(n.body.encode()))
     n.title, n.body, n.lecture_id = body.title.strip(), body.body, body.lecture_id
+    if body.tags is not None:
+        n.tags = clean_tags(body.tags)
     db.commit()
     return _card(db, n)
 

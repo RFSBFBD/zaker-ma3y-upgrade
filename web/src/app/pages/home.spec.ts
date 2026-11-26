@@ -88,4 +88,11 @@ describe('HomePage storage warning', () => {
     expect(spy).toHaveBeenCalledTimes(1);
     expect(el.querySelector('#quota-ask')).toBeNull(); expect(el.querySelector('#quota-pending')).not.toBeNull();
   });
+
+  it('YouTube: refuses an empty link or transcript without calling the API, and sends link + pasted transcript to the first subject', async () => {
+    const { f, api } = await mount(ME('active', ''), []) as any;
+    const c = f.componentInstance; const add = vi.spyOn(api, 'addYoutube').mockResolvedValue({} as any);
+    c.ytUrl = 'https://youtu.be/dQw4w9WgXcQ'; c.ytText = ' '; await c.addYoutube(); expect(add).not.toHaveBeenCalled(); expect(c.err()).toContain('الصق');
+    c.ytText = '0:00 نص طويل بما يكفي'; await c.addYoutube(); expect(add).toHaveBeenCalledWith(1, 'https://youtu.be/dQw4w9WgXcQ', '0:00 نص طويل بما يكفي', '');
+  });
 });

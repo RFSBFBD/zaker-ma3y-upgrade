@@ -45,7 +45,7 @@ def lecture_card(db: Session, lec: Lecture) -> dict:
     return {
         "id": lec.id, "title": lec.title, "subject_id": lec.subject_id, "source": lec.source, "status": lec.status,
         "duration_min": round(lec.duration_min, 1), "error": lec.error, "error_ar": ERROR_AR.get(lec.error or "", None),
-        "bytes": lec.md_bytes + lec.pack_bytes, "created_at": lec.created_at.isoformat(),
+        "bytes": lec.md_bytes + lec.pack_bytes, "created_at": lec.created_at.isoformat(), "source_url": lec.source_url,
     }
 
 
@@ -93,12 +93,47 @@ async def upload(request: Request, subject_id: int = Form(...), title: str = For
     return {**lecture_card(db, lec), "new": new}
 
 
+class YoutubeBody(BaseModel):
+    subject_id: int
+    url: str
+    transcript: str
+    title: str = ""
+
+
+@router.post("/lectures/youtube", status_code=201)
+def add_youtube(body: YoutubeBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """A YouTube lecture: the link plus the transcript the student pastes (optionally with m:ss timestamps). Nothing is downloaded from YouTube."""
+    from ..lectures import video
+    if not rate_limit(db, f"upload:{user.id}", 20, 3600):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    vid = video.video_id(body.url)
+    if not vid:
+        raise HTTPException(422, {"code": "bad_video_url", "message": "الرابط لازم يكون رابط يوتيوب صحيح."})
+    text = body.transcript.strip()
+    if len(text) < 50 or text.startswith("%PDF-"):
+        raise HTTPException(422, {"code": "transcript_too_short", "message": "الصق نص الفيديو (التفريغ) الأول. مش بنحمّل حاجة من يوتيوب."})
+    url = video.canonical(vid)
+    data = (text + "\n").encode()
+    if len(data) > int(get_num(db, "max_upload_mb") * storage.MB):
+        raise HTTPException(422, {"code": "file_too_large", "message": ERROR_AR["file_too_large"]})
+    try:
+        lec, new = service.ingest(db, user, body.subject_id, body.title or f"فيديو {vid}", data)
+    except service.IngestError as e:
+        raise HTTPException(422, {"code": e.code, "message": ERROR_AR.get(e.code, e.code)})
+    if new:
+        lec.source_url = url
+    return {**lecture_card(db, lec), "new": new}
+
+
 @router.get("/lectures/{lecture_id}")
 def lecture(lecture_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id:
         raise HTTPException(404, "not_found")
+    from ..lectures import video
     return {**lecture_card(db, lec), "pack": lec.pack, "transcript": lec.transcript,
+            "video_links": video.segment_links(lec.transcript, lec.source_url) if lec.source_url and lec.transcript else {},
             "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites, "abstained": m.abstained}
                      for m in db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id).order_by(ChatMessage.id))]}
 

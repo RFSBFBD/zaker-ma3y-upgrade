@@ -20,7 +20,17 @@ describe('NotebookPage', () => {
     const s = vi.spyOn(api, 'saveNote').mockResolvedValue({ ...NOTE, body: 'new' });
     c.notes.set([NOTE]); c.cur.set(NOTE); c.title.set('t2'); c.body.set('new');
     await c.save();
-    expect(s).toHaveBeenCalledWith(5, 't2', 'new', null); expect(c.msg()).toContain('Saved'); expect(c.err()).toBe('');
+    expect(s).toHaveBeenCalledWith(5, 't2', 'new', null, []); expect(c.msg()).toContain('Saved'); expect(c.err()).toBe('');
+  });
+  it('search and tag filter go to the server, tags are saved from the comma list, and the review link carries the filter', async () => {
+    const n = vi.spyOn(api, 'notes').mockResolvedValue([NOTE]); vi.spyOn(api, 'noteTags').mockResolvedValue([{ tag: 'كلى', count: 2 }]);
+    c.q.set('فلتر'); await c.pickTag('كلى');
+    expect(n).toHaveBeenLastCalledWith({ q: 'فلتر', tag: 'كلى' }); expect(c.tagList()).toEqual([{ tag: 'كلى', count: 2 }]);
+    expect(c.reviewUrl()).toContain('q='); expect(c.reviewUrl()).toContain('tag=');
+    await c.pickTag('كلى'); expect(c.tag()).toBe('');
+    const s = vi.spyOn(api, 'saveNote').mockResolvedValue({ ...NOTE, tags: ['أ', 'ب'] });
+    c.notes.set([NOTE]); c.cur.set(NOTE); c.title.set('t'); c.body.set('b'); c.tagText.set('أ، ب, ,'); await c.save();
+    expect(s).toHaveBeenCalledWith(5, 't', 'b', null, ['أ', 'ب']);
   });
   it('a refused save shows the server message and no confirmation', async () => {
     vi.spyOn(api, 'saveNote').mockRejectedValue(new ApiError(409, 'quota_exceeded', 'مساحتك مش مكفية.'));

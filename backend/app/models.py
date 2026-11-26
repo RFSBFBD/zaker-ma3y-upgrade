@@ -67,6 +67,7 @@ class Lecture(Base):
     pack: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     error: Mapped[str | None] = mapped_column(String(120), nullable=True)
     md_bytes: Mapped[int] = mapped_column(Integer, default=0)  # stored Markdown (counts toward quota)
+    source_url: Mapped[str | None] = mapped_column(String(200), nullable=True)  # canonical YouTube link when the transcript was pasted for a video
     pack_bytes: Mapped[int] = mapped_column(Integer, default=0)  # derived study pack (counts toward quota)
     cache_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = _ts()
@@ -239,6 +240,7 @@ class Note(Base):
     lecture_id: Mapped[int | None] = mapped_column(ForeignKey("lectures.id", ondelete="SET NULL"), nullable=True)
     title: Mapped[str] = mapped_column(String(120), default="")
     body: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list[Any]] = mapped_column(JSONB, default=list)
     created_at: Mapped[datetime] = _ts()
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 

@@ -52,6 +52,11 @@ import { MySubjects } from './my-subjects';
                   @if (!recording()) { <button class="btn coral" (click)="startRec()">{{ 'سجّل دلوقتي' | t:'Record now' }}</button> }
                   @else { <button class="btn" (click)="stopRec()"><span class="rec"><i class="recdot pulse"></i>{{ 'وقّف' | t:'Stop' }} ({{ secs() }}{{ 'ث' | t:'s' }})</span></button> }
                 </div>
+                <details id="yt" style="margin-top:.8rem;text-align:start"><summary>{{ 'فيديو يوتيوب (الصق الرابط والنص)' | t:'YouTube video (paste link and transcript)' }}</summary>
+                  <div class="field"><label for="yu">{{ 'رابط الفيديو' | t:'Video link' }}</label><input id="yu" dir="ltr" [(ngModel)]="ytUrl" name="yu"></div>
+                  <div class="field"><label for="yx">{{ 'نص الفيديو (ممكن يكون فيه أوقات زي 1:05 في أول السطر)' | t:'Transcript (timestamps like 1:05 at the line start are used)' }}</label><textarea id="yx" rows="5" dir="auto" [(ngModel)]="ytText" name="yx"></textarea></div>
+                  <button class="btn teal small" id="ytbtn" (click)="addYoutube()">{{ 'ضيف الفيديو' | t:'Add video' }}</button>
+                  <p class="small muted">{{ 'مش بننزّل حاجة من يوتيوب. إنت اللي بتلصق النص.' | t:'We do not download anything from YouTube. You paste the text.' }}</p></details>
                 <p class="small muted" style="margin:.8rem 0 0">{{ 'الملخص بيتعمل بعد ما التسجيل يخلص. تقدر تكمّل تتصفح وهو شغال.' | t:'The summary is made after the recording ends. You can keep browsing meanwhile.' }}</p>
               </div>
             }
@@ -108,7 +113,13 @@ export class HomePage implements OnInit, OnDestroy {
   lectures = signal<Card[]>([]); subjects = signal<{ id: number; name: string }[]>([]);
   loaded = signal(false); err = signal(''); uploading = signal(''); over = signal(false);
   recording = signal(false); secs = signal(0);
-  newSubject = ''; title = '';
+  newSubject = ''; title = ''; ytUrl = ''; ytText = '';
+  async addYoutube() {
+    this.err.set('');
+    if (!this.ytUrl.trim() || !this.ytText.trim()) { this.err.set('الصق رابط الفيديو والنص.'); return; }
+    try { await this.api.addYoutube(this.subjects()[0].id, this.ytUrl.trim(), this.ytText, this.title); this.ytUrl = ''; this.ytText = ''; this.title = ''; await this.load(); await this.api.refresh(); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ. حاول تاني.'); }
+  }
   private timer: any; private rec?: MediaRecorder; private chunks: Blob[] = []; private tick: any;
   mbv = mb;
   max0(n: number) { return Math.max(0, n); }

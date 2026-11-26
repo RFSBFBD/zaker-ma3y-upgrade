@@ -91,9 +91,12 @@ export class Api {
   summary(id: number, mode: string, depth: string, lang = '') { return this.call<{ content: string; cites: number[]; abstained: boolean; mode: string; depth: string }>('POST', `/api/lectures/${id}/summary`, { mode, depth, lang, request_id: crypto.randomUUID() }); }
   answerQuiz(qid: number, choice: number) { return this.call<{ correct: boolean; answer_idx: number; explanation: string; cites: number[] }>('POST', `/api/quiz/${qid}/answer`, { choice }); }
   storage() { return this.call<any>('GET', '/api/storage'); }
-  notes() { return this.call<NoteCard[]>('GET', '/api/notes'); }
+  notes(f: { q?: string; tag?: string } = {}) { const p = new URLSearchParams(); if (f.q) p.set('q', f.q); if (f.tag) p.set('tag', f.tag); const qs = p.toString(); return this.call<NoteCard[]>('GET', '/api/notes' + (qs ? '?' + qs : '')); }
+  noteTags() { return this.call<{ tag: string; count: number }[]>('GET', '/api/notes/tags'); }
+  reviewFileUrl(f: { q?: string; tag?: string } = {}) { const p = new URLSearchParams(); if (f.q) p.set('q', f.q); if (f.tag) p.set('tag', f.tag); const qs = p.toString(); return '/api/notes/review-file' + (qs ? '?' + qs : ''); }
+  addYoutube(subjectId: number, url: string, transcript: string, title = '') { return this.call<Card & { new: boolean }>('POST', '/api/lectures/youtube', { subject_id: subjectId, url, transcript, title }); }
   createNote(title: string, body: string, lecture_id: number | null = null) { return this.call<NoteCard>('POST', '/api/notes', { title, body, lecture_id }); }
-  saveNote(id: number, title: string, body: string, lecture_id: number | null = null) { return this.call<NoteCard>('PUT', `/api/notes/${id}`, { title, body, lecture_id }); }
+  saveNote(id: number, title: string, body: string, lecture_id: number | null = null, tags?: string[]) { return this.call<NoteCard>('PUT', `/api/notes/${id}`, { title, body, lecture_id, ...(tags ? { tags } : {}) }); }
   deleteNote(id: number) { return this.call('DELETE', `/api/notes/${id}`); }
   addNoteImage(id: number, kind: 'drawing' | 'image', file: Blob, name: string) {
     const f = new FormData(); f.append('kind', kind); f.append('file', file, name);
@@ -172,7 +175,7 @@ export interface Region { x: number; y: number; w: number; h: number; text: stri
 export interface MySubjectsState { chosen: string[]; available: string[] }
 export interface LibItem { id: number; title: string; title_en: string; kind: 'image' | 'model3d'; subjects: string[]; topic: string; preview_url: string; model_url: string | null; model_bytes: number; attribution: string; license_name: string }
 export interface FlashCard { id: number; front: string; back: string; lecture_id: number | null; source: string; reps: number; interval_days: number; due_at: string }
-export interface NoteCard { id: number; title: string; body: string; lecture_id: number | null; updated_at: string; images: NoteImg[] }
+export interface NoteCard { id: number; title: string; body: string; tags?: string[]; lecture_id: number | null; updated_at: string; images: NoteImg[] }
 
 export interface ExamCard { id: number; subject_id: number; title: string; lecturer: string; chars: number; questions: number }
 export interface Emphasis { exams: number; total_questions: number; small_sample: boolean; concepts: { concept: string; questions: number; examples: { exam: string; text: string }[] }[]; no_match: string[] }
