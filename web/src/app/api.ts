@@ -92,6 +92,7 @@ export class Api {
     return this.call<NoteCard>('POST', `/api/notes/${id}/images`, undefined, f);
   }
   deleteNoteImage(id: number, imageId: number) { return this.call('DELETE', `/api/notes/${id}/images/${imageId}`); }
+  adminForm<T>(path: string, form: FormData) { return this.call<T>('POST', '/api/admin' + path, undefined, form); }
   admin<T>(method: string, path: string, body?: unknown) { return this.call<T>(method, '/api/admin' + path, body); }
 }
 
@@ -113,6 +114,7 @@ const MESSAGES: Record<string, string> = {
   already_answered: 'السؤال ده اتجاوب قبل كده.',
   note_not_found: 'الملاحظة مش موجودة.', note_too_long: 'الملاحظة أطول من الحد المسموح.', too_many_notes: 'وصلت للحد الأقصى من الملاحظات.',
   too_many_images: 'الملاحظة دي وصلت للحد الأقصى من الصور (10).', image_too_large: 'الصورة أكبر من 1.5 م.ب.', unsupported_image: 'المدعوم صور PNG أو JPEG أو WebP بس.',
+  attribution_required: 'الترخيص ده محتاج سطر نسب (credit).', attribution_too_long: 'سطر النسب طويل.', author_required: 'اسم المؤلف مطلوب.', bad_faculty: 'اختار كلية أو «كل الكليات».', bad_subjects: 'المواد بالإنجليزي صغير وبينها فاصلة، بحد أقصى ٨.', bad_title: 'العنوان فاضي أو طويل.', item_not_found: 'العنصر مش موجود.', license_not_allowed: 'الترخيص ده مش مسموح. المسموح تراخيص مفتوحة بس.', model_too_large: 'ملف المجسم كبير.', preview_too_large: 'الصورة المصغّرة كبيرة.', source_url_must_be_https: 'رابط المصدر لازم يبدأ بـ https.', unsupported_model: 'ملف المجسم لازم يكون GLB سليم.',
   quota_exceeded: 'مساحتك مش مكفية. امسح حاجة قديمة.', bad_kind: 'نوع غير صالح.',
   exam_title: 'عنوان الامتحان لازم يكون من حرفين لـ120 حرف.', exam_body_size: 'نص الامتحان لازم يكون من 20 لـ60 ألف حرف.', too_many_exams: 'وصلت للحد الأقصى من الامتحانات (20).', exam_not_found: 'الامتحان مش موجود.', subject_not_found: 'المادة مش موجودة.', unknown_section: 'الجزء ده مش موجود.', unknown_language: 'اللغة دي مش متاحة.',
   unknown_concept: 'المفهوم ده مش في خريطة المحاضرة.',

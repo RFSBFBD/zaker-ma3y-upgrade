@@ -84,12 +84,45 @@ const LABELS: Record<string, string> = {
       @for (x of st.steps; track x.idx) { <div class="small">{{ x.idx }}. {{ x.tool }} · {{ x.status }} · {{ x.duration_ms }}ms · \${{ x.cost_usd }}{{ x.error ? ' · ' + x.error : '' }}</div> }
       @if (!st.steps.length) { <p class="small muted">{{ 'مفيش خطوات اتسجلت للتشغيل ده.' | t:'No steps were recorded for this run.' }}</p> } }
   </section>
+  <section class="card" style="margin-top:1rem" id="lib"><h2>{{ 'مكتبة الصور والمجسمات' | t:'Image and 3D library' }}</h2>
+    <p class="small muted">{{ 'تراخيص مفتوحة بس. الطلبة مش بيشوفوا حاجة إلا بعد ما تنشرها. المراجعة الطبية مسؤوليتك.' | t:'Open licences only. Students see nothing until you publish it. Medical review is your responsibility.' }}</p>
+    <form class="set" (submit)="$event.preventDefault(); addItem()" style="grid-template-columns:minmax(0,1fr)">
+      <label for="lt">{{ 'العنوان' | t:'Title' }}</label><input id="lt" name="lt" [(ngModel)]="lib.title">
+      <fieldset style="border:0;padding:0;margin:0"><legend class="small">{{ 'الكليات (فاضي = اختار)' | t:'Faculties' }}</legend>
+        <label class="sw"><input type="checkbox" name="all" [(ngModel)]="lib.all"> {{ 'كل الكليات' | t:'All faculties' }}</label>
+        @if (!lib.all) { @for (f of facs(); track f.id) { <label class="sw"><input type="checkbox" [name]="'f' + f.id" [ngModel]="lib.facs[f.id]" (ngModelChange)="lib.facs[f.id] = $event"> {{ f.name }}</label> } }</fieldset>
+      <label for="ls">{{ 'المواد (بالإنجليزي، بفاصلة)' | t:'Subjects (comma separated)' }}</label><input id="ls" name="ls" [(ngModel)]="lib.subjects" dir="ltr" placeholder="anatomy,histology">
+      <label for="la">{{ 'المؤلف' | t:'Author' }}</label><input id="la" name="la" [(ngModel)]="lib.author">
+      <label for="lu">{{ 'رابط المصدر (https)' | t:'Source URL (https)' }}</label><input id="lu" name="lu" [(ngModel)]="lib.source_url" dir="ltr">
+      <label for="ll">{{ 'الترخيص' | t:'Licence' }}</label>
+      <select id="ll" name="ll" [(ngModel)]="lib.license">@for (l of licences; track l[0]) { <option [value]="l[0]">{{ l[1] }}</option> }</select>
+      <label for="lc">{{ 'سطر النسب (credit)' | t:'Credit line' }}</label><input id="lc" name="lc" [(ngModel)]="lib.attribution">
+      <label for="lp">{{ 'صورة مصغّرة (PNG/JPEG/WebP)' | t:'Preview image (PNG/JPEG/WebP)' }}</label><input id="lp" type="file" accept="image/png,image/jpeg,image/webp" (change)="pick($event, 'preview')">
+      <label for="lm">{{ 'مجسم GLB (اختياري)' | t:'GLB model (optional)' }}</label><input id="lm" type="file" accept=".glb,model/gltf-binary" (change)="pick($event, 'model')">
+      <div class="row"><button class="btn teal" id="addlib" type="submit">{{ 'إضافة كمسودة' | t:'Add as draft' }}</button>@if (libMsg()) { <span class="small" role="status">{{ libMsg() }}</span> }</div>
+    </form>
+    @for (i of items(); track i.id) {
+      <div class="item">
+        <div class="nm">{{ i.title }} <span class="pill" [class]="'pill ' + (i.status === 'published' ? 'ok' : i.status === 'draft' ? 'warn' : 'bad')">{{ itemStatus(i.status) }}</span></div>
+        <div class="small muted">{{ i.faculties.join(', ') }} · {{ i.subjects.join(', ') }} · {{ i.license_name }} · {{ i.kind }}</div>
+        <div class="acts">
+          @if (i.status !== 'published') { <button class="btn small teal" (click)="libAct(i.id, 'publish')">{{ 'نشر' | t:'Publish' }}</button> }
+          @if (i.status === 'published') { <button class="btn small ghost" (click)="libAct(i.id, 'retire')">{{ 'سحب' | t:'Retire' }}</button> }
+          <button class="btn small ghost" (click)="libDel(i.id)">{{ 'مسح' | t:'Delete' }}</button>
+        </div>
+      </div>
+    }
+    @if (!items().length) { <p class="muted">{{ 'المكتبة فاضية.' | t:'The library is empty.' }}</p> }
+  </section>
   @if (err()) { <div class="err" role="alert">{{ err() }}</div> }`,
 })
 export class AdminPage implements OnInit {
   private api = inject(Api);
   private prefs = inject(Prefs);
   ov = signal<any>(null); runs = signal<any[]>([]); steps = signal<any>(null); users = signal<any[]>([]);
+  items = signal<any[]>([]); facs = signal<{ id: string; name: string }[]>([]); libMsg = signal('');
+  licences: [string, string][] = [['CC0-1.0', 'CC0 1.0'], ['PD', 'Public domain'], ['CC-BY-4.0', 'CC BY 4.0'], ['CC-BY-3.0', 'CC BY 3.0'], ['CC-BY-SA-4.0', 'CC BY-SA 4.0'], ['CC-BY-SA-3.0', 'CC BY-SA 3.0'], ['CC-BY-SA-2.1-JP', 'CC BY-SA 2.1 Japan']];
+  lib: any = { title: '', all: false, facs: {}, subjects: '', author: '', source_url: '', license: 'CC-BY-SA-4.0', attribution: '' }; files: { preview?: File; model?: File } = {};
   err = signal(''); msg = signal(''); vals: Record<string, string> = {}; quota: Record<number, number | null> = {}; aiOn = true; mbv = mb;
   keys(o: any) { return Object.keys(o.setting_defaults).filter(k => k !== 'ai_enabled'); }
   label(k: string) { return (this.prefs.lang() === 'en' ? LABELS_EN[k] : undefined) ?? LABELS[k] ?? k; }
@@ -101,6 +134,8 @@ export class AdminPage implements OnInit {
       this.aiOn = this.vals['ai_enabled'] !== '0';
       this.users.set(await this.api.admin<any[]>('GET', '/users'));
       this.runs.set(await this.api.admin<any[]>('GET', '/runs'));
+      this.items.set(await this.api.admin<any[]>('GET', '/library'));
+      this.facs.set((await this.api.meta()).faculties.filter(f => !f.free_text));
     } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
   }
   async save() {
@@ -112,6 +147,21 @@ export class AdminPage implements OnInit {
   async trace(id: number) { this.err.set(''); try { this.steps.set(await this.api.admin('GET', `/runs/${id}`)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
   async approve(id: number) { this.err.set(''); try { await this.api.admin('POST', `/runs/${id}/approve`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مش ممكن الموافقة على التشغيل ده'); } }
   async act(id: number, a: string, b?: object) { this.err.set(''); try { await this.api.admin('POST', `/users/${id}/${a}`, b ?? {}); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
+
+  pick(e: Event, k: 'preview' | 'model') { this.files[k] = (e.target as HTMLInputElement).files?.[0]; }
+  itemStatus(s: string) { const en = this.prefs.lang() === 'en'; return ({ draft: en ? 'Draft' : 'مسودة', published: en ? 'Published' : 'منشور', retired: en ? 'Retired' : 'مسحوب' } as Record<string, string>)[s] ?? s; }
+  async addItem() {
+    this.err.set(''); this.libMsg.set('');
+    const l = this.lib; const f = new FormData();
+    const facs = l.all ? '*' : Object.keys(l.facs).filter(k => l.facs[k]).join(',');
+    for (const [k, v] of Object.entries({ faculties: facs, subjects: l.subjects, title: l.title, author: l.author, source_url: l.source_url, license: l.license, attribution: l.attribution })) f.append(k, String(v));
+    if (this.files.preview) f.append('preview', this.files.preview);
+    if (this.files.model) f.append('model', this.files.model);
+    try { await this.api.adminForm('/library', f); this.libMsg.set(this.prefs.lang() === 'en' ? 'Saved as a draft' : 'اتحفظ كمسودة'); await this.load(); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+  }
+  async libAct(id: number, a: 'publish' | 'retire') { this.err.set(''); try { await this.api.admin('POST', `/library/${id}/${a}`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
+  async libDel(id: number) { this.err.set(''); try { await this.api.admin('DELETE', `/library/${id}`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
 
   runStatus(r: { status: string; approved?: boolean }): string {
     const en = this.prefs.lang() === 'en';

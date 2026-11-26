@@ -59,3 +59,23 @@ describe('Admin English', () => {
     expect(page.label('trial_days')).toBe('أيام التجربة');
   });
 });
+
+describe('Admin library', () => {
+  it('sends the chosen faculties, "*" for all, and shows the server error', async () => {
+    const { Api, ApiError } = await import('../api');
+    const { vi } = await import('vitest');
+    const api = TestBed.inject(Api);
+    const page = TestBed.runInInjectionContext(() => new AdminPage());
+    const post = vi.spyOn(api, 'adminForm').mockResolvedValue({} as any);
+    vi.spyOn(api, 'admin').mockResolvedValue([] as any); vi.spyOn(api, 'meta').mockResolvedValue({ faculties: [], stages: [], levels: [] } as any);
+    page.lib = { title: 'كلية', all: false, facs: { pharmacy: true, dentistry: true, nursing: false }, subjects: 'anatomy', author: 'A', source_url: 'https://x.org', license: 'CC0-1.0', attribution: '' };
+    await page.addItem();
+    const f = post.mock.calls[0][1] as FormData;
+    expect(f.get('faculties')).toBe('pharmacy,dentistry'); expect(f.get('license')).toBe('CC0-1.0');
+    page.lib.all = true; await page.addItem();
+    expect((post.mock.calls[1][1] as FormData).get('faculties')).toBe('*');
+    post.mockRejectedValueOnce(new ApiError(422, 'license_not_allowed', 'الترخيص ده مش مسموح'));
+    await page.addItem();
+    expect(page.err()).toContain('مش مسموح');
+  });
+});
