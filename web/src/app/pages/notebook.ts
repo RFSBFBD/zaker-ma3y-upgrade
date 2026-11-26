@@ -1,10 +1,11 @@
 import { Component, ElementRef, OnInit, ViewChild, inject, signal } from '@angular/core';
 import { Api, ApiError, NoteCard, NoteImg } from '../api';
 import { T } from '../i18n';
+import { PhotoLabels } from './photo-labels';
 
 @Component({
   selector: 'nb-notebook',
-  imports: [T],
+  imports: [T, PhotoLabels],
   template: `
     <div class="row no-print">
       <h1 class="grow">{{ 'النوتبوك' | t:'Notebook' }}</h1>
@@ -61,7 +62,10 @@ import { T } from '../i18n';
       }
     </div>
     <dialog #dlg (click)="dlg.close()">
-      @if (big(); as b) { <img [src]="b.url" alt="" style="max-width:100%;max-height:80vh;display:block;margin:auto"> }
+      @if (big(); as b) {
+        @if (b.kind !== 'sticker' && cur(); as c) { <div (click)="$event.stopPropagation()"><nb-photo-labels [noteId]="c.id" [img]="b" (card)="labelled($event, b.id)"></nb-photo-labels></div> }
+        @else { <img [src]="b.url" alt="" style="max-width:100%;max-height:80vh;display:block;margin:auto"> }
+      }
       <button class="btn ghost small" (click)="dlg.close()" style="margin-top:.6rem">{{ 'قفل' | t:'Close' }}</button>
     </dialog>
   `,
@@ -110,7 +114,8 @@ export class NotebookPage implements OnInit {
   async reload() { const r = await this.run(() => this.api.notes()); if (r) { this.notes.set(r); const c = this.cur(); if (c) this.cur.set(r.find(n => n.id === c.id) ?? null); } }
   open(n: NoteCard) { this.cur.set(n); this.title.set(n.title); this.body.set(n.body); this.msg.set(''); this.err.set(''); this.drawn.set(false); queueMicrotask(() => this.clear()); }
   async newNote() { const n = await this.run(() => this.api.createNote('', '')); if (n) { await this.reload(); this.open(n); } }
-  private merge(n: NoteCard) { this.notes.update(l => l.map(x => x.id === n.id ? n : x)); this.cur.set(n); }
+  labelled(n: NoteCard, id: number) { this.merge(n); this.big.set(n.images.find(x => x.id === id) ?? null); }
+  merge(n: NoteCard) { this.notes.update(l => l.map(x => x.id === n.id ? n : x)); this.cur.set(n); }
   async save() { const c = this.cur(); if (!c) return; const n = await this.run(() => this.api.saveNote(c.id, this.title(), this.body(), c.lecture_id)); if (n) { this.merge(n); this.msg.set('اتحفظت. / Saved.'); } }
   async remove() { const c = this.cur(); if (!c) return; if (await this.run(() => this.api.deleteNote(c.id)) === undefined && this.err()) return; this.cur.set(null); await this.reload(); }
   async dropImg(i: NoteImg) { const c = this.cur(); if (!c) return; await this.run(() => this.api.deleteNoteImage(c.id, i.id)); await this.reload(); }

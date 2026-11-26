@@ -96,7 +96,7 @@ Notes popup is now a narrow side rail (content gets reserved space, no content u
 | 3D model pipeline (STL to small GLB, atlas colours) | Verified on 7 real BodyParts3D parts (17 to 479 KB). Colours are atlas convention, not source data. |
 
 | In-note 3D viewer (three.js, lazy chunks, one live viewer, snapshot to credited sticker) | Real headless Chrome journey with SwiftShader software GL: model renders, drags rotate, snapshot lands in the note as a credited sticker; no-WebGL path falls back to the preview image. Phone GPU performance NOT measured. Heart GLB colour fixed to match its preview. |
-| Pencil photo notes with labelled regions | Not built (phase 4). Handwriting reading by AI needs a separate approved live test. |
+| Pencil photo notes with named regions | Built: open any note photo or drawing, drag a box on it, name it, save (max 20 boxes, 40 chars, clamped, private; migration 0007). Real Chrome journey with mouse: two boxes drawn, saved, survived a reload. Labels are typed by the student; NO handwriting or OCR reading (needs a separate approved live AI test). Untested: real touch/stylus, Safari, very large photos, printing the labels. |
 | Subject chosen in the student dashboard | Not built (library already tags subjects). |
 | Library content (actual models/images per faculty) | None loaded. Needs admin review and licence/credit per item. Medical accuracy of Arabic labels not reviewed by anyone. |
 | Built-in content pack (7 BodyParts3D items, 452 KB, loaded at deploy, items start as DRAFT until a human publishes) | Verified by tests (load, idempotent, draft, bad licence refused). The compose step that runs it is NOT run (no Docker). |
