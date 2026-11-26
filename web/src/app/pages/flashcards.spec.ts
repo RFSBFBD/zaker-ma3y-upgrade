@@ -32,4 +32,17 @@ describe('FlashcardsPage', () => {
     expect(add).not.toHaveBeenCalled(); expect(el.querySelector('#err')).not.toBeNull();
     c.front = 'q'; c.back = 'a'; await c.add(); expect(add).toHaveBeenCalledWith('q', 'a');
   });
+  it('generates AI cards for the chosen lecture and shows a clear message when nothing grounded comes back', async () => {
+    const { f, c, el } = await mount();
+    const api = TestBed.inject(Api);
+    vi.spyOn(api, 'lectures').mockResolvedValue([{ id: 7, title: 'م', status: 'ready' }] as any);
+    await c.ngOnInit(); f.detectChanges();
+    const gen = vi.spyOn(api, 'genCards').mockResolvedValueOnce({ saved: 2 });
+    c.genConcept = 'الزورب'; await c.generate(); f.detectChanges();
+    expect(gen).toHaveBeenCalledWith(7, 'الزورب'); expect(el.querySelector('#genmsg')!.textContent).toContain('2');
+    const { ApiError } = await import('../api');
+    gen.mockRejectedValueOnce(new ApiError(422, 'no_grounded_cards', 'x')); await c.generate(); f.detectChanges();
+    expect(el.querySelector('#err')!.textContent).toContain('مدعومة');
+    c.genConcept = ' '; await c.generate(); expect(gen).toHaveBeenCalledTimes(2);
+  });
 });

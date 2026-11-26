@@ -38,6 +38,13 @@ import { T } from '../i18n';
     <label for="cb">{{ 'الإجابة' | t:'Answer' }}</label><textarea id="cb" rows="2" dir="auto" maxlength="1000" [(ngModel)]="back"></textarea>
     <button class="btn teal" id="addbtn" style="margin-top:.6rem" (click)="add()">{{ 'ضيف' | t:'Add' }}</button>
   </section>
+  <section class="card" style="margin-top:1rem" id="gen"><h2>{{ 'بطاقات بالذكاء الاصطناعي' | t:'AI cards' }}</h2>
+    <label for="gl">{{ 'المحاضرة' | t:'Lecture' }}</label>
+    <select id="gl" [(ngModel)]="genLecture">@for (l of lectures(); track l.id) { <option [ngValue]="l.id">{{ l.title }}</option> }</select>
+    <label for="gc">{{ 'المفهوم' | t:'Concept' }}</label><input id="gc" dir="auto" maxlength="120" [(ngModel)]="genConcept">
+    <button class="btn teal" id="genbtn" style="margin-top:.6rem" [disabled]="busy()" (click)="generate()">{{ 'اعمل بطاقات (لحد 3)' | t:'Generate (up to 3)' }}</button>
+    @if (genMsg()) { <p id="genmsg" role="status">{{ genMsg() }}</p> }
+  </section>
   <section class="card" style="margin-top:1rem"><h2>{{ 'كل البطاقات' | t:'All cards' }}</h2>
     @for (c of all(); track c.id) { <div class="row"><span dir="auto">{{ c.front }}</span><button class="btn ghost small" (click)="remove(c)">{{ 'امسح' | t:'Delete' }}</button></div> }
     @empty { <p class="muted">{{ 'لسه مفيش بطاقات.' | t:'No cards yet.' }}</p> }
@@ -47,9 +54,21 @@ export class FlashcardsPage implements OnInit {
   private api = inject(Api);
   stats = signal<{ total: number; due: number; reviewed_today: number } | null>(null);
   queue = signal<FlashCard[]>([]); all = signal<FlashCard[]>([]); shown = signal(false); err = signal('');
-  front = ''; back = '';
+  front = ''; back = ''; genLecture: number | null = null; genConcept = '';
+  lectures = signal<{ id: number; title: string }[]>([]); busy = signal(false); genMsg = signal('');
   cur() { return this.queue()[0] ?? null; }
-  async ngOnInit() { await this.load(); }
+  async ngOnInit() {
+    await this.load();
+    try { const ls = (await this.api.lectures()).filter(l => l.status === 'ready'); this.genLecture = ls[0]?.id ?? null; this.lectures.set(ls); } catch { /* optional section */ }
+  }
+  async generate() {
+    this.err.set(''); this.genMsg.set('');
+    if (this.genLecture == null || !this.genConcept.trim()) { this.err.set('اختار محاضرة واكتب المفهوم.'); return; }
+    this.busy.set(true);
+    try { const r = await this.api.genCards(this.genLecture, this.genConcept.trim()); this.genMsg.set(r.saved ? `اتضافت ${r.saved} بطاقة.` : 'البطاقات دي موجودة قبل كده.'); await this.load(); }
+    catch (e) { this.err.set(e instanceof ApiError && e.code === 'no_grounded_cards' ? 'مقدرتش أطلع بطاقات مدعومة بنص المحاضرة للمفهوم ده.' : e instanceof ApiError && e.code === 'ai_not_connected' ? 'الذكاء الاصطناعي مش متوصل دلوقتي.' : 'مقدرناش نعمل البطاقات.'); }
+    finally { this.busy.set(false); }
+  }
   async load() {
     try { const [q, a, s] = await Promise.all([this.api.dueCards(), this.api.cards(), this.api.cardStats()]); this.queue.set(q); this.all.set(a); this.stats.set(s); this.shown.set(false); }
     catch { this.err.set('حصل خطأ في التحميل.'); }

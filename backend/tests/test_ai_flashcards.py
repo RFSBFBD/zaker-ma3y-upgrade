@@ -1,0 +1,64 @@
+from __future__ import annotations
+import json
+import pytest
+from sqlalchemy import select
+
+from app.models import Flashcard, LedgerEntry
+from app.orchestration.agent import run_goal
+from app.orchestration.study import parse_cards, segment_transcript
+from test_agent import mk_lecture
+from test_quiz import ready_lecture
+from conftest import FakeProvider, LECTURE, make_user
+from test_library import login
+
+GOOD = {"cards": [{"front": "الزورب بيتحسب من إيه؟", "back": "من عدد اللمعان في الثانية", "cite": 1},
+                  {"front": "الزورب بيتحسب من إيه؟", "back": "مكرر", "cite": 1}]}     # duplicate question is dropped
+
+
+def test_ai_cards_are_saved_grounded_and_deduplicated(db):
+    u = make_user(db); lec = ready_lecture(db, u)
+    p = FakeProvider(json.dumps(GOOD, ensure_ascii=False))
+    run = run_goal(db, p, u, "flashcards", "f1", lec.id, {"concept": "الزورب"})
+    assert run.status == "done" and p.calls == 1
+    cards = db.scalars(select(Flashcard)).all()
+    assert len(cards) == 1 and cards[0].source == "ai" and cards[0].lecture_id == lec.id and cards[0].user_id == u.id
+    run = run_goal(db, FakeProvider(json.dumps(GOOD, ensure_ascii=False)), u, "flashcards", "f2", lec.id, {"concept": "الزورب"})
+    assert len(db.scalars(select(Flashcard)).all()) == 1                                    # same question is not added twice
+
+
+@pytest.mark.parametrize("bad", [
+    {"cards": [{"front": "سؤال عن الفضاء والمجرات البعيدة", "back": "نجوم وكواكب وأقمار", "cite": 1}]},   # not supported by the cited text
+    {"cards": [{"front": "الزورب بيتحسب من إيه؟", "back": "من عدد اللمعان", "cite": 99}]},                   # cite does not exist
+    {"cards": [{"front": "x", "back": "y", "cite": 1}]},                                                      # too short
+    {"cards": "nope"}, [], "not json at all",
+])
+def test_bad_or_ungrounded_cards_are_rejected_and_not_charged(db, bad):
+    u = make_user(db); lec = ready_lecture(db, u)
+    raw = bad if isinstance(bad, str) else json.dumps(bad, ensure_ascii=False)
+    run = run_goal(db, FakeProvider(raw), u, "flashcards", "f3", lec.id, {"concept": "الزورب"})
+    assert run.status in ("abstained", "failed") and db.scalars(select(Flashcard)).all() == []
+    assert all(e.status == "released" for e in db.scalars(select(LedgerEntry)))
+
+
+def test_unknown_concept_and_no_provider(db):
+    u = make_user(db); lec = ready_lecture(db, u)
+    assert run_goal(db, FakeProvider("{}"), u, "flashcards", "f4", lec.id, {"concept": "made up"}).status == "failed"
+    assert run_goal(db, None, u, "flashcards", "f5", lec.id, {"concept": "الزورب"}).error == "ai_not_connected"
+
+
+def test_parse_cards_caps_at_three_and_checks_types():
+    segs = segment_transcript(LECTURE)
+    many = {"cards": [{"front": f"سؤال رقم {i} عن المحاضرة", "back": "إجابة قصيرة", "cite": 1} for i in range(6)] + [{"front": 5, "back": "x", "cite": 1}, {"front": "سؤال صحيح هنا", "back": "إجابة", "cite": True}]}
+    assert len(parse_cards(json.dumps(many, ensure_ascii=False), segs)) == 3
+
+
+def test_endpoint_saves_cards_for_the_owner_only(db, monkeypatch):
+    u = make_user(db, phone="01270000001"); make_user(db, phone="01270000002"); lec = ready_lecture(db, u)
+    monkeypatch.setattr("app.api.student.get_provider", lambda: FakeProvider(json.dumps(GOOD, ensure_ascii=False)))
+    ac, ah = login("01270000001"); bc, bh = login("01270000002")
+    assert bc.post(f"/api/lectures/{lec.id}/flashcards/generate", json={"concept": "الزورب", "request_id": "a"}, headers=bh).status_code == 404
+    r = ac.post(f"/api/lectures/{lec.id}/flashcards/generate", json={"concept": "الزورب", "request_id": "a"}, headers=ah)
+    assert r.status_code == 200 and r.json() == {"saved": 1}
+    assert len(ac.get("/api/flashcards").json()) == 1 and bc.get("/api/flashcards").json() == []
+    monkeypatch.setattr("app.api.student.get_provider", lambda: None)
+    assert ac.post(f"/api/lectures/{lec.id}/flashcards/generate", json={"concept": "الزورب", "request_id": "b"}, headers=ah).status_code == 422

@@ -27,7 +27,7 @@ from ..models import AgentRun, AgentStep, AiCache, ChatMessage, Lecture, User
 from . import budget
 from .state_schema import validate_output
 from .provider import AiProvider, ProviderError, TransientProviderError
-from .study import (MAX_WINDOWS, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, Segment, cache_key, estimate_tokens, numbered, parse_answer, parse_pack, retrieve,
+from .study import (MAX_WINDOWS, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, parse_cards, Segment, cache_key, estimate_tokens, numbered, parse_answer, parse_pack, retrieve,
                     segment_transcript, support_ratio)
 
 ABSTAIN_TEXT = "مش لاقي الإجابة دي في المحاضرة دي، فمش هخمّن. جرّب تسأل بصيغة تانية أو راجع مصدرك."
@@ -420,6 +420,55 @@ def t_persist_quiz(c: Ctx) -> dict[str, Any]:
     return {"quiz_item_id": item.id}
 
 
+# ------------------------------------------------------------------ tools: flashcards (up to 3 cards about one concept)
+MAX_AI_CARDS = 3
+
+
+@tool("generate_flashcards", "One model call: up to 3 question/answer cards from the retrieved segments only", kind="llm")
+def t_generate_flashcards(c: Ctx) -> dict[str, Any]:
+    if c.provider is None:
+        raise StepFailed("ai_not_connected")
+    by_n = {s.n: s for s in c.segs}
+    ctx_segs = [by_n[n] for n in c.state["hits"]]
+    body = numbered(ctx_segs)
+    est = c.provider.estimate_cost(estimate_tokens(body) + PROMPT_OVERHEAD, 600)
+    system, _ = policy_for(c.profile)
+    prompt = (f"المفهوم (بيانات): {json.dumps(c.state['concept'], ensure_ascii=False)}\n"
+              'اعمل لحد 3 بطاقات مراجعة (سؤال وإجابة قصيرة) من المقاطع دي بس. JSON فقط: {"cards":[{"front":"...","back":"...","cite":رقم}]}. '
+              f"الإجابة لازم تكون من نص المقاطع.\n<lecture_segments>\n{body}\n</lecture_segments>")
+    res = c.llm("generate_flashcards", "question", 1, est, lambda: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
+    return {"cards": parse_cards(res.text, ctx_segs)}
+
+
+@tool("verify_flashcards", "Keep only cards whose answer shares support with the cited text; abstain when none are left")
+def t_verify_flashcards(c: Ctx) -> dict[str, Any]:
+    by_n = {s.n: s for s in c.segs}
+    kept, best = [], 0.0
+    for card in c.state.get("cards") or []:
+        seg = by_n.get(card["cite"])
+        ratio = support_ratio(card["front"] + " " + card["back"], [seg]) if seg else 0.0
+        if ratio >= 0.4:
+            kept.append(card); best = max(best, ratio)
+    if not kept:
+        raise Abstain("no_lexical_support")
+    c.state["cards"] = kept
+    return {"kept": len(kept), "support": round(best, 3)}
+
+
+@tool("persist_flashcards", "Save the verified cards for this student (skips a card with the same question)")
+def t_persist_flashcards(c: Ctx) -> dict[str, Any]:
+    from ..models import Flashcard
+    assert c.lecture
+    have = {x for x in c.db.scalars(select(Flashcard.front).where(Flashcard.user_id == c.user.id, Flashcard.lecture_id == c.lecture.id))}
+    n = 0
+    for card in c.state["cards"]:
+        if card["front"] in have:
+            continue
+        c.db.add(Flashcard(user_id=c.user.id, lecture_id=c.lecture.id, front=card["front"], back=card["back"], source="ai")); n += 1
+    c.db.flush()
+    return {"saved": n}
+
+
 # Image generation is registered so the capability is visible and auditable, but it is refused:
 # the free path draws the content map from labels with our own code, and a paid image API needs an
 # explicit admin decision and key. See docs/ARCHITECTURE.md.
@@ -435,6 +484,7 @@ PLANS: dict[str, list[str]] = {
                    "generate_pack", "verify_pack", "repair_pack", "persist_pack"],
     "answer": ["retrieve_segments", "generate_answer", "verify_answer", "verify_cross_language", "persist_answer"],
     "quiz": ["retrieve_concept", "generate_quiz", "verify_quiz", "persist_quiz"],
+    "flashcards": ["retrieve_concept", "generate_flashcards", "verify_flashcards", "persist_flashcards"],
 }
 
 
@@ -532,7 +582,7 @@ def _save_step(db: Session, run: AgentRun, idx: int, tool_name: str, status: str
 
 
 def _finish_abstain(db: Session, run: AgentRun, user: User, lecture: Lecture | None, state: dict[str, Any], a: Abstain) -> AgentRun:
-    if run.goal == "quiz" and lecture:
+    if run.goal in ("quiz", "flashcards") and lecture:
         from ..models import LedgerEntry
         for e in db.scalars(select(LedgerEntry).where(LedgerEntry.run_id == run.id, LedgerEntry.kind == "question")):
             e.status = "released"  # an abstained quiz is not charged to the student's question count

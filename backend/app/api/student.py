@@ -236,6 +236,30 @@ def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), us
     return _public(item)
 
 
+class CardsGenBody(BaseModel):
+    concept: str
+    request_id: str
+
+
+@router.post("/lectures/{lecture_id}/flashcards/generate")
+def make_cards(lecture_id: int, body: CardsGenBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """AI cards for one concept of a ready lecture. Counts as one AI question (trial cap, budget, limits). Abstains rather than invent."""
+    if not rate_limit(db, f"cards:{user.id}", 20, 60):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    lec = db.get(Lecture, lecture_id)
+    if not lec or lec.user_id != user.id or lec.status != "ready":
+        raise HTTPException(404, "not_found")
+    run = run_goal(db, registry.resolve(db, "flashcards", get_provider), user, "flashcards", f"cards:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"concept": body.concept})
+    if run.status == "abstained":
+        raise HTTPException(422, {"code": "no_grounded_cards", "message": "مقدرتش أطلع بطاقات مدعومة بنص المحاضرة للمفهوم ده."})
+    if run.status != "done":
+        raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
+    from ..models import AgentStep, Flashcard
+    st = db.scalar(select(AgentStep).where(AgentStep.run_id == run.id, AgentStep.tool == "persist_flashcards"))
+    return {"saved": (st.output or {}).get("saved", 0) if st else 0}
+
+
 @router.post("/quiz/{item_id}/answer")
 def answer_quiz(item_id: int, body: ChoiceBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
     from ..learning import mastery

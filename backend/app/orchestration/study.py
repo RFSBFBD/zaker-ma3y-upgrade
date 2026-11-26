@@ -228,6 +228,29 @@ def parse_quiz(raw: str, allowed: list[Segment]) -> QuizOut | None:
     return q
 
 
+def parse_cards(raw: str, allowed: list[Segment]) -> list[dict]:
+    """Strict: at most 3 cards, each with a short question, a short answer and a cite that exists. Anything else is dropped."""
+    try:
+        o = _loads(raw)
+        items = o.get("cards") if isinstance(o, dict) else None
+        if not isinstance(items, list):
+            return []
+    except Exception:  # noqa: BLE001 - untrusted output
+        return []
+    ok_n, out, seen = {s.n for s in allowed}, [], set()
+    for it in items[:6]:
+        if not isinstance(it, dict):
+            continue
+        f, b, n = it.get("front"), it.get("back"), it.get("cite")
+        if not isinstance(f, str) or not isinstance(b, str) or isinstance(n, bool) or not isinstance(n, int) or n not in ok_n:
+            continue
+        f, b = f.strip(), b.strip()
+        if not 5 <= len(f) <= 300 or not 2 <= len(b) <= 600 or f in seen:
+            continue
+        seen.add(f); out.append({"front": f, "back": b, "cite": n})
+    return out[:3]
+
+
 # ---------------- long lectures: windows, remap, merge ----------------
 WINDOW_SEGS = 24      # segments per model call (about 8,000 characters): keeps one call well under the output limit
 MAX_WINDOWS = 12

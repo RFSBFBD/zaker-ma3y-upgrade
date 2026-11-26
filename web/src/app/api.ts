@@ -96,6 +96,7 @@ export class Api {
   dueCards() { return this.call<FlashCard[]>('GET', '/api/flashcards/due?limit=20'); }
   cardStats() { return this.call<{ total: number; due: number; reviewed_today: number }>('GET', '/api/flashcards/stats'); }
   addCard(front: string, back: string) { return this.call<FlashCard>('POST', '/api/flashcards', { front, back }); }
+  genCards(lectureId: number, concept: string) { return this.call<{ saved: number }>('POST', `/api/lectures/${lectureId}/flashcards/generate`, { concept, request_id: crypto.randomUUID() }); }
   deleteCard(id: number) { return this.call<void>('DELETE', `/api/flashcards/${id}`); }
   reviewCard(id: number, grade: number) { return this.call<FlashCard>('POST', `/api/flashcards/${id}/review`, { grade }); }
   quotaRequest() { return this.call<{ status: string | null }>('GET', '/api/quota-request'); }

@@ -75,11 +75,25 @@ class QuizItemOut(_Out):
     quiz_item_id: int
 
 
+class CardsOut(_Out):
+    cards: list[dict[str, Any]]
+
+
+class KeptOut(_Out):
+    kept: int
+    support: float
+
+
+class SavedOut(_Out):
+    saved: int
+
+
 SCHEMAS: dict[str, type[_Out]] = {
     "load_lecture": NChars, "segment": NSegs, "cache_lookup": CacheOut, "require_provider": Empty, "estimate_cost": Est,
     "approval_gate": Empty, "generate_pack": PackOut, "verify_pack": VerifyPackOut, "repair_pack": RepairOut, "persist_pack": Empty,
     "retrieve_segments": Hits, "generate_answer": AnswerOut, "verify_answer": VerifyAnswerOut, "verify_cross_language": Judged,
     "persist_answer": Empty, "retrieve_concept": Hits, "generate_quiz": QuizOut, "verify_quiz": Support, "persist_quiz": QuizItemOut,
+    "generate_flashcards": CardsOut, "verify_flashcards": KeptOut, "persist_flashcards": SavedOut,
 }
 
 
