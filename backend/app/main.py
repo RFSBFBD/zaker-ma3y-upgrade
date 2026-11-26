@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import admin, auth, student, notes, library, quota_requests, ai_admin, flashcards
+from .api import admin, auth, student, notes, library, quota_requests, ai_admin, flashcards, progress
 from .core.config import get_settings
 
 
@@ -21,6 +21,7 @@ def create_app() -> FastAPI:
     app.include_router(quota_requests.router)
     app.include_router(ai_admin.router)
     app.include_router(flashcards.router)
+    app.include_router(progress.router)
     app.include_router(admin.router)
 
     @app.get("/api/health")

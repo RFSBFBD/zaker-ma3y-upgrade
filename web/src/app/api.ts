@@ -24,6 +24,11 @@ export interface Detail extends Card { pack: Pack | null; transcript: string; ch
 
 export interface Progress { total: number; mastered: number; items: { concept: string; box: number; seen: boolean; due: boolean; right: number; wrong: number }[] }
 
+export interface ProgressOverview {
+  streak: { current: number; longest: number; active_today: boolean; active_days: number }; due_cards: number;
+  subjects: { subject_id: number; name: string; lectures: number; concepts: number; seen: number; coverage: number; readiness: number; band: string;
+    weak: { lecture_id: number; concept: string; seen: boolean }[]; strong: { lecture_id: number; concept: string }[] }[];
+}
 export interface Quiz { id: number; concept: string; question: string; options: string[] }
 
 export class ApiError extends Error {
@@ -98,6 +103,8 @@ export class Api {
   cardStats() { return this.call<{ total: number; due: number; reviewed_today: number }>('GET', '/api/flashcards/stats'); }
   addCard(front: string, back: string) { return this.call<FlashCard>('POST', '/api/flashcards', { front, back }); }
   genCards(lectureId: number, concept: string) { return this.call<{ saved: number }>('POST', `/api/lectures/${lectureId}/flashcards/generate`, { concept, request_id: crypto.randomUUID() }); }
+  progressOverview() { return this.call<ProgressOverview>('GET', '/api/progress/overview'); }
+  progressHistory(days = 14) { return this.call<{ date: string; answered: number; correct: number; cards: number }[]>('GET', `/api/progress/history?days=${days}`); }
   deleteCard(id: number) { return this.call<void>('DELETE', `/api/flashcards/${id}`); }
   reviewCard(id: number, grade: number) { return this.call<FlashCard>('POST', `/api/flashcards/${id}/review`, { grade }); }
   quotaRequest() { return this.call<{ status: string | null }>('GET', '/api/quota-request'); }

@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..learning import srs
-from ..models import Flashcard, FlashcardReview, Lecture, User
+from ..models import Flashcard, FlashcardReview, Lecture, StudyEvent, User
 from .deps import current_user, get_db
 
 router = APIRouter(prefix="/api/flashcards")
@@ -98,4 +98,5 @@ def review(cid: int, body: ReviewBody, db: Session = Depends(get_db), user: User
     c.ease, c.interval_days, c.reps, c.due_at = srs.next_state(c.ease, c.interval_days, c.reps, body.grade, now)
     c.last_review_at = now
     db.add(FlashcardReview(user_id=user.id, card_id=c.id, grade=body.grade))
+    db.add(StudyEvent(user_id=user.id, kind="card", lecture_id=c.lecture_id, correct=body.grade >= 2, created_at=now))
     return _view(c)

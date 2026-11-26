@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Lecture, Mastery
+from ..models import Lecture, Mastery, StudyEvent
 
 INTERVAL_DAYS = [0, 1, 3, 7, 14]  # box 0 = review now
 MAX_BOX = len(INTERVAL_DAYS) - 1
@@ -31,6 +31,7 @@ def record(db: Session, user_id: int, lec: Lecture, concept: str, correct: bool,
         m.wrong += 1
         m.box = 0
     m.due_at = now + timedelta(days=INTERVAL_DAYS[m.box])
+    db.add(StudyEvent(user_id=user_id, kind="concept", lecture_id=lec.id, correct=correct, created_at=now))
     db.flush()
     return m
 

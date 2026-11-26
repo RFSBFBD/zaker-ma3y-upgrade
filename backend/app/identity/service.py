@@ -150,13 +150,13 @@ def delete_account(db: Session, user: User) -> None:
     hash of the phone number holding only the trial/subscription dates, so deleting and re-registering cannot
     restart a trial. (A hash of an 11-digit number is pseudonymous, not anonymous; the UI says so.)"""
     from ..lectures import storage
-    from ..models import AuditLog, Lecture, Subject, Upload, AiCache, AgentRun, Mastery, QuizItem, ChatMessage, Note, ExamRef, Flashcard, FlashcardReview, QuotaRequest
+    from ..models import AuditLog, Lecture, Subject, Upload, AiCache, AgentRun, Mastery, QuizItem, ChatMessage, Note, ExamRef, Flashcard, FlashcardReview, QuotaRequest, StudyEvent
     for lec in list(db.scalars(select(Lecture).where(Lecture.user_id == user.id))):
         storage.delete_lecture(db, user, lec.id)
     for up in list(db.scalars(select(Upload).where(Upload.user_id == user.id))):
         storage.delete_original(db, up, "expired")
         db.delete(up)
-    for model in (Flashcard, FlashcardReview, QuotaRequest, Note, ExamRef, Subject, AgentRun, Mastery, QuizItem, ChatMessage, SessionRow):  # Note images cascade
+    for model in (StudyEvent, Flashcard, FlashcardReview, QuotaRequest, Note, ExamRef, Subject, AgentRun, Mastery, QuizItem, ChatMessage, SessionRow):  # Note images cascade
         for row in list(db.scalars(select(model).where(model.user_id == user.id))):
             db.delete(row)
     db.add(AuditLog(actor_id=user.id, action="account_deleted", detail={}))

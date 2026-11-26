@@ -371,3 +371,14 @@ class FlashcardReview(Base):
     card_id: Mapped[int] = mapped_column(Integer)
     grade: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = _ts()
+
+
+class StudyEvent(Base):
+    """One thing the student did that counts as studying: answering a quiz, marking a concept, reviewing a card. Feeds streak and history."""
+    __tablename__ = "study_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))            # concept | card
+    lecture_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    correct: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    created_at: Mapped[datetime] = _ts()
