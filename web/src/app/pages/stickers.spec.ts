@@ -28,3 +28,22 @@ describe('Stickers', () => {
     await c.add({ id: 9 } as any); expect(c.err()).toContain('مش مكفية');
   });
 });
+
+describe('Stickers and my subjects', () => {
+  it('opens on the followed subjects and the All chip shows everything', async () => {
+    const api = TestBed.inject(Api);
+    vi.spyOn(api, 'mySubjects').mockResolvedValue({ chosen: ['anatomy'], available: ['anatomy', 'histology'] });
+    const lib = vi.spyOn(api, 'library').mockResolvedValue([]);
+    const c = TestBed.runInInjectionContext(() => new Stickers());
+    await c.ngOnInit();
+    expect(lib).toHaveBeenLastCalledWith('', true); expect(c.showMine()).toBe(true); expect(c.subjects()).toEqual(['anatomy', 'histology']);
+    await c.filter(''); expect(lib).toHaveBeenLastCalledWith('', false); expect(c.showMine()).toBe(false);
+  });
+  it('nothing followed: plain library as before', async () => {
+    const api = TestBed.inject(Api);
+    vi.spyOn(api, 'mySubjects').mockResolvedValue({ chosen: [], available: ['x1'] });
+    const lib = vi.spyOn(api, 'library').mockResolvedValue([]);
+    const c = TestBed.runInInjectionContext(() => new Stickers());
+    await c.ngOnInit(); expect(lib).toHaveBeenLastCalledWith('', false);
+  });
+});

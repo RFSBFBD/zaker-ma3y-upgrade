@@ -91,7 +91,9 @@ export class Api {
     const f = new FormData(); f.append('kind', kind); f.append('file', file, name);
     return this.call<NoteCard>('POST', `/api/notes/${id}/images`, undefined, f);
   }
-  library(subject = '') { return this.call<LibItem[]>('GET', '/api/library' + (subject ? '?subject=' + encodeURIComponent(subject) : '')); }
+  library(subject = '', mine = false) { return this.call<LibItem[]>('GET', '/api/library' + (subject ? '?subject=' + encodeURIComponent(subject) : mine ? '?mine=1' : '')); }
+  mySubjects() { return this.call<MySubjectsState>('GET', '/api/my-subjects'); }
+  setMySubjects(subjects: string[]) { return this.call<MySubjectsState>('PUT', '/api/my-subjects', { subjects }); }
   addSnapshot(noteId: number, itemId: number, blob: Blob) { const f = new FormData(); f.append('file', blob, 'model.png'); return this.call<NoteCard>('POST', `/api/notes/${noteId}/library/${itemId}/snapshot`, undefined, f); }
   addSticker(noteId: number, itemId: number) { return this.call<NoteCard>('POST', `/api/notes/${noteId}/library/${itemId}`); }
   setLayout(noteId: number, imageId: number, l: Layout) { return this.call<NoteCard>('PATCH', `/api/notes/${noteId}/images/${imageId}/layout`, l); }
@@ -119,7 +121,7 @@ const MESSAGES: Record<string, string> = {
   already_answered: 'السؤال ده اتجاوب قبل كده.',
   note_not_found: 'الملاحظة مش موجودة.', note_too_long: 'الملاحظة أطول من الحد المسموح.', too_many_notes: 'وصلت للحد الأقصى من الملاحظات.',
   too_many_images: 'الملاحظة دي وصلت للحد الأقصى من الصور (10).', image_too_large: 'الصورة أكبر من 1.5 م.ب.', unsupported_image: 'المدعوم صور PNG أو JPEG أو WebP بس.',
-  attribution_required: 'الترخيص ده محتاج سطر نسب (credit).', attribution_too_long: 'سطر النسب طويل.', author_required: 'اسم المؤلف مطلوب.', bad_faculty: 'اختار كلية أو «كل الكليات».', bad_subjects: 'المواد بالإنجليزي صغير وبينها فاصلة، بحد أقصى ٨.', bad_title: 'العنوان فاضي أو طويل.', item_not_found: 'العنصر مش موجود.', license_not_allowed: 'الترخيص ده مش مسموح. المسموح تراخيص مفتوحة بس.', model_too_large: 'ملف المجسم كبير.', preview_too_large: 'الصورة المصغّرة كبيرة.', source_url_must_be_https: 'رابط المصدر لازم يبدأ بـ https.', unsupported_model: 'ملف المجسم لازم يكون GLB سليم.',
+  attribution_required: 'الترخيص ده محتاج سطر نسب (credit).', attribution_too_long: 'سطر النسب طويل.', author_required: 'اسم المؤلف مطلوب.', bad_faculty: 'اختار كلية أو «كل الكليات».', bad_subjects: 'المواد بالإنجليزي صغير وبينها فاصلة، بحد أقصى ٨.', unknown_subject: 'المادة دي مش موجودة في مكتبة كليتك.', bad_title: 'العنوان فاضي أو طويل.', item_not_found: 'العنصر مش موجود.', license_not_allowed: 'الترخيص ده مش مسموح. المسموح تراخيص مفتوحة بس.', model_too_large: 'ملف المجسم كبير.', preview_too_large: 'الصورة المصغّرة كبيرة.', source_url_must_be_https: 'رابط المصدر لازم يبدأ بـ https.', unsupported_model: 'ملف المجسم لازم يكون GLB سليم.',
   quota_exceeded: 'مساحتك مش مكفية. امسح حاجة قديمة.', bad_kind: 'نوع غير صالح.',
   exam_title: 'عنوان الامتحان لازم يكون من حرفين لـ120 حرف.', exam_body_size: 'نص الامتحان لازم يكون من 20 لـ60 ألف حرف.', too_many_exams: 'وصلت للحد الأقصى من الامتحانات (20).', exam_not_found: 'الامتحان مش موجود.', subject_not_found: 'المادة مش موجودة.', unknown_section: 'الجزء ده مش موجود.', unknown_language: 'اللغة دي مش متاحة.',
   unknown_concept: 'المفهوم ده مش في خريطة المحاضرة.',
@@ -141,6 +143,7 @@ export function mb(n: number) { const en = typeof document !== 'undefined' && do
 export interface Layout { x: number; y: number; scale: number; rot: number }
 export interface NoteImg { id: number; kind: 'drawing' | 'image' | 'sticker'; bytes: number; url: string; attribution?: string | null; layout?: Layout | null; labels?: Region[] }
 export interface Region { x: number; y: number; w: number; h: number; text: string }
+export interface MySubjectsState { chosen: string[]; available: string[] }
 export interface LibItem { id: number; title: string; title_en: string; kind: 'image' | 'model3d'; subjects: string[]; topic: string; preview_url: string; model_url: string | null; model_bytes: number; attribution: string; license_name: string }
 export interface NoteCard { id: number; title: string; body: string; lecture_id: number | null; updated_at: string; images: NoteImg[] }
 

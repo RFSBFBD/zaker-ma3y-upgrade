@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from pydantic import BaseModel
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -131,12 +132,44 @@ def _visible(db: Session, user: User, item_id: int) -> LibraryItem:
     return it
 
 
+def _visible_q(user: User):
+    return select(LibraryItem).where(LibraryItem.status == "published",
+                                     or_(LibraryItem.faculties.contains(["*"]), LibraryItem.faculties.contains([user.faculty_id])))
+
+
+def _available(db: Session, user: User) -> list[str]:
+    return sorted({t for i in db.scalars(_visible_q(user)) for t in i.subjects})
+
+
+class MySubjectsBody(BaseModel):
+    subjects: list[str]
+
+
+@router.get("/my-subjects")
+def my_subjects(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """The library subjects this student follows. Faculty still decides what is visible at all; this only narrows the default view."""
+    return {"chosen": user.my_subjects or [], "available": _available(db, user)}
+
+
+@router.put("/my-subjects")
+def set_my_subjects(body: MySubjectsBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    subs = list(dict.fromkeys(x.strip().lower() for x in body.subjects if x.strip()))
+    if len(subs) > 8 or any(not re.fullmatch(r"[a-z0-9\-]{2,30}", x) for x in subs):
+        raise HTTPException(422, "bad_subjects")
+    avail = set(_available(db, user))
+    if any(x not in avail for x in subs):
+        raise HTTPException(422, "unknown_subject")   # only subjects that exist in this student's faculty library
+    user.my_subjects = subs or None
+    return {"chosen": subs, "available": sorted(avail)}
+
+
 @router.get("/library")
-def list_items(subject: str = "", db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict]:
-    q = select(LibraryItem).where(LibraryItem.status == "published",
-                                  or_(LibraryItem.faculties.contains(["*"]), LibraryItem.faculties.contains([user.faculty_id])))
+def list_items(subject: str = "", mine: bool = False, db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict]:
+    q = _visible_q(user)
     if subject:
         q = q.where(LibraryItem.subjects.contains([subject.strip().lower()]))
+    elif mine and user.my_subjects:
+        q = q.where(or_(*[LibraryItem.subjects.contains([x]) for x in user.my_subjects]))
     return [_meta(i) for i in db.scalars(q.order_by(LibraryItem.topic, LibraryItem.id))]
 
 

@@ -125,6 +125,8 @@ def update_profile(db: Session, user: User, name: str, faculty_id: str, faculty_
         raise SignupError("اختار الفرقة")
     if stage not in STAGES:
         raise SignupError("اختار المرحلة")
+    if faculty_id != user.faculty_id:
+        user.my_subjects = None   # the followed subjects belonged to the old faculty's library
     user.name, user.faculty_id, user.faculty_other, user.level, user.stage = name, faculty_id, other if f.free_text_name else None, level, stage
     db.flush()
 

@@ -3,10 +3,11 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { T, EN_NAMES } from '../i18n';
 import { Api, ApiError, Card, mb, STATUS } from '../api';
+import { MySubjects } from './my-subjects';
 
 @Component({
   selector: 'home-page',
-  imports: [FormsModule, RouterLink, T],
+  imports: [FormsModule, RouterLink, T, MySubjects],
   styles: [`
     .grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:1.2rem;align-items:start}
     .grid>*,.grid section,.grid aside{min-width:0}
@@ -85,6 +86,7 @@ import { Api, ApiError, Card, mb, STATUS } from '../api';
             @if (m.access.days_left !== null && m.access.state !== 'locked') { <span class="small muted"> {{ 'باقي' | t:'Left:' }} {{ m.access.days_left }} {{ 'يوم' | t:'days' }}</span> }</p>
           <p class="small muted" style="margin:.4rem 0 0">{{ m.user.faculty | t:(m.user.faculty_id === 'other-medical' ? undefined : EN[m.user.faculty_id]) }} · {{ 'الفرقة' | t:'Year' }} {{ m.user.level }}</p>
         </section>
+        <my-subjects></my-subjects>
         <section class="card">
           <h3>{{ 'المساحة' | t:'Storage' }}</h3>
           <div class="bar" role="progressbar" aria-label="المساحة المستخدمة" [attr.aria-valuenow]="pct()" aria-valuemin="0" aria-valuemax="100"><i [style.width.%]="pct()"></i></div>

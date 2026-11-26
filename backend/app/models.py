@@ -31,6 +31,7 @@ class User(Base):
     trial_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     active_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     quota_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # admin override of the default quota
+    my_subjects: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)  # library subject tags the student follows; None = never chosen
     created_at: Mapped[datetime] = _ts()
 
 

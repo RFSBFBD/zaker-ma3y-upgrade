@@ -55,7 +55,9 @@ import { ModelViewer } from './model-viewer';
     @if (view(); as v) { <nb-model-viewer [item]="v" [noteId]="noteId()" (card)="card.emit($event)" (close)="view.set(null)"></nb-model-viewer> }
     @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
     <div class="dock no-print" role="region" [attr.aria-label]="'مكتبة الصور والمجسمات' | t:'Image and 3D library'">
-      @if (subjects().length) { <div class="chips"><button [attr.aria-pressed]="!subject()" (click)="filter('')">{{ 'الكل' | t:'All' }}</button>
+      @if (subjects().length) { <div class="chips">
+        @if (mine().length) { <button [attr.aria-pressed]="!subject() && showMine()" (click)="filter('', true)">{{ 'موادي' | t:'My subjects' }}</button> }
+        <button [attr.aria-pressed]="!subject() && !showMine()" (click)="filter('')">{{ 'الكل' | t:'All' }}</button>
         @for (x of subjects(); track x) { <button [attr.aria-pressed]="subject() === x" (click)="filter(x)">{{ x }}</button> }</div> }
       <div class="strip">
         @for (i of items(); track i.id) {
@@ -76,7 +78,7 @@ export class Stickers implements OnInit {
   removed = output<NoteImg>();
   private api = inject(Api);
   prefs = inject(Prefs);
-  items = signal<LibItem[]>([]); subjects = signal<string[]>([]); subject = signal(''); sel = signal<number | null>(null); view = signal<LibItem | null>(null); err = signal('');
+  items = signal<LibItem[]>([]); subjects = signal<string[]>([]); subject = signal(''); mine = signal<string[]>([]); showMine = signal(false); sel = signal<number | null>(null); view = signal<LibItem | null>(null); err = signal('');
   @ViewChild('board') board?: ElementRef<HTMLElement>;
   private ptrs = new Map<number, { x: number; y: number }>();
   private gest: { s: NoteImg; l: Layout; d: number; a: number } | null = null;
@@ -85,12 +87,15 @@ export class Stickers implements OnInit {
   stickers() { return this.images().filter(i => i.kind === 'sticker'); }
   selected() { return this.stickers().find(s => s.id === this.sel()) ?? null; }
   credits() { return [...new Set(this.stickers().map(s => s.attribution).filter((x): x is string => !!x))]; }
-  async ngOnInit() { await this.filter(''); }
-  async filter(sub: string) {
-    this.subject.set(sub);
+  async ngOnInit() {
+    try { const m = await this.api.mySubjects(); this.mine.set(m.chosen); this.subjects.set(m.available); } catch { /* the bar still works without it */ }
+    await this.filter('', this.mine().length > 0);   // followed subjects first when the student chose some
+  }
+  async filter(sub: string, mine = false) {
+    this.subject.set(sub); this.showMine.set(mine && !sub);
     try {
-      const r = await this.api.library(sub); this.items.set(r);
-      if (!sub) this.subjects.set([...new Set(r.flatMap(i => i.subjects))].sort());
+      const r = await this.api.library(sub, mine); this.items.set(r);
+      if (!this.subjects().length) this.subjects.set([...new Set(r.flatMap(i => i.subjects))].sort());
     } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
   }
   drag(e: DragEvent, i: LibItem) { e.dataTransfer?.setData('text/x-nb-lib', String(i.id)); e.dataTransfer!.effectAllowed = 'copy'; }
