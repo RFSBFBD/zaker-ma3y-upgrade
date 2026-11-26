@@ -19,6 +19,7 @@ import { Prefs, T } from './i18n';
       </select>
       @if (api.me(); as m) {
         <a routerLink="/النوتبوك" class="btn ghost small">{{ 'النوتبوك' | t:'Notebook' }}</a>
+        <a routerLink="/البطاقات" class="btn ghost small">{{ 'البطاقات' | t:'Flashcards' }}</a>
         <a routerLink="/حسابي" class="btn ghost small">{{ 'حسابي' | t:'Account' }}</a>
         @if (m.user.role === 'admin') { <a routerLink="/الإدارة" class="btn ghost small">{{ 'الإدارة' | t:'Admin' }}</a> }
         <span class="muted small hide-s">{{ m.user.name }}</span>

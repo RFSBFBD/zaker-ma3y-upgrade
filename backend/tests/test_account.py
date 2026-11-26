@@ -65,6 +65,8 @@ def test_account_deletion_erases_content_and_blocks_login(db):
     while worker.run_once(db, None):
         pass
     c, h = login(PH)
+    assert c.post("/api/flashcards", json={"front": "q", "back": "a"}, headers=h).status_code == 201
+    assert c.post("/api/quota-request", json={}, headers=h).status_code == 201
     assert c.post("/api/me/delete", json={"password": "password123", "confirm": "غلط"}, headers=h).status_code == 422
     assert c.post("/api/me/delete", json={"password": "wrong-pass", "confirm": "احذف حسابي"}, headers=h).status_code == 403
     assert c.get("/api/me").status_code == 200  # nothing deleted by the refused attempts
@@ -73,7 +75,8 @@ def test_account_deletion_erases_content_and_blocks_login(db):
     assert c.get("/api/me").status_code == 401
     assert TestClient(app).post("/api/auth/login", json={"phone": PH, "password": "password123"}).status_code == 401
     uid = u.id
-    for model in (Lecture, Subject, Upload, AgentRun, SessionRow):
+    from app.models import Flashcard, FlashcardReview, QuotaRequest
+    for model in (Lecture, Subject, Upload, AgentRun, SessionRow, Flashcard, FlashcardReview, QuotaRequest):
         assert db.scalar(select(model).where(model.user_id == uid)) is None
     tomb = db.get(User, uid)
     assert tomb.role == "deleted" and tomb.name == "[محذوف]" and tomb.phone != PH and PH not in tomb.phone

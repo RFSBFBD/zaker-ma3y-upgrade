@@ -92,6 +92,12 @@ export class Api {
     return this.call<NoteCard>('POST', `/api/notes/${id}/images`, undefined, f);
   }
   library(subject = '', mine = false) { return this.call<LibItem[]>('GET', '/api/library' + (subject ? '?subject=' + encodeURIComponent(subject) : mine ? '?mine=1' : '')); }
+  cards() { return this.call<FlashCard[]>('GET', '/api/flashcards'); }
+  dueCards() { return this.call<FlashCard[]>('GET', '/api/flashcards/due?limit=20'); }
+  cardStats() { return this.call<{ total: number; due: number; reviewed_today: number }>('GET', '/api/flashcards/stats'); }
+  addCard(front: string, back: string) { return this.call<FlashCard>('POST', '/api/flashcards', { front, back }); }
+  deleteCard(id: number) { return this.call<void>('DELETE', `/api/flashcards/${id}`); }
+  reviewCard(id: number, grade: number) { return this.call<FlashCard>('POST', `/api/flashcards/${id}/review`, { grade }); }
   quotaRequest() { return this.call<{ status: string | null }>('GET', '/api/quota-request'); }
   askQuota(note = '') { return this.call<{ status: string }>('POST', '/api/quota-request', { note }); }
   mySubjects() { return this.call<MySubjectsState>('GET', '/api/my-subjects'); }
@@ -147,6 +153,7 @@ export interface NoteImg { id: number; kind: 'drawing' | 'image' | 'sticker'; by
 export interface Region { x: number; y: number; w: number; h: number; text: string }
 export interface MySubjectsState { chosen: string[]; available: string[] }
 export interface LibItem { id: number; title: string; title_en: string; kind: 'image' | 'model3d'; subjects: string[]; topic: string; preview_url: string; model_url: string | null; model_bytes: number; attribution: string; license_name: string }
+export interface FlashCard { id: number; front: string; back: string; lecture_id: number | null; source: string; reps: number; interval_days: number; due_at: string }
 export interface NoteCard { id: number; title: string; body: string; lecture_id: number | null; updated_at: string; images: NoteImg[] }
 
 export interface ExamCard { id: number; subject_id: number; title: string; lecturer: string; chars: number; questions: number }

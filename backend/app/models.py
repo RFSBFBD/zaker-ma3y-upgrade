@@ -345,3 +345,29 @@ class AiCallLog(Base):
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
     error: Mapped[str] = mapped_column(String(40), default="")
     created_at: Mapped[datetime] = _ts()
+
+
+class Flashcard(Base):
+    """A student's question/answer card, scheduled with SM-2. Private to its owner."""
+    __tablename__ = "flashcards"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    lecture_id: Mapped[int | None] = mapped_column(ForeignKey("lectures.id", ondelete="SET NULL"), nullable=True, index=True)
+    front: Mapped[str] = mapped_column(String(500))
+    back: Mapped[str] = mapped_column(String(1000))
+    source: Mapped[str] = mapped_column(String(10), default="manual")      # manual | ai
+    ease: Mapped[float] = mapped_column(Float, default=2.5)
+    interval_days: Mapped[int] = mapped_column(Integer, default=0)
+    reps: Mapped[int] = mapped_column(Integer, default=0)
+    due_at: Mapped[datetime] = _ts()
+    last_review_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = _ts()
+
+
+class FlashcardReview(Base):
+    __tablename__ = "flashcard_reviews"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    card_id: Mapped[int] = mapped_column(Integer)
+    grade: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = _ts()
