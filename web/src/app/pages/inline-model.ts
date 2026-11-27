@@ -11,11 +11,13 @@ import { LibItem } from '../api';
     canvas,img{width:100%;height:100%;display:block;border-radius:8px;background:#eef2f1;touch-action:none}
     img{object-fit:contain}
     .st{position:absolute;inset:auto 4px 4px auto;font-size:.65rem;background:#fffd;border-radius:6px;padding:0 .3rem}
-    @media print{canvas{display:none}}
+    img.pv{position:absolute;inset:0;visibility:hidden}
+    @media print{canvas{display:none}img.pv{visibility:visible!important;position:static}}
   `],
   template: `
     @if (live() && state() !== 'nogl') { <canvas #cv role="img" [attr.aria-label]="item().title"></canvas>
-      @if (state() === 'loading') { <span class="st" role="status">...</span> } }
+      @if (state() === 'loading') { <span class="st" role="status">...</span> }
+      <img class="pv" [src]="item().preview_url" alt="" draggable="false"> }
     @else { <img [src]="item().preview_url" [alt]="item().title" draggable="false"> }`,
 })
 export class InlineModel implements OnDestroy {

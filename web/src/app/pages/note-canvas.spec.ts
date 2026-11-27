@@ -35,6 +35,10 @@ describe('NoteCanvas', () => {
     vi.spyOn(api, 'addSticker').mockRejectedValue(new ApiError(413, 'quota_exceeded', 'المساحة خلصت')); await c.drop(STK, .3, .3);
     expect(c.objs().length).toBe(1); expect(c.err()).not.toBe('');
   });
+  it('a 3D model can be put below or above the drawing and the choice is kept', async () => {
+    await c.ngOnInit(); await c.drop(M(1), .5, .5); const id = c.objs()[0].id; c.sel.set(id);
+    c.toggleZ(); expect(c.objs()[0].z).toBe('below'); c.toggleZ(); expect(c.objs()[0].z).toBe('above');
+  });
   it('undo restores and delete removes the selected object', async () => {
     await c.ngOnInit(); await c.drop(M(1), .5, .5); const id = c.objs()[0].id; c.sel.set(id); c.del(); expect(c.objs().length).toBe(0); c.undo(); expect(c.objs().length).toBe(1);
   });

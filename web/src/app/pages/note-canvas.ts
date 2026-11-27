@@ -2,6 +2,7 @@ import { Component, ElementRef, OnInit, ViewChild, inject, input, output, signal
 import { Api, ApiError, LibItem, NoteCard, NoteImg, SceneObj } from '../api';
 import { T } from '../i18n';
 import { InlineModel } from './inline-model';
+import { ModelViewer } from './model-viewer';
 import { clamp01, fitBox, moveObj, pathOf, resizeObj, thin, uid } from './scene-utils';
 
 type Tool = 'select' | 'pen' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'frame' | 'comment';
@@ -12,7 +13,7 @@ const MAX_LIVE = 3;
  *  resized; 3D models are live three.js views you can turn. Saved automatically (positions are fractions of the board, so it fits any screen). */
 @Component({
   selector: 'nb-canvas',
-  imports: [T, InlineModel],
+  imports: [T, InlineModel, ModelViewer],
   styles: [`
     :host{display:block;margin:.5rem 0}
     .bar{display:flex;gap:.25rem;flex-wrap:wrap;align-items:center;margin-bottom:.3rem}
@@ -30,11 +31,13 @@ const MAX_LIVE = 3;
     .fr{border:2px dashed;border-radius:6px}
     .fr b{position:absolute;top:-1px;left:4px;font-size:.65rem;background:#fff;padding:0 .2rem;transform:translateY(-100%)}
     .m3{border:1.5px solid var(--line);border-radius:10px;background:#fff}
-    .grab{position:absolute;top:-22px;left:0;right:0;height:22px;background:#2b7cff;color:#fff;font-size:.65rem;display:flex;align-items:center;padding:0 .3rem;cursor:grab;border-radius:6px 6px 0 0;touch-action:none;overflow:hidden;white-space:nowrap}
+    .grab{position:absolute;top:-22px;left:0;right:0;height:22px;background:#1550b8;color:#fff;font-size:.7rem;display:flex;align-items:center;padding:0 .3rem;cursor:grab;border-radius:6px 6px 0 0;touch-action:none;overflow:hidden;white-space:nowrap}
     .rz{position:absolute;right:-9px;bottom:-9px;width:22px;height:22px;background:#2b7cff;border:2px solid #fff;border-radius:50%;touch-action:none;cursor:nwse-resize;z-index:2}
     .below{z-index:0}.mid{z-index:1}.above{z-index:2}
     .dock{margin-top:.4rem;border-top:1px solid var(--line);padding-top:.3rem}
     .strip{display:flex;gap:.4rem;overflow-x:auto;padding-bottom:.2rem}
+    .itw{flex:0 0 auto;display:grid;gap:2px;justify-items:center}
+    .v3{border:1.5px solid var(--line);background:#fff;border-radius:8px;min-width:44px;min-height:32px;cursor:pointer;font-size:.8rem}
     .it{flex:0 0 auto;width:64px;border:1.5px solid var(--line);border-radius:10px;background:#fff;padding:2px;cursor:grab;text-align:center;font-size:.62rem;touch-action:none}
     .it img{width:100%;height:48px;object-fit:contain;display:block;-webkit-user-drag:none}
     .it span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -53,6 +56,7 @@ const MAX_LIVE = 3;
         <button type="button" [attr.aria-pressed]="tool() === t.id" [attr.data-tool]="t.id" [title]="t.ar" (click)="setTool(t.id)">{{ t.icon }} <span class="small">{{ t.ar | t:t.en }}</span></button>
       }
       <input type="color" [value]="color()" (input)="setColor($event)" [attr.aria-label]="'اللون' | t:'Color'">
+      @if (selObj(); as m) { @if (m.type === 'model3d') { <button type="button" data-act="z" (click)="toggleZ()" [attr.aria-label]="'ترتيب المجسم' | t:'Model layer'">{{ m.z === 'below' ? ('تحت الرسم ⬇' | t:'Below drawing ⬇') : ('فوق الرسم ⬆' | t:'Above drawing ⬆') }}</button> } }
       <button type="button" (click)="del()" [disabled]="!sel()" data-act="del">🗑</button>
       <button type="button" (click)="undo()" [disabled]="!hist.length" data-act="undo">↩</button>
       @if (selObj(); as s) { @if (s.type === 'text' || s.type === 'comment' || s.type === 'frame') {
@@ -105,13 +109,15 @@ const MAX_LIVE = 3;
       </div>
       <div class="strip" data-dock>
         @for (it of dockItems(); track it.id) {
-          <button type="button" class="it" [attr.data-lib]="it.id" [attr.aria-label]="it.title" (pointerdown)="dockDown($event, it)" (pointermove)="dockMove($event)" (pointerup)="dockUp($event)" (pointercancel)="dockCancel()" (click)="$event.preventDefault()">
+          <div class="itw"><button type="button" class="it" [attr.data-lib]="it.id" [attr.aria-label]="it.title" (pointerdown)="dockDown($event, it)" (pointermove)="dockMove($event)" (pointerup)="dockUp($event)" (pointercancel)="dockCancel()" (click)="$event.preventDefault()">
             <img [src]="it.preview_url" alt="" draggable="false"><span dir="auto">{{ it.title }}</span><span class="k">{{ it.kind === 'model3d' ? '3D' : '' }}</span>
           </button>
+          @if (it.kind === 'model3d') { <button type="button" class="v3" [attr.data-view]="it.id" (click)="view.set(it)" [attr.aria-label]="'افتح المجسم 3D: ' + it.title">🔍</button> }</div>
         } @empty { <span class="small muted">{{ 'مفيش عناصر في المكتبة لمواد دفعتك لسه.' | t:'No library items for your subjects yet.' }}</span> }
       </div>
       @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
     </div>
+    @if (view(); as v) { <nb-model-viewer [item]="v" [noteId]="card().id" (card)="changed.emit($event)" (close)="view.set(null)"></nb-model-viewer> }
     @if (ghost(); as g) { <div class="ghost" [style.left.px]="g.x" [style.top.px]="g.y"><img [src]="g.url" alt=""></div> }`,
 })
 export class NoteCanvas implements OnInit {
@@ -124,14 +130,15 @@ export class NoteCanvas implements OnInit {
     { id: 'frame', icon: '⛶', ar: 'إطار', en: 'Frame' }, { id: 'comment', icon: '💬', ar: 'تعليق', en: 'Comment' }];
   tool = signal<Tool>('select'); color = signal('#10202f'); objs = signal<SceneObj[]>([]); sel = signal(''); draft = signal<SceneObj | null>(null);
   status = signal(''); err = signal(''); items = signal<LibItem[]>([]); dockKind = signal<'model3d' | 'image'>('model3d'); live = signal<string[]>([]);
-  ghost = signal<{ x: number; y: number; url: string } | null>(null);
+  view = signal<LibItem | null>(null); ghost = signal<{ x: number; y: number; url: string } | null>(null);
   hist: SceneObj[][] = [];
   @ViewChild('board') board!: ElementRef<HTMLDivElement>;
   shapes = computed(() => this.objs().filter(o => ['stroke', 'arrow', 'rect', 'ellipse'].includes(o.type)));
   selObj = computed(() => this.objs().find(o => o.id === this.sel()) ?? null);
   dockItems = computed(() => this.items().filter(i => i.kind === this.dockKind()));
   liveIds = computed(() => this.live().filter(id => this.objs().some(o => o.id === id)));
-  credits = computed(() => { const ids = new Set(this.objs().filter(o => o.type === 'model3d').map(o => o.item_id)); return this.items().filter(i => ids.has(i.id)).map(i => i.attribution).filter(Boolean); });
+  credits = computed(() => { const ids = new Set(this.objs().filter(o => o.type === 'model3d').map(o => o.item_id)); const imgs = this.objs().filter(o => o.type === 'image').map(o => this.card().images.find(i => i.id === o.image_id)?.attribution);
+    return [...new Set([...this.items().filter(i => ids.has(i.id)).map(i => i.attribution), ...imgs].filter((x): x is string => !!x))]; });
   path = (o: SceneObj) => pathOf(o.points ?? []);
   head = (o: SceneObj) => { const p = o.points ?? []; if (p.length < 2) return ''; const [a, b] = [p[0], p[1]]; const ang = Math.atan2((b[1] - a[1]) * 300, (b[0] - a[0]) * 400); const L = 12;
     const q = (t: number) => `${(b[0] * 400 - L * Math.cos(ang + t)).toFixed(1)} ${(b[1] * 300 - L * Math.sin(ang + t)).toFixed(1)}`; return `M${q(0.5)}L${(b[0] * 400).toFixed(1)} ${(b[1] * 300).toFixed(1)}L${q(-0.5)}`; };
@@ -144,6 +151,8 @@ export class NoteCanvas implements OnInit {
     this.live.set(this.objs().filter(o => o.type === 'model3d').slice(-MAX_LIVE).map(o => o.id));
     try { this.items.set(await this.api.library()); } catch { /* the dock just stays empty */ }
   }
+  /** keep receiving moves outside the element; ignored for synthetic or already-ended pointers */
+  private cap(e: PointerEvent) { try { (e.currentTarget as Element).setPointerCapture?.(e.pointerId); } catch { /* no active pointer */ } }
   setTool(t: Tool) { this.tool.set(t); if (t !== 'select') this.sel.set(''); }
   setColor(e: Event) { const v = (e.target as HTMLInputElement).value; this.color.set(v); const s = this.selObj(); if (s) this.update(s.id, { color: v }); }
   private lastText = { id: '', at: 0 };
@@ -153,6 +162,7 @@ export class NoteCanvas implements OnInit {
   private push() { this.hist.push(this.objs().map(o => ({ ...o, points: o.points?.map(p => [...p]) }))); if (this.hist.length > 30) this.hist.shift(); }
   private update(id: string, patch: Partial<SceneObj>, remember = true) { if (remember) this.push(); this.objs.update(l => l.map(o => o.id === id ? { ...o, ...patch } : o)); this.queueSave(); }
   undo() { const h = this.hist.pop(); if (h) { this.objs.set(h); this.sel.set(''); this.queueSave(); } }
+  toggleZ() { const s = this.selObj(); if (s?.type === 'model3d') this.update(s.id, { z: s.z === 'below' ? 'above' : 'below' }); }
   del() { const id = this.sel(); if (!id) return; this.push(); this.objs.update(l => l.filter(o => o.id !== id)); this.sel.set(''); this.queueSave(); }
   pick(o: SceneObj) { this.sel.set(o.id); this.live.update(l => [...l.filter(x => x !== o.id), o.id].slice(-MAX_LIVE)); }
 
@@ -160,7 +170,7 @@ export class NoteCanvas implements OnInit {
   private start: number[] | null = null;
   boardDown(e: PointerEvent) {
     const t = this.tool(); if (t === 'select') { if (e.target === this.board.nativeElement || (e.target as Element).tagName === 'svg') this.sel.set(''); return; }
-    const p = this.pt(e); this.start = p; (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    const p = this.pt(e); this.start = p; this.cap(e);
     if (t === 'pen' || t === 'arrow') this.draft.set({ id: 'draft', type: t === 'pen' ? 'stroke' : 'arrow', x: p[0], y: p[1], w: .03, h: .03, color: this.color(), points: [p, p] });
     else if (t === 'rect' || t === 'ellipse' || t === 'frame') this.draft.set({ id: 'draft', type: t, x: p[0], y: p[1], w: .03, h: .03, color: this.color() });
   }
@@ -185,7 +195,7 @@ export class NoteCanvas implements OnInit {
   objDown(e: PointerEvent, o: SceneObj) {
     if (this.tool() !== 'select' && o.type !== 'model3d') return; e.stopPropagation(); this.sel.set(o.id);
     if (o.type === 'model3d' && !(e.target as Element).closest('.grab')) return;       // inside a 3D model the finger orbits; its handle bar moves it
-    const p = this.pt(e); this.drag = { id: o.id, px: p[0], py: p[1], moved: false }; (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    const p = this.pt(e); this.drag = { id: o.id, px: p[0], py: p[1], moved: false }; this.cap(e);
   }
   objMove(e: PointerEvent, o: SceneObj) {
     const d = this.drag; if (!d || d.id !== o.id) return; const p = this.pt(e); if (!d.moved) { this.push(); d.moved = true; }
@@ -193,7 +203,7 @@ export class NoteCanvas implements OnInit {
   }
   objUp(e: PointerEvent, o: SceneObj) { const d = this.drag; this.drag = null; if (d?.moved) this.queueSave(); }
   private rz: { px: number; py: number; moved: boolean } | null = null;
-  rzDown(e: PointerEvent, o: SceneObj) { e.stopPropagation(); const p = this.pt(e); this.rz = { px: p[0], py: p[1], moved: false }; (e.currentTarget as Element).setPointerCapture?.(e.pointerId); }
+  rzDown(e: PointerEvent, o: SceneObj) { e.stopPropagation(); const p = this.pt(e); this.rz = { px: p[0], py: p[1], moved: false }; this.cap(e); }
   rzMove(e: PointerEvent, o: SceneObj) {
     const r = this.rz; if (!r) return; const p = this.pt(e); if (!r.moved) { this.push(); r.moved = true; }
     const cur = this.objs().find(x => x.id === o.id)!; this.objs.update(l => l.map(x => x.id === o.id ? resizeObj(cur, p[0] - r.px, p[1] - r.py) : x)); r.px = p[0]; r.py = p[1];
@@ -202,7 +212,7 @@ export class NoteCanvas implements OnInit {
 
   // ----- dock: drag an item onto the board, or tap it to drop it in the middle
   private dk: { it: LibItem; x: number; y: number; moved: boolean } | null = null;
-  dockDown(e: PointerEvent, it: LibItem) { this.dk = { it, x: e.clientX, y: e.clientY, moved: false }; (e.currentTarget as Element).setPointerCapture?.(e.pointerId); }
+  dockDown(e: PointerEvent, it: LibItem) { this.dk = { it, x: e.clientX, y: e.clientY, moved: false }; this.cap(e); }
   dockMove(e: PointerEvent) { const d = this.dk; if (!d) return; if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) { d.moved = true; this.ghost.set({ x: e.clientX, y: e.clientY, url: d.it.preview_url }); } }
   dockCancel() { this.dk = null; this.ghost.set(null); }
   async dockUp(e: PointerEvent) {

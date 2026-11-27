@@ -88,7 +88,7 @@ export class Api {
   emphasis(id: number) { return this.call<Emphasis>('GET', `/api/lectures/${id}/emphasis`); }
   progress(id: number) { return this.call<Progress>('GET', `/api/lectures/${id}/progress`); }
   mark(id: number, concept: string, correct: boolean) { return this.call<Progress>('POST', `/api/lectures/${id}/progress`, { concept, correct }); }
-  quiz(id: number, concept: string, opts: { qtype?: string; difficulty?: string | null } = {}) { return this.call<Quiz>('POST', `/api/lectures/${id}/quiz`, { concept, request_id: crypto.randomUUID(), qtype: opts.qtype ?? 'mcq', difficulty: opts.difficulty || null }); }
+  quiz(id: number, concept: string, opts: { qtype?: string; difficulty?: string | null; count?: number } = {}) { return this.call<Quiz | { items: Quiz[]; requested: number }>('POST', `/api/lectures/${id}/quiz`, { concept, request_id: crypto.randomUUID(), qtype: opts.qtype ?? 'mcq', difficulty: opts.difficulty || null, count: opts.count ?? 1 }); }
   summary(id: number, mode: string, depth: string, lang = '') { return this.call<{ content: string; cites: number[]; abstained: boolean; mode: string; depth: string }>('POST', `/api/lectures/${id}/summary`, { mode, depth, lang, request_id: crypto.randomUUID() }); }
   answerQuiz(qid: number, choice: number) { return this.call<{ correct: boolean; answer_idx: number; explanation: string; cites: number[] }>('POST', `/api/quiz/${qid}/answer`, { choice }); }
   storage() { return this.call<any>('GET', '/api/storage'); }

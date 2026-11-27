@@ -58,7 +58,7 @@ import { NoteCanvas } from './note-canvas';
             </div>
           }
           <nb-canvas [card]="c" (changed)="merge($event)"></nb-canvas>
-          <nb-stickers [noteId]="c.id" [images]="c.images" [onCanvas]="canvasImgs(c)" (card)="merge($event)" (removed)="dropImg($event)"></nb-stickers>
+          <nb-stickers [noteId]="c.id" [images]="c.images" [onCanvas]="canvasImgs(c)" [dock]="false" (card)="merge($event)" (removed)="dropImg($event)"></nb-stickers>
           <div class="row no-print" style="margin-top:1rem">
             <button class="btn teal" (click)="save()" [disabled]="busy()">{{ 'حفظ' | t:'Save' }}</button>
             <button class="btn ghost" (click)="print()">{{ 'طباعة' | t:'Print' }}</button>

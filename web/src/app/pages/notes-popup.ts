@@ -53,7 +53,7 @@ import { NoteCanvas } from './note-canvas';
           <div class="row" style="margin-top:.5rem"><button class="btn teal small" (click)="save()" [disabled]="busy()">{{ 'حفظ' | t:'Save' }}</button>
             @if (msg()) { <span class="small" role="status">{{ msg() }}</span> }</div>
           <nb-canvas [card]="c" (changed)="merge($event)"></nb-canvas>
-          <nb-stickers [noteId]="c.id" [images]="c.images" [onCanvas]="canvasImgs(c)" (card)="merge($event)" (removed)="dropImg($event)"></nb-stickers>
+          <nb-stickers [noteId]="c.id" [images]="c.images" [onCanvas]="canvasImgs(c)" [dock]="false" (card)="merge($event)" (removed)="dropImg($event)"></nb-stickers>
                   } @else if (!notes().length) { <p class="muted small">{{ 'لسه مفيش ملاحظات للمحاضرة دي.' | t:'No notes for this lecture yet.' }}</p> }
       </aside>
     }`,

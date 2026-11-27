@@ -94,7 +94,9 @@ import { NotesPopup } from './notes-popup';
             <div class="row small" id="quizopts"><label for="qt">{{ 'نوع السؤال' | t:'Question type' }}</label>
               <select id="qt" [(ngModel)]="qtype" name="qt"><option value="mcq">{{ 'اختيار من متعدد' | t:'Multiple choice' }}</option><option value="tf">{{ 'صح / غلط' | t:'True / False' }}</option><option value="case">{{ 'حالة' | t:'Case-based' }}</option></select>
               <label for="qd">{{ 'الصعوبة' | t:'Difficulty' }}</label>
-              <select id="qd" [(ngModel)]="qdiff" name="qd"><option value="">{{ 'تلقائي حسب مستواك' | t:'Auto (by your level)' }}</option><option value="foundation">{{ 'أساسي' | t:'Basic' }}</option><option value="application">{{ 'تطبيق' | t:'Application' }}</option><option value="challenge">{{ 'تحدي' | t:'Challenge' }}</option></select></div>
+              <select id="qd" [(ngModel)]="qdiff" name="qd"><option value="">{{ 'تلقائي حسب مستواك' | t:'Auto (by your level)' }}</option><option value="foundation">{{ 'أساسي' | t:'Basic' }}</option><option value="application">{{ 'تطبيق' | t:'Application' }}</option><option value="challenge">{{ 'تحدي' | t:'Challenge' }}</option></select>
+              <label for="qc">{{ 'عدد الأسئلة' | t:'Questions' }}</label>
+              <select id="qc" [(ngModel)]="qcount" name="qc"><option [ngValue]="1">1</option><option [ngValue]="3">3</option><option [ngValue]="5">5</option></select></div>
             @if (quizBusy()) { <div class="note pulse" role="status">{{ 'بنجهّز سؤال من نص المحاضرة…' | t:'Preparing a question from the lecture text…' }}</div> }
             @if (quizErr()) { <div class="err" role="alert">{{ quizErr() }}</div> }
             @if (quiz(); as z) {
@@ -107,6 +109,7 @@ import { NotesPopup } from './notes-popup';
                       [style.border-color]="result() && $index === result()!.answer_idx ? 'var(--ok)' : ''">{{ o }}</button>
                   }
                 </div>
+                @if (queue().length && result()) { <button class="btn teal small" id="nextq" style="margin-top:.5rem" (click)="nextQ()">{{ 'السؤال اللي بعده' | t:'Next question' }} ({{ queue().length }})</button> }
                 @if (result(); as r) {
                   <p [style.color]="r.correct ? 'var(--ok)' : 'var(--bad)'"><b>{{ r.correct ? ('إجابتك صح.' | t:'Your answer is correct.') : ('إجابتك غلط.' | t:'Your answer is wrong.') }}</b> {{ r.explanation }}
                     @for (c of r.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button> }</p>
@@ -183,17 +186,18 @@ export class LecturePage implements OnInit, OnDestroy {
   quiz = signal<Quiz | null>(null); result = signal<{ correct: boolean; answer_idx: number; explanation: string; cites: number[] } | null>(null);
   quizBusy = signal(false); quizErr = signal('');
   sumMode = 'quick'; sumDepth = 'normal'; sumBusy = signal(false); sumErr = signal(''); sumOut = signal<{ content: string; cites: number[]; abstained: boolean } | null>(null);
-  qtype = 'mcq'; qdiff = '';
+  qtype = 'mcq'; qdiff = ''; qcount = 1; queue = signal<Quiz[]>([]);
   async makeSummary() {
     this.sumBusy.set(true); this.sumErr.set(''); this.sumOut.set(null);
     try { this.sumOut.set(await this.api.summary(+this.id(), this.sumMode, this.sumDepth, this.xlang())); } catch (e) { this.sumErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
     this.sumBusy.set(false);
   }
   async startQuiz(c: string) {
-    this.quizBusy.set(true); this.quizErr.set(''); this.result.set(null); this.quiz.set(null);
-    try { this.quiz.set(await this.api.quiz(+this.id(), c, { qtype: this.qtype, difficulty: this.qdiff || null })); } catch (e) { this.quizErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    this.quizBusy.set(true); this.quizErr.set(''); this.result.set(null); this.quiz.set(null); this.queue.set([]);
+    try { const r = await this.api.quiz(+this.id(), c, { qtype: this.qtype, difficulty: this.qdiff || null, count: this.qcount }); const all = 'items' in r ? r.items : [r]; this.quiz.set(all[0] ?? null); this.queue.set(all.slice(1)); } catch (e) { this.quizErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
     this.quizBusy.set(false);
   }
+  nextQ() { const q = this.queue(); if (!q.length) return; this.result.set(null); this.quiz.set(q[0]); this.queue.set(q.slice(1)); }
   async choose(i: number) {
     const q = this.quiz(); if (!q) return;
     try { this.result.set(await this.api.answerQuiz(q.id, i)); this.prog.set(await this.api.progress(+this.id())); await this.refreshNext(); } catch (e) { this.quizErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }

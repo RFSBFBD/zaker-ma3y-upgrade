@@ -50,12 +50,12 @@ import { ModelViewer } from './model-viewer';
         </div>
       }
       @if (credits().length) { <div class="cr">@for (c of credits(); track c) { <div dir="ltr">{{ c }}</div> }</div> }
-    } @else {
+    } @else if (dock()) {
       <div class="board" #board (dragover)="$event.preventDefault()" (drop)="drop($event)"><div class="hint">{{ 'اسحب أو دوس على صورة من المكتبة تحت عشان تضيفها هنا' | t:'Drag or tap a library item below to add it here' }}</div></div>
     }
     @if (view(); as v) { <nb-model-viewer [item]="v" [noteId]="noteId()" (card)="card.emit($event)" (close)="view.set(null)"></nb-model-viewer> }
     @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
-    <div class="dock no-print" role="region" [attr.aria-label]="'مكتبة الصور والمجسمات' | t:'Image and 3D library'">
+    @if (dock()) { <div class="dock no-print" role="region" [attr.aria-label]="'مكتبة الصور والمجسمات' | t:'Image and 3D library'">
       @if (subjects().length) { <div class="chips">
         @if (mine().length) { <button [attr.aria-pressed]="!subject() && showMine()" (click)="filter('', true)">{{ 'موادي' | t:'My subjects' }}</button> }
         <button [attr.aria-pressed]="!subject() && !showMine()" (click)="filter('')">{{ 'الكل' | t:'All' }}</button>
@@ -70,13 +70,15 @@ import { ModelViewer } from './model-viewer';
         }
         @if (!items().length) { <span class="small muted">{{ 'مفيش حاجة منشورة لكليتك لسه.' | t:'Nothing is published for your faculty yet.' }}</span> }
       </div>
-    </div>`,
+    </div> }`,
 })
 export class Stickers implements OnInit {
   noteId = input.required<number>();
   images = input.required<NoteImg[]>();
   /** sticker ids already placed on the note canvas (shown there, not on this board) */
   onCanvas = input<number[]>([]);
+  /** false when the note canvas already shows the library dock */
+  dock = input(true);
   card = output<NoteCard>();
   removed = output<NoteImg>();
   private api = inject(Api);

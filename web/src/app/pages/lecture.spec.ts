@@ -33,6 +33,14 @@ describe('LecturePage quiz and ask states', () => {
     expect(c.quizBusy()).toBe(false);
   });
 
+  it('asking for 3 questions queues the extra ones and next moves on; count is sent', async () => {
+    const { api, c } = await mount(); const Q = (id: number) => ({ id, concept: 'ج', question: 'q' + id, options: ['a', 'b', 'c', 'd'] });
+    const sp = vi.spyOn(api, 'quiz').mockResolvedValue({ items: [Q(1), Q(2), Q(3)], requested: 3 }); c.qcount = 3;
+    await c.startQuiz('ج'); expect(sp).toHaveBeenCalledWith(expect.anything(), 'ج', expect.objectContaining({ count: 3 }));
+    expect(c.quiz()?.id).toBe(1); expect(c.queue().length).toBe(2); c.nextQ(); expect(c.quiz()?.id).toBe(2); expect(c.queue().length).toBe(1);
+    sp.mockResolvedValue(Q(9)); c.qcount = 1; await c.startQuiz('ج'); expect(c.quiz()?.id).toBe(9); expect(c.queue().length).toBe(0);
+  });
+
   it('a kill-switch refusal is shown, not swallowed', async () => {
     const { api, c } = await mount();
     vi.spyOn(api, 'quiz').mockRejectedValue(new ApiError(503, 'ai_disabled', 'خدمة الذكاء الاصطناعي متوقفة حاليًا من الإدارة.'));
@@ -75,7 +83,7 @@ describe('LecturePage quiz and ask states', () => {
     vi.spyOn(api, 'ask').mockResolvedValue({ id: 0, role: 'assistant', content: 'تمام', cites: [], abstained: false, intent: 'quiz_me', action: 'quiz', concept: 'ج' } as any);
     const quiz = vi.spyOn(api, 'quiz').mockResolvedValue({ id: 3, concept: 'ج', question: 'س؟', options: ['1', '2'] });
     c.q = 'اختبرني'; await c.ask();
-    expect(c.tab()).toBe('prog'); expect(quiz).toHaveBeenCalledWith(5, 'ج', { qtype: 'mcq', difficulty: null }); expect(c.asking()).toBe(false);
+    expect(c.tab()).toBe('prog'); expect(quiz).toHaveBeenCalledWith(5, 'ج', { qtype: 'mcq', difficulty: null, count: 1 }); expect(c.asking()).toBe(false);
   });
 
   it('shows why the next concept was chosen', async () => {
@@ -103,7 +111,7 @@ describe('LecturePage illustrations', () => {
     expect(c.tab()).toBe('ask'); expect(c.msgs().at(-1)?.content).toBe('ببساطة'); expect(c.checkConcept()).toBe('ج');
     const quiz = vi.spyOn(api, 'quiz').mockResolvedValue({ id: 1, concept: 'ج', question: 'س', options: ['1', '2', '3', '4'] } as any);
     await c.checkNow('ج');
-    expect(quiz).toHaveBeenCalledWith(5, 'ج', { qtype: 'mcq', difficulty: null }); expect(c.tab()).toBe('prog'); expect(c.checkConcept()).toBeNull();
+    expect(quiz).toHaveBeenCalledWith(5, 'ج', { qtype: 'mcq', difficulty: null, count: 1 }); expect(c.tab()).toBe('prog'); expect(c.checkConcept()).toBeNull();
     vi.spyOn(api, 'clarify').mockRejectedValue(new ApiError(422, 'ai_not_connected', 'مش متوصلة'));
     await c.unclear(0);
     expect(c.err()).toContain('مش متوصلة'); expect(c.checkConcept()).toBeNull();
@@ -149,8 +157,8 @@ describe('LecturePage illustrations', () => {
     const { api, c } = await mount();
     const q = vi.spyOn(api, 'quiz').mockResolvedValue({ id: 1, concept: 'ج', question: 'س؟', options: ['صح', 'غلط'] });
     c.qtype = 'tf'; c.qdiff = 'challenge'; await c.startQuiz('ج');
-    expect(q).toHaveBeenCalledWith(5, 'ج', { qtype: 'tf', difficulty: 'challenge' });
-    c.qdiff = ''; await c.startQuiz('ج'); expect(q).toHaveBeenLastCalledWith(5, 'ج', { qtype: 'tf', difficulty: null });
+    expect(q).toHaveBeenCalledWith(5, 'ج', { qtype: 'tf', difficulty: 'challenge', count: 1 });
+    c.qdiff = ''; await c.startQuiz('ج'); expect(q).toHaveBeenLastCalledWith(5, 'ج', { qtype: 'tf', difficulty: null, count: 1 });
   });
 
   it('after an abstain the student can ask for a general-knowledge answer; it is labelled external; the video link shows for a timed cite', async () => {

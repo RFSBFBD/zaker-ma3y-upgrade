@@ -75,7 +75,8 @@ describe('NotebookPage sticker bar', () => {
     const bar = el.querySelector('nb-stickers'); expect(bar).not.toBeNull();
     expect(bar!.classList.contains('no-print')).toBe(false);
     expect(bar!.querySelector('.board')).not.toBeNull();
-    expect(bar!.querySelector('.dock')!.classList.contains('no-print')).toBe(true);
+    expect(bar!.querySelector('.dock')).toBeNull();   // the library dock now lives only in the note canvas
+    expect(el.querySelector('nb-canvas .dock')!.classList.contains('no-print')).toBe(true);
     expect(bar!.textContent).toContain('BodyParts3D credit');
   });
   it('a card coming back from the bar replaces the open note', async () => {

@@ -110,7 +110,7 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 |---|---|---|
 | Flashcards, spaced review (B3a) | Verified | API tests; real Chrome journey (add, reveal, grade, schedule, delete) |
 | AI flashcards from a lecture (B3b) | Fake provider only | Unit/API tests with citation + support gate; button never clicked in real Chrome with an AI-built pack |
-| Summary modes, depths, quiz types (B4) | Fake provider only | API tests; the quiz count selector exists in the API only, not in the UI |
+| Summary modes, depths, quiz types (B4) | Fake provider only | API tests; quiz count selector (1/3/5) is in the lecture UI; request count verified in Chrome, the queue/next-question flow in unit tests only |
 | Progress, streak, readiness (B5) | Verified for streak/history in Chrome; readiness with real data not run in Chrome | tests + pr.js journey |
 | Study planner (B6) | Verified | tests + Chrome journey (exam date, plan, overdue, regenerate keeps manual tasks). No reminders or notifications. |
 | Note tags, search, review file (B7) | Verified | tests + Chrome. Review file has no images. |
@@ -118,7 +118,7 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 | External-knowledge answers, labelled (B8) | Fake provider only | Opt-in, always labelled. No web search, no page citations. |
 | Video links on citations (B8) | Verified in Chrome at 390px | Needs a source link plus timestamped transcript |
 | Note canvas: pen, arrow, rectangle, ellipse, text, frame, comment, move, resize, undo (B9) | Verified | 14 backend + 11 web tests; Chrome journey at 390px with mouse events. Not tried on a real touch phone. Frames do not group; comments are sticky labels. |
-| Inline 3D models on the note, several, draggable, resizable, orbit (B9) | Verified in headless Chrome | Max 6 per note, max 3 live WebGL views (others show the preview image). Pinch-resize not built. |
-| Dock of 3D models and stickers beside the canvas (B9) | 3D drag verified; sticker drag unit/backend-tested only | Demo pack has no 2D image items, so sticker drop was not run in Chrome. The older sticker board still shows below. |
+| Inline 3D models on the note, several, draggable, resizable, orbit, above/below drawing button (B9) | Verified in headless Chrome | Max 6 per note, max 3 live WebGL views (others show the preview image). Pinch-resize not built. |
+| Dock of 3D models and stickers beside the canvas (B9) | Verified in headless Chrome (3D and a 2D demo item) | The old duplicate dock is removed; 3D popup viewer with snapshot is a button in the canvas dock. Subject filter chips are not in the canvas dock. |
 | AI management at 390px | Verified (no sideways scroll, 0 overflowing elements) | Real Chrome |
 | Not built / excluded | | Voice Tutor and Shared Study Rooms (excluded by the user), cross-user learning, openai_compat adapter, per-student AI limit override screen, real provider live test |
