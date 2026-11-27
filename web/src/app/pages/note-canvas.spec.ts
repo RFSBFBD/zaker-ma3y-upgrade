@@ -39,6 +39,11 @@ describe('NoteCanvas', () => {
     await c.ngOnInit(); await c.drop(M(1), .5, .5); const id = c.objs()[0].id; c.sel.set(id);
     c.toggleZ(); expect(c.objs()[0].z).toBe('below'); c.toggleZ(); expect(c.objs()[0].z).toBe('above');
   });
+  it('subject chips filter the dock by kind and subject', async () => {
+    vi.spyOn(api, 'library').mockResolvedValue([{ ...M(1), subjects: ['anatomy'] }, { ...M(2), subjects: ['histology', 'anatomy'] }, { ...STK, subjects: ['histology'] }]);
+    await c.ngOnInit(); expect(c.subjects()).toEqual(['anatomy', 'histology']); c.subject.set('histology');
+    expect(c.dockItems().map(i => i.id)).toEqual([2]); c.dockKind.set('image'); c.subject.set(''); expect(c.dockItems().map(i => i.id)).toEqual([99]);
+  });
   it('undo restores and delete removes the selected object', async () => {
     await c.ngOnInit(); await c.drop(M(1), .5, .5); const id = c.objs()[0].id; c.sel.set(id); c.del(); expect(c.objs().length).toBe(0); c.undo(); expect(c.objs().length).toBe(1);
   });

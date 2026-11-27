@@ -107,6 +107,9 @@ const MAX_LIVE = 3;
         <button type="button" [attr.aria-pressed]="dockKind() === 'model3d'" (click)="dockKind.set('model3d')">{{ 'مجسمات 3D' | t:'3D models' }}</button>
         <button type="button" [attr.aria-pressed]="dockKind() === 'image'" (click)="dockKind.set('image')">{{ 'استيكرز' | t:'Stickers' }}</button>
       </div>
+      @if (subjects().length > 1) { <div class="chips" data-subjects>
+        <button type="button" [attr.aria-pressed]="!subject()" (click)="subject.set('')">{{ 'الكل' | t:'All' }}</button>
+        @for (x of subjects(); track x) { <button type="button" [attr.aria-pressed]="subject() === x" (click)="subject.set(x)">{{ x }}</button> }</div> }
       <div class="strip" data-dock>
         @for (it of dockItems(); track it.id) {
           <div class="itw"><button type="button" class="it" [attr.data-lib]="it.id" [attr.aria-label]="it.title" (pointerdown)="dockDown($event, it)" (pointermove)="dockMove($event)" (pointerup)="dockUp($event)" (pointercancel)="dockCancel()" (click)="$event.preventDefault()">
@@ -135,7 +138,9 @@ export class NoteCanvas implements OnInit {
   @ViewChild('board') board!: ElementRef<HTMLDivElement>;
   shapes = computed(() => this.objs().filter(o => ['stroke', 'arrow', 'rect', 'ellipse'].includes(o.type)));
   selObj = computed(() => this.objs().find(o => o.id === this.sel()) ?? null);
-  dockItems = computed(() => this.items().filter(i => i.kind === this.dockKind()));
+  subject = signal('');
+  subjects = computed(() => [...new Set(this.items().filter(i => i.kind === this.dockKind()).flatMap(i => i.subjects))].sort());
+  dockItems = computed(() => this.items().filter(i => i.kind === this.dockKind() && (!this.subject() || i.subjects.includes(this.subject()))));
   liveIds = computed(() => this.live().filter(id => this.objs().some(o => o.id === id)));
   credits = computed(() => { const ids = new Set(this.objs().filter(o => o.type === 'model3d').map(o => o.item_id)); const imgs = this.objs().filter(o => o.type === 'image').map(o => this.card().images.find(i => i.id === o.image_id)?.attribution);
     return [...new Set([...this.items().filter(i => ids.has(i.id)).map(i => i.attribution), ...imgs].filter((x): x is string => !!x))]; });
