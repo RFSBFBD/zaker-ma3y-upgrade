@@ -2,6 +2,7 @@
 from __future__ import annotations
 import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass
 from pydantic import BaseModel, Field, ValidationError, field_validator
@@ -17,7 +18,17 @@ _TIMED = re.compile(r"^\[?(?:\d{1,2}:)?\d{1,2}:\d{2}\]?\s")
 
 
 def segment_transcript(text: str, target: int = 350, max_segments: int = 400) -> list[Segment]:
-    parts = [p.strip() for p in re.split(r"\n{2,}|(?<=[.!؟?])\s+", text.replace("\r", "").strip()) if p.strip()]
+    # A short paragraph stays in one piece, so "the unit" in one sentence and "its function" in the next are retrieved together.
+    # Only a paragraph longer than twice the target is cut at sentence ends.
+    parts = []
+    for para in re.split(r"\n{2,}", text.replace("\r", "").strip()):
+        para = para.strip()
+        if not para:
+            continue
+        if len(para) <= 2 * target and not any(_TIMED.match(ln) for ln in para.split("\n")[1:]):
+            parts.append(para)
+        else:
+            parts += [x.strip() for x in re.split(r"(?<=[.!؟?])\s+", para) if x.strip()]
     segs: list[str] = []
     cur = ""
     for p in parts:
@@ -63,7 +74,15 @@ def retrieve(segs: list[Segment], query: str, k: int = 5) -> list[Segment]:
     q = set(tokenize(query))
     if not q:
         return []
-    scored = [(sum(1 for t in tokenize(s.text) if t in q), s) for s in segs]
+    # IDF-weighted: a rare term (a name) must outweigh a common one ("unit") that repeats in every segment.
+    toks = [tokenize(s.text) for s in segs]
+    df = {t: sum(1 for ts in toks if t in ts) for t in q}
+    n = len(segs)
+    scored = []
+    for s, ts in zip(segs, toks):
+        have = set(ts)
+        sc = sum(math.log(1 + n / df[t]) for t in q if t in have and df[t])
+        scored.append((sc, s))
     top = sorted((x for x in scored if x[0] > 0), key=lambda x: (-x[0], x[1].n))[:k]
     return sorted((s for _, s in top), key=lambda s: s.n)
 
