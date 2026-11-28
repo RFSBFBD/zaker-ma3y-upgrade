@@ -32,6 +32,14 @@ describe('AiAdminPage', () => {
     expect(el.textContent).toContain('••••9999'); expect(el.textContent).toContain('95'); expect(el.textContent).toContain('TransientProviderError'); expect(el.textContent).toContain('120');
     expect(el.querySelector('#nokey')).toBeNull();
   });
+  it('shows requests that were refused or failed after the model call, today and this month, as not counted', async () => {
+    const { el } = await mount();
+    const t = el.querySelector('#released-line')?.textContent || '';
+    expect(t).toContain('0');
+    expect(t).toContain('1');
+    expect(t).toMatch(/NOT counted|مش محسوبة/);
+  });
+
   it('warns when the server master secret is missing', async () => {
     const { el } = await mount(false);
     expect(el.querySelector('#nokey')).not.toBeNull();

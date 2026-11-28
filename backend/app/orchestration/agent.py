@@ -278,7 +278,7 @@ def t_retrieve(c: Ctx) -> dict[str, Any]:
     if c.state.get("whole"):  # summaries cover the lecture: evenly spaced segments, no keyword search
         step = max(1, len(c.segs) // 8)
         return {"hits": [x.n for x in c.segs[::step][:8]]}
-    hits = retrieve(c.segs, c.state["question"], 3)
+    hits = retrieve(c.segs, c.state["question"], 5)
     if not hits and c.provider is not None:
         from ..learning import xcheck
         if xcheck.is_cross(c.state["question"], "\n".join(s.text for s in c.segs[:5])):

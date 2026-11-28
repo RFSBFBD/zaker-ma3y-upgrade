@@ -87,7 +87,8 @@ const TASKS: [string, string, string][] = [
   <section class="card" id="usage" style="margin-top:1rem"><h2>{{ 'الاستهلاك والتكلفة' | t:'Usage and cost' }}</h2>
     @if (usage(); as u) {
       <p>{{ 'النهاردة' | t:'Today' }}: {{ u.today.requests }} {{ 'طلب' | t:'requests' }} · {{ u.today.tokens_in + u.today.tokens_out }} tokens · $<span dir="ltr">{{ u.today.cost_usd }}</span></p>
-      <p>{{ 'الشهر' | t:'This month' }}: {{ u.month.requests }} · {{ u.month.tokens_in + u.month.tokens_out }} tokens · $<span dir="ltr">{{ u.month.cost_usd }}</span> · {{ 'فشل/ملغي' | t:'failed/released' }} {{ u.month.released_or_failed }}</p>
+      <p>{{ 'الشهر' | t:'This month' }}: {{ u.month.requests }} · {{ u.month.tokens_in + u.month.tokens_out }} tokens · $<span dir="ltr">{{ u.month.cost_usd }}</span></p>
+      <p id="released-line" class="muted">{{ 'طلبات اتبعتت للموديل واتلغت أو اترفضت بعد الرد (استهلكت من الحصة المجانية ومش محسوبة في الأرقام اللي فوق)' | t:'Requests sent to the model then failed or refused after the reply (they use free-tier quota and are NOT counted above)' }}: {{ 'النهاردة' | t:'today' }} {{ u.today.released_or_failed }} · {{ 'الشهر' | t:'month' }} {{ u.month.released_or_failed }}</p>
       @if (u.latency.length) { <table><tr><th>{{ 'المزود' | t:'Provider' }}</th><th>{{ 'نداءات' | t:'Calls' }}</th><th>{{ 'متوسط الزمن (ms)' | t:'Avg ms' }}</th><th>OK</th></tr>
         @for (l of u.latency; track l.provider) { <tr><td dir="ltr">{{ l.provider }}</td><td>{{ l.calls }}</td><td>{{ l.avg_ms }}</td><td>{{ l.ok }}</td></tr> }</table> }
       @if (u.by_service.length) { <h3>{{ 'حسب الخدمة' | t:'By service' }}</h3><table>@for (s of u.by_service; track s.key) { <tr><td dir="ltr">{{ s.key }}</td><td>{{ s.requests }}</td><td>{{ s.tokens }} tokens</td><td dir="ltr">\${{ s.cost_usd }}</td></tr> }</table> }
