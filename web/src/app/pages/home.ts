@@ -1,3 +1,4 @@
+import { mediaErrorMessage, requestMedia } from './media-permission';
 import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -185,13 +186,13 @@ export class HomePage implements OnInit, OnDestroy {
   }
   async startRec() {
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const s = await requestMedia('mic');
       this.rec = new MediaRecorder(s); this.chunks = [];
       this.rec.ondataavailable = e => this.chunks.push(e.data);
       this.rec.onstop = () => { s.getTracks().forEach(t => t.stop()); const type = this.rec!.mimeType || 'audio/webm'; this.send(new Blob(this.chunks, { type }), 'تسجيل.' + (type.includes('mp4') ? 'm4a' : 'webm')); };
       this.rec.start(); this.recording.set(true); this.secs.set(0);
       this.tick = setInterval(() => this.secs.update(x => x + 1), 1000);
-    } catch { this.err.set('مقدرناش نفتح الميكروفون. اسمح بالوصول من إعدادات المتصفح.'); }
+    } catch (e) { this.err.set(mediaErrorMessage(e, 'mic')); }
   }
   stopRec() { this.rec?.stop(); this.recording.set(false); clearInterval(this.tick); }
   async retry(l: Card, acceptLoss = false) { try { await this.api.retry(l.id, acceptLoss); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); } }
