@@ -79,6 +79,8 @@ def signup(body: SignupBody, request: Request, response: Response, db: Session =
     except ident.SignupError as e:
         db.commit()
         raise HTTPException(422, e.message)
+    if get_setting(db, "require_phone_verification") == "1":
+        user.phone_pending = True
     user.signup_ip_hash = __import__("app.core.security", fromlist=["sha256"]).sha256("ip:" + client_ip(request))[:16]
     db.flush()
     s = ident.create_session(db, user)
@@ -117,6 +119,23 @@ def reset(body: ResetBody, request: Request, db: Session = Depends(get_db)) -> N
         raise HTTPException(429, "rate_limited")
     try:
         ident.reset_password(db, body.phone, body.code, body.new_password)
+    except ident.SignupError as e:
+        db.commit()  # keep the rate-limit event
+        raise HTTPException(422, e.message)
+
+
+class VerifyBody(BaseModel):
+    code: str
+
+
+@router.post("/me/verify", status_code=204)
+def verify_phone(body: VerifyBody, db: Session = Depends(get_db), c=Depends(current)) -> None:
+    """Finish signup with the code the admin handed over by WhatsApp."""
+    if not rate_limit(db, f"verify:{c[0].id}", 5, 600):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    try:
+        ident.verify_phone(db, c[0], body.code)
     except ident.SignupError as e:
         db.commit()  # keep the rate-limit event
         raise HTTPException(422, e.message)

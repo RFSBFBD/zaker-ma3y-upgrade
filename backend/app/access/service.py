@@ -22,6 +22,8 @@ def get_access(db: Session, user: User, now: datetime | None = None) -> Access:
         return Access("admin")
     if user.role == "deleted":
         return Access("locked", reason="deleted")
+    if user.phone_pending:
+        return Access("locked", reason="phone_unverified")
     if user.status == "locked":
         return Access("locked", reason="admin")
     if user.status == "active":

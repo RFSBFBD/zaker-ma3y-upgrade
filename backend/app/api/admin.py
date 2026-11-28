@@ -84,6 +84,8 @@ def users(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> l
         out.append({"id": u.id, "name": u.name, "phone": u.phone, "faculty_id": u.faculty_id, "level": u.level, "role": u.role,
                     "access": a.state, "days_left": a.days_left, "reason": a.reason, "ai_limits": u.ai_limits,
                     "reset_active_until": (lambda r: r.expires_at.isoformat() if r else None)(ident_service.active_reset(db, u)),
+                    "phone_pending": u.phone_pending,
+                    "verify_active_until": (lambda r: r.expires_at.isoformat() if r else None)(ident_service.active_reset(db, u, "verify")) if u.phone_pending else None,
                     "deleted_at": u.deleted_at.isoformat() if u.deleted_at else None,
                     "purge_at": (u.deleted_at + timedelta(days=ident_service.DELETED_RETENTION_DAYS)).isoformat() if u.deleted_at else None,
                     "same_network_signups": net.get(u.signup_ip_hash, 0) if u.signup_ip_hash else 0,
@@ -117,6 +119,33 @@ def restore(uid: int, db: Session = Depends(get_db), admin: User = Depends(admin
         raise HTTPException(409, e.message)
     db.commit()
     return {"ok": True}
+
+
+@router.post("/users/{uid}/phone-allow")
+def phone_allow(uid: int, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    u = _user(db, uid)
+    try:
+        ident_service.allow_phone(db, u)
+    except ident_service.SignupError as e:
+        raise HTTPException(409, e.message)
+    _audit(db, admin, "phone_allowed", {"user_id": uid})
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/users/{uid}/verify-code")
+def verify_code(uid: int, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    """The admin sends this code by hand (WhatsApp) to the owner of the phone number. Shown once; only a hash is stored."""
+    u = _user(db, uid)
+    if not u.phone_pending or u.deleted_at is not None:
+        raise HTTPException(409, "not_pending")
+    try:
+        code = ident_service.issue_reset_code(db, u, "verify")
+    except ident_service.SignupError as e:
+        raise HTTPException(409, e.message)
+    _audit(db, admin, "verify_code_issued", {"user_id": uid})
+    db.commit()
+    return {"code": code, "expires_in_min": ident_service.RESET_TTL_MIN}
 
 
 @router.post("/users/{uid}/reset-code")

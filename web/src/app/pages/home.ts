@@ -27,7 +27,18 @@ import { MySubjects } from './my-subjects';
   `],
   template: `
   @if (api.me(); as m) {
-    @if (m.access.state === 'locked') {
+    @if (m.access.reason === 'phone_unverified') {
+      <section class="card locked" id="verifybox">
+        <h2>{{ 'أكّد رقم موبايلك' | t:'Confirm your mobile number' }}</h2>
+        <p>{{ 'حسابك اتعمل ومستني تأكيد الرقم. الإدارة هتسمحلك تدخل على طول، أو هتبعتلك كود من 8 أرقام على واتساب على نفس الرقم. اكتب الكود هنا. التجربة المجانية بتبدأ بعد التأكيد.' | t:'Your account is created and waiting for number confirmation. The admins will either let you in directly or send you an 8-digit code on WhatsApp to this same number. Enter it here. The free trial starts after confirmation.' }}</p>
+        @if (wa(); as link) { <a class="btn ghost small" [href]="link" target="_blank" rel="noopener">{{ 'كلّم الإدارة على واتساب' | t:'Message the admins on WhatsApp' }}</a> }
+        <div class="field"><label for="vc">{{ 'كود التأكيد' | t:'Confirmation code' }}</label><input id="vc" name="vc" [(ngModel)]="vcode" inputmode="numeric" dir="ltr" autocomplete="one-time-code"></div>
+        @if (vErr()) { <div class="err" role="alert">{{ vErr() }}</div> }
+        <button class="btn teal" id="vgo" [disabled]="vBusy()" (click)="verify()">{{ 'تأكيد' | t:'Confirm' }}</button>
+        <button class="btn ghost small" id="vcheck" (click)="recheck()">{{ 'الإدارة سمحتلي؟ حدّث' | t:'Did they allow me? Refresh' }}</button>
+      </section>
+    }
+    @if (m.access.state === 'locked' && m.access.reason !== 'phone_unverified') {
       <section class="card locked">
         <h2>{{ 'الحساب مقفول' | t:'Account locked' }}</h2>
         <p>{{ m.access.reason === 'trial_ended' ? ('التجربة خلصت.' | t:'The trial has ended.') : m.access.reason === 'subscription_ended' ? ('الاشتراك خلص.' | t:'The subscription has ended.') : ('الحساب مقفول من الإدارة.' | t:'The account was locked by the admin.') }} {{ 'المحاضرات القديمة لسه موجودة وتقدر تمسحها. لفتح الحساب كلمنا على واتساب.' | t:'Your old lectures are still here and you can delete them. To unlock the account, contact us on WhatsApp.' }}</p>
@@ -145,6 +156,9 @@ export class HomePage implements OnInit, OnDestroy {
   async askQuota() { try { await this.api.askQuota(); } catch { /* already pending is fine */ } this.quotaReq.set('pending'); }
   async ngOnInit() { await this.load(); void this.loadRem(); this.schedule(); try { this.quotaReq.set((await this.api.quotaRequest()).status); } catch { /* optional */ } }
   ngOnDestroy() { clearTimeout(this.timer); clearInterval(this.tick); }
+  vcode = ''; vErr = signal(''); vBusy = signal(false);
+  async verify() { this.vBusy.set(true); this.vErr.set(''); try { await this.api.verifyPhone(this.vcode); await this.api.refresh(); await this.load(); } catch (e) { this.vErr.set(e instanceof ApiError ? e.message : 'مفيش اتصال بالسيرفر.'); } this.vBusy.set(false); }
+  async recheck() { await this.api.refresh(); await this.load(); }
   rem = signal<{ today: number; overdue: number; cards_due: number; titles: string[] } | null>(null);
   hideRem() { localStorage.setItem('nb_rem_off', new Date().toDateString()); this.rem.set(null); }
   private async loadRem() { try { const r = await this.api.reminders(); if ((r.today || r.overdue || r.cards_due) && localStorage.getItem('nb_rem_off') !== new Date().toDateString()) this.rem.set(r); } catch { /* optional */ } }

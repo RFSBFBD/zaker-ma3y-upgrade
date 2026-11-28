@@ -70,6 +70,7 @@ export class Api {
   changePassword(current_password: string, new_password: string) { return this.call('POST', '/api/me/password', { current_password, new_password }); }
   async deleteAccount(password: string, confirm: string) { await this.call('POST', '/api/me/delete', { password, confirm }); this.me.set(null); }
   async logout() { await this.call('POST', '/api/auth/logout'); this.me.set(null); }
+  async verifyPhone(code: string) { await this.call<unknown>('POST', '/api/me/verify', { code }); }
   async refresh() { this.me.set(await this.call<Me>('GET', '/api/me')); }
   subjects() { return this.call<{ id: number; name: string }[]>('GET', '/api/subjects'); }
   addSubject(name: string) { return this.call<{ id: number; name: string }>('POST', '/api/subjects', { name }); }
@@ -144,6 +145,9 @@ const MESSAGES: Record<string, string> = {
   account_deleted_restorable: 'الحساب ده اتمسح وبيتحفظ 15 يوم. كلّم الإدارة لو عايز ترجّعه.',
   not_restorable: 'الحساب ده مش قابل للاسترجاع (اتمسح نهائيًا أو مش محذوف).',
   account_deleted: 'الحساب ده محذوف. رجّعه الأول.',
+  verify_code_invalid: 'الكود غلط أو منتهي أو اتستخدم. اطلب كود جديد من الإدارة.',
+  verify_code_active: 'فيه كود لسه شغال للطالب ده. استنى لحد ما يتستخدم أو ينتهي (30 دقيقة).',
+  not_pending: 'الحساب ده مش مستني تأكيد.',
   invalid_credentials: 'رقم الموبايل أو كلمة السر غلط.',
   rate_limited: 'محاولات كتير. استنى شوية وجرب تاني.',
   unauthenticated: 'سجل دخول الأول.',

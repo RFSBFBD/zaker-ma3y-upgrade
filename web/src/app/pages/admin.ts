@@ -11,7 +11,7 @@ const LABELS_EN: Record<string, string> = {
   approval_cost_threshold_usd: 'Any operation costing more waits for approval ($)', max_llm_calls_per_run: 'Max AI calls per run',
   max_steps_per_run: 'Max steps per run', max_upload_mb: 'Max upload size (MB)', default_quota_mb: 'Default storage per student (MB)',
   temp_quota_mb: 'Temporary files storage (MB)', failed_retention_hours: 'Keep failed files (hours)',
-  abandoned_upload_hours: 'Keep unfinished uploads (hours)', whatsapp_number: 'WhatsApp number for unlocking',
+  abandoned_upload_hours: 'Keep unfinished uploads (hours)', whatsapp_number: 'WhatsApp number for unlocking', require_phone_verification: 'Require phone confirmation for new signups (1 = yes, 0 = no)',
 };
 const LABELS: Record<string, string> = {
   trial_days: 'أيام التجربة', trial_max_subjects: 'عدد المواد في التجربة', trial_total_recording_min: 'إجمالي دقائق التسجيل في التجربة',
@@ -20,7 +20,7 @@ const LABELS: Record<string, string> = {
   approval_cost_threshold_usd: 'أي عملية أغلى من ده تستنى موافقتك ($)', max_llm_calls_per_run: 'أقصى نداءات ذكاء اصطناعي في التشغيل',
   max_steps_per_run: 'أقصى خطوات في التشغيل', max_upload_mb: 'أقصى حجم رفع (م.ب)', default_quota_mb: 'المساحة الافتراضية للطالب (م.ب)',
   temp_quota_mb: 'مساحة الملفات المؤقتة (م.ب)', failed_retention_hours: 'مدة الاحتفاظ بملف فشل (ساعة)',
-  abandoned_upload_hours: 'مدة الاحتفاظ برفع ناقص (ساعة)', whatsapp_number: 'رقم واتساب لفتح الحساب',
+  abandoned_upload_hours: 'مدة الاحتفاظ برفع ناقص (ساعة)', whatsapp_number: 'رقم واتساب لفتح الحساب', require_phone_verification: 'تأكيد رقم الموبايل للتسجيل الجديد (1 = أيوه، 0 = لأ)',
 };
 
 @Component({
@@ -75,6 +75,11 @@ const LABELS: Record<string, string> = {
           <input class="q" type="number" min="1" max="5000" [(ngModel)]="quota[u.id]" [placeholder]="'م.ب' | t:'MB'" [attr.aria-label]="'الحصة بالميجا' | t:'Quota in MB'" dir="ltr">
           <button class="btn small ghost" (click)="setQuota(u.id)">{{ 'حفظ الحصة' | t:'Save quota' }}</button>
         </div>
+        @if (u.phone_pending && !u.deleted_at) { <div class="note" [attr.data-pending]="u.id">{{ 'تسجيل جديد مستني تأكيد الرقم. اسمح له يدخل، أو انسخ الكود وابعته بنفسك على واتساب على نفس الرقم.' | t:'New signup waiting for number confirmation. Allow him in, or copy the code and send it yourself on WhatsApp to this same number.' }}
+          <div class="acts"><button class="btn small teal" [attr.data-allow]="u.id" (click)="act(u.id,'phone-allow')">{{ 'سماح' | t:'Allow' }}</button>
+            <button class="btn small ghost" [attr.data-vcode]="u.id" [disabled]="!!u.verify_active_until || !!vcodes[u.id]" (click)="verifyCode(u.id)">{{ 'كود تأكيد' | t:'Confirmation code' }}</button>
+            @if (vcodes[u.id]) { <b dir="ltr" class="pill ok" [attr.data-vshown]="u.id">{{ vcodes[u.id] }}</b> <span class="small muted">{{ 'صالح 30 دقيقة، مرة واحدة. بيظهر مرة واحدة بس.' | t:'Valid 30 minutes, single use. Shown only once.' }}</span> }
+            @else if (u.verify_active_until) { <span class="small muted">{{ 'فيه كود شغال لحد' | t:'An active code exists until' }} {{ u.verify_active_until.slice(11,16) }} UTC.</span> }</div></div> }
         @if (u.deleted_at) { <div class="note" [attr.data-deleted]="u.id">{{ 'الطالب مسح حسابه. هيتمسح نهائيًا يوم' | t:'The student deleted this account. It will be erased for good on' }} <b dir="ltr">{{ u.purge_at.slice(0,10) }}</b>.
           <button class="btn small teal" [attr.data-restore]="u.id" (click)="act(u.id,'restore')">{{ 'استرجاع الحساب' | t:'Restore account' }}</button></div> }
         @if (u.same_network_signups > 2) { <div class="small muted" [attr.data-samenet]="u.id">{{ 'اتسجل من نفس الشبكة مع' | t:'Signed up from the same network as' }} {{ u.same_network_signups - 1 }} {{ 'حسابات تانية. مجرد إشارة، ممكن يكون واي فاي مشترك.' | t:'other accounts. A signal only, it may be shared Wi-Fi.' }}</div> }
@@ -147,7 +152,7 @@ export class AdminPage implements OnInit {
   items = signal<any[]>([]); facs = signal<{ id: string; name: string }[]>([]); libMsg = signal('');
   licences: [string, string][] = [['CC0-1.0', 'CC0 1.0'], ['PD', 'Public domain'], ['CC-BY-4.0', 'CC BY 4.0'], ['CC-BY-3.0', 'CC BY 3.0'], ['CC-BY-SA-4.0', 'CC BY-SA 4.0'], ['CC-BY-SA-3.0', 'CC BY-SA 3.0'], ['CC-BY-SA-2.1-JP', 'CC BY-SA 2.1 Japan']];
   lib: any = { title: '', all: false, facs: {}, subjects: '', author: '', source_url: '', license: 'CC-BY-SA-4.0', attribution: '' }; files: { preview?: File; model?: File } = {};
-  err = signal(''); msg = signal(''); vals: Record<string, string> = {}; quota: Record<number, number | null> = {}; codes: Record<number, string> = {}; lim: Record<number, { requests: number | null; tokens: number | null; blocked: boolean }> = {}; aiOn = true; mbv = mb;
+  err = signal(''); msg = signal(''); vals: Record<string, string> = {}; quota: Record<number, number | null> = {}; codes: Record<number, string> = {}; vcodes: Record<number, string> = {}; lim: Record<number, { requests: number | null; tokens: number | null; blocked: boolean }> = {}; aiOn = true; mbv = mb;
   keys(o: any) { return Object.keys(o.setting_defaults).filter(k => k !== 'ai_enabled' && !k.startsWith('ai_off_') && !k.startsWith('ai_daily_')); }
   label(k: string) { return (this.prefs.lang() === 'en' ? LABELS_EN[k] : undefined) ?? LABELS[k] ?? k; }
   qreqs = signal<{ id: number; name: string; phone: string; note: string }[]>([]);
@@ -177,6 +182,7 @@ export class AdminPage implements OnInit {
   async trace(id: number) { this.err.set(''); try { this.steps.set(await this.api.admin('GET', `/runs/${id}`)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
   async approve(id: number) { this.err.set(''); try { await this.api.admin('POST', `/runs/${id}/approve`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مش ممكن الموافقة على التشغيل ده'); } }
   async resetCode(id: number) { this.err.set(''); try { const r = await this.api.admin<{ code: string }>('POST', `/users/${id}/reset-code`, {}); this.codes[id] = r.code; this.msg.set('اتعمل كود استرجاع.'); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
+  async verifyCode(id: number) { this.err.set(''); try { const r = await this.api.admin<{ code: string }>('POST', `/users/${id}/verify-code`, {}); this.vcodes[id] = r.code; this.msg.set('اتعمل كود تأكيد.'); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
   async act(id: number, a: string, b?: object) { this.err.set(''); try { await this.api.admin('POST', `/users/${id}/${a}`, b ?? {}); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
 
   pick(e: Event, k: 'preview' | 'model') { this.files[k] = (e.target as HTMLInputElement).files?.[0]; }

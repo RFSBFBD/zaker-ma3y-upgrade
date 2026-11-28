@@ -91,3 +91,15 @@ def purge_now(db, uid):
     assert ident.purge_expired_deleted(db) >= 1
     db.commit()
     db.expire_all()
+
+
+@pytest.fixture(autouse=True)
+def _phone_verification_off_by_default(request):
+    """The product default is ON (new signups wait for the admin). Most tests are about other things and sign up directly,
+    so they run with it off; tests/test_phone_verification.py switches it on explicitly."""
+    if "db" in request.fixturenames:
+        db = request.getfixturevalue("db")
+        from app.core.settings_store import set_setting
+        set_setting(db, "require_phone_verification", "0")
+        db.commit()
+    yield

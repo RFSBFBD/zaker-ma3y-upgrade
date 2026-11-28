@@ -128,3 +128,9 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 - Plan reminders: in-app card only (no push); backend test + Chrome journey.
 - Password recovery: admin-assisted one-time code (8 digits, 30 min, single use, no new code while one is still valid (used or expired frees it), shown once on the admin page and handed over manually by the admin, rate-limited, sessions revoked). Automatic delivery is intentionally not built (user decision: manual).
 - Repeat-trial prevention: PARTIAL. Existing unique phone + tombstone + signup IP rate limit; new admin-only same-network signal (no blocking). Real prevention needs phone verification, NOT built.
+
+## Phase 6 (owner decisions 16:13-16:17)
+- Deleted accounts: kept 15 days, restorable by an admin (admin page button), then erased by the worker (and when the admin list loads). Login for a deleted account with the right password says it is restorable. Tested (backend, Chrome).
+- WhatsApp unlock number: already a DB setting entered on the admin page (validated digits only, no default). Chrome-checked end to end: admin saves it, locked student sees the wa.me link.
+- Manual phone verification (no paid service, nothing sent automatically): setting `require_phone_verification` (default ON, admin can switch it off). A new signup is pending and locked (trial starts only when confirmed). The admin presses Allow, or generates an 8-digit code (hashed, 30 min, single use, one active at a time, shown once) and sends it himself by WhatsApp to that number; the student types it. Attempts are rate limited (5 per 10 min). It proves control of the number only as far as the admin's own WhatsApp exchange does. Existing accounts are unaffected.
+- Repeat-trial prevention: still partial. Manual verification, unique phone, tombstone and the same-network signal help, but a person with several phone numbers can still get several trials.

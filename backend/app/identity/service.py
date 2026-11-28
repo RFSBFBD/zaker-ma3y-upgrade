@@ -148,24 +148,62 @@ def change_password(db: Session, user: User, current_password: str, new_password
 RESET_TTL_MIN = 30
 
 
-def active_reset(db: Session, user: User):
+def active_reset(db: Session, user: User, purpose: str = "reset"):
     from ..models import PasswordReset
-    return db.scalar(select(PasswordReset).where(PasswordReset.user_id == user.id, PasswordReset.used_at.is_(None), PasswordReset.expires_at > datetime.now(timezone.utc)))
+    return db.scalar(select(PasswordReset).where(PasswordReset.user_id == user.id, PasswordReset.purpose == purpose, PasswordReset.used_at.is_(None),
+                                                 PasswordReset.expires_at > datetime.now(timezone.utc)))
 
 
-def issue_reset_code(db: Session, user: User) -> str:
+def _code_hash(user: User, code: str, purpose: str) -> str:
+    return sha256(f"{user.id}:{code}") if purpose == "reset" else sha256(f"{purpose}:{user.id}:{code}")
+
+
+def issue_reset_code(db: Session, user: User, purpose: str = "reset") -> str:
     """Admin-assisted recovery: an 8-digit single-use code valid for 30 minutes. A new one cannot be issued while the
     previous one is still valid; it is freed when the code is used or expires."""
     import secrets
     from datetime import timedelta
     from ..models import PasswordReset
     now_ = datetime.now(timezone.utc)
-    if active_reset(db, user):
-        raise SignupError("reset_code_active")
+    if active_reset(db, user, purpose):
+        raise SignupError("reset_code_active" if purpose == "reset" else "verify_code_active")
     code = f"{secrets.randbelow(10**8):08d}"
-    db.add(PasswordReset(user_id=user.id, code_hash=sha256(f"{user.id}:{code}"), expires_at=now_ + timedelta(minutes=RESET_TTL_MIN)))
+    db.add(PasswordReset(user_id=user.id, purpose=purpose, code_hash=_code_hash(user, code, purpose), expires_at=now_ + timedelta(minutes=RESET_TTL_MIN)))
     db.flush()
     return code
+
+
+def _finish_verification(db: Session, user: User) -> None:
+    user.phone_pending = False
+    user.trial_started_at = datetime.now(timezone.utc)   # the free trial starts when the phone is confirmed, not at signup
+    for r in db.scalars(select(PasswordReset_()).where(PasswordReset_().user_id == user.id, PasswordReset_().purpose == "verify", PasswordReset_().used_at.is_(None))):
+        r.used_at = datetime.now(timezone.utc)
+    db.flush()
+
+
+def PasswordReset_():
+    from ..models import PasswordReset
+    return PasswordReset
+
+
+def verify_phone(db: Session, user: User, code: str) -> None:
+    """The student types the code the admin sent him over WhatsApp. Same error for wrong, used and expired."""
+    from ..models import PasswordReset
+    if not user.phone_pending:
+        raise SignupError("not_pending")
+    row = db.scalar(select(PasswordReset).where(PasswordReset.user_id == user.id, PasswordReset.purpose == "verify", PasswordReset.used_at.is_(None),
+                                                PasswordReset.expires_at > datetime.now(timezone.utc),
+                                                PasswordReset.code_hash == _code_hash(user, (code or "").strip(), "verify")))
+    if not row:
+        raise SignupError("verify_code_invalid")
+    _finish_verification(db, user)
+
+
+def allow_phone(db: Session, user: User) -> None:
+    """Admin pressed Allow: no code needed."""
+    if not user.phone_pending:
+        raise SignupError("not_pending")
+    _finish_verification(db, user)
 
 
 def reset_password(db: Session, phone_raw: str, code: str, new_password: str) -> User:
@@ -176,7 +214,7 @@ def reset_password(db: Session, phone_raw: str, code: str, new_password: str) ->
     now_ = datetime.now(timezone.utc)
     row = None
     if user and user.deleted_at is None:
-        row = db.scalar(select(PasswordReset).where(PasswordReset.user_id == user.id, PasswordReset.used_at.is_(None), PasswordReset.expires_at > now_,
+        row = db.scalar(select(PasswordReset).where(PasswordReset.user_id == user.id, PasswordReset.purpose == "reset", PasswordReset.used_at.is_(None), PasswordReset.expires_at > now_,
                                                       PasswordReset.code_hash == sha256(f"{user.id}:{(code or '').strip()}")))
     if not user or not row or user.deleted_at is not None:
         raise SignupError("reset_code_invalid")
