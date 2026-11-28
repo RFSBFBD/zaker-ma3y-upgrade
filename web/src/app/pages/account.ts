@@ -46,12 +46,12 @@ import { Api, ApiError } from '../api';
     @if (m.user.role !== 'admin') {
     <form class="card danger" (ngSubmit)="del()">
       <h2>{{ 'مسح الحساب' | t:'Delete account' }}</h2>
-      <p>{{ 'هيتمسح كل حاجة: المحاضرات والنصوص والملخصات والمحادثات والتقدم. مش هتقدر ترجّعها.' | t:'Everything is deleted: lectures, texts, summaries, chats and progress. You cannot get it back.' }}</p>
+      <p>{{ 'الحساب هيتقفل فورًا ومش هتقدر تدخل. بياناتك (المحاضرات والنصوص والملخصات والمحادثات والتقدم) بتتحفظ 15 يوم، وفي المدة دي الإدارة تقدر ترجّع حسابك لو كلّمتهم. بعد 15 يوم بتتمسح نهائيًا ومش بتترجع.' | t:'The account is locked right away and you cannot log in. Your data (lectures, texts, summaries, chats and progress) is kept for 15 days, and in that time the admins can restore your account if you contact them. After 15 days it is erased for good and cannot be recovered.' }}</p>
       <p class="small muted">{{ 'هنحتفظ بقيمة مشفّرة من رقم موبايلك مع تواريخ التجربة بس، عشان مسح الحساب والتسجيل من جديد ما يبدأش تجربة جديدة. مفيش اسم ولا محتوى بيتحفظ.' | t:'We keep only an encoded value of your mobile number with the trial dates, so deleting and signing up again does not start a new trial. No name or content is kept.' }}</p>
       <div class="field"><label for="dp">{{ 'كلمة السر' | t:'Password' }}</label><input id="dp" name="dp" type="password" [(ngModel)]="delPw" autocomplete="current-password"></div>
       <div class="field"><label for="dc">{{ 'اكتب «احذف حسابي» للتأكيد' | t:'Type «احذف حسابي» to confirm' }}</label><input id="dc" name="dc" [(ngModel)]="delConfirm"></div>
       @if (dErr()) { <div class="err" role="alert">{{ dErr() }}</div> }
-      <button class="btn coral" [disabled]="busy()">{{ 'مسح الحساب نهائيًا' | t:'Delete account permanently' }}</button>
+      <button class="btn coral" [disabled]="busy()">{{ 'مسح الحساب' | t:'Delete account' }}</button>
     </form>
     }
   </div>

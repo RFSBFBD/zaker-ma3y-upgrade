@@ -75,6 +75,8 @@ const LABELS: Record<string, string> = {
           <input class="q" type="number" min="1" max="5000" [(ngModel)]="quota[u.id]" [placeholder]="'م.ب' | t:'MB'" [attr.aria-label]="'الحصة بالميجا' | t:'Quota in MB'" dir="ltr">
           <button class="btn small ghost" (click)="setQuota(u.id)">{{ 'حفظ الحصة' | t:'Save quota' }}</button>
         </div>
+        @if (u.deleted_at) { <div class="note" [attr.data-deleted]="u.id">{{ 'الطالب مسح حسابه. هيتمسح نهائيًا يوم' | t:'The student deleted this account. It will be erased for good on' }} <b dir="ltr">{{ u.purge_at.slice(0,10) }}</b>.
+          <button class="btn small teal" [attr.data-restore]="u.id" (click)="act(u.id,'restore')">{{ 'استرجاع الحساب' | t:'Restore account' }}</button></div> }
         @if (u.same_network_signups > 2) { <div class="small muted" [attr.data-samenet]="u.id">{{ 'اتسجل من نفس الشبكة مع' | t:'Signed up from the same network as' }} {{ u.same_network_signups - 1 }} {{ 'حسابات تانية. مجرد إشارة، ممكن يكون واي فاي مشترك.' | t:'other accounts. A signal only, it may be shared Wi-Fi.' }}</div> }
         <div class="acts"><button class="btn small ghost" [attr.data-reset]="u.id" [disabled]="!!u.reset_active_until || !!codes[u.id]" (click)="resetCode(u.id)">{{ 'كود استرجاع كلمة السر' | t:'Password recovery code' }}</button>
           @if (u.reset_active_until && !codes[u.id]) { <span class="small muted" [attr.data-resetactive]="u.id">{{ 'فيه كود شغال لحد' | t:'An active code exists until' }} {{ u.reset_active_until.slice(11,16) }} UTC. {{ 'الكود بيظهر مرة واحدة بس.' | t:'The code is shown only once.' }}</span> }

@@ -60,7 +60,10 @@ def test_exam_validation_quota_csrf_delete_and_account_erasure(db):
     assert a.delete(f"/api/exams/{eid}", headers=h).status_code == 204
     a.post("/api/exams", json=ok, headers=h)
     assert a.post("/api/me/delete", json={"password": "password123", "confirm": "احذف حسابي"}, headers=h).status_code == 204
-    db.expire_all()
+    from conftest import purge_now
+    from sqlalchemy import select as _sel
+    from app.models import User as _U
+    purge_now(db, db.scalar(_sel(_U.id).where(_U.name == "طالب تجريبي", _U.deleted_at.is_not(None))))
     assert db.scalar(select(func.count()).select_from(ExamRef)) == 0
 
 

@@ -17,3 +17,15 @@
 | Backups | None configured. | Schedule `pg_dump` of the database and a snapshot of the `media` volume before real students use it. |
 | Latest container smoke | The only container smoke that ever passed (CI run 45658828596, commit dfbe826) ran at schema 0001; migrations 0002 and 0003 and everything after were never smoke-run in containers (Actions paused, no Docker engine in the build sandbox). | Run `scripts/smoke.sh` on a machine with Docker, or re-enable Actions once cost is cleared. |
 | Recorder | Tested in desktop Chrome with a fake microphone only. | Test real microphones and Safari/iOS (MP4 recording) before launch. |
+
+## Moving to a VPS later (not done, not tested on a server)
+Hosting is postponed; testing runs on the owner's machine. The stack is already containerised, so a VPS move should be:
+1. Install Docker and Docker Compose on the VPS, clone the repo, copy `.env.example` to `.env`, set strong `POSTGRES_PASSWORD` and `MSP_SECRET_KEY`, and `MSP_CORS_ORIGINS` to the real https origin.
+2. Set `MSP_SECURE_COOKIES=true`. Run `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`.
+3. Put a reverse proxy with HTTPS (for example Caddy or nginx with Let's Encrypt) in front. HTTPS is not set up in this repo.
+4. Back up the Postgres volume and the uploads volume yourself; no backup job exists yet.
+5. Admin page: set the WhatsApp unlock number (stored in the database, not in code) and add the AI key from the AI Management page.
+Open: a Docker build on the latest schema has not been run in the sandbox (no Docker there).
+
+## Deleted accounts
+A student's delete request disables the account at once and keeps the data for 15 days (DELETED_RETENTION_DAYS). An admin can restore it from the admin page in that window. The worker, and the admin user list, erase accounts past 15 days (existing tombstone rules then apply).

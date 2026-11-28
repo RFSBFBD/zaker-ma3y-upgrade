@@ -68,7 +68,10 @@ def test_notes_count_toward_quota_and_account_deletion_erases(db):
     nid = a.get("/api/notes").json()[0]["id"]
     a.post(f"/api/notes/{nid}/images", files={"file": ("a.png", png(2), "image/png")}, headers=h)
     assert a.post("/api/me/delete", json={"password": "password123", "confirm": "احذف حسابي"}, headers=h).status_code == 204
-    db.expire_all()
+    from conftest import purge_now
+    from sqlalchemy import select as _sel
+    from app.models import User as _U
+    purge_now(db, db.scalar(_sel(_U.id).where(_U.name == "طالب تجريبي", _U.deleted_at.is_not(None))))
     assert db.scalar(select(func.count()).select_from(Note)) == 0 and db.scalar(select(func.count()).select_from(NoteImage)) == 0
 
 

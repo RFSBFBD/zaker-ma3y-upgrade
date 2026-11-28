@@ -50,6 +50,8 @@ def main(poll_seconds: float = 2.0, cleanup_every: int = 300) -> None:  # pragma
         try:
             if time.time() - last_cleanup > cleanup_every:
                 storage.purge_expired(db)
+                from ..identity import service as _ident
+                _ident.purge_expired_deleted(db)
                 db.commit()
                 last_cleanup = time.time()
             busy = run_once(db, registry.resolve(db, "summary") or provider)   # admin changes apply to the next job, no restart

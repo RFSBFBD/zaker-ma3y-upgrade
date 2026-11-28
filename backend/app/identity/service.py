@@ -175,10 +175,10 @@ def reset_password(db: Session, phone_raw: str, code: str, new_password: str) ->
     user = db.scalar(select(User).where(User.phone == phone)) if phone else None
     now_ = datetime.now(timezone.utc)
     row = None
-    if user:
+    if user and user.deleted_at is None:
         row = db.scalar(select(PasswordReset).where(PasswordReset.user_id == user.id, PasswordReset.used_at.is_(None), PasswordReset.expires_at > now_,
                                                       PasswordReset.code_hash == sha256(f"{user.id}:{(code or '').strip()}")))
-    if not user or not row:
+    if not user or not row or user.deleted_at is not None:
         raise SignupError("reset_code_invalid")
     if (p := password_problem(new_password)):
         raise SignupError(p)
@@ -190,7 +190,40 @@ def reset_password(db: Session, phone_raw: str, code: str, new_password: str) ->
     return user
 
 
+DELETED_RETENTION_DAYS = 15
+
+
 def delete_account(db: Session, user: User) -> None:
+    """The student's delete request. Nothing is erased yet: the account is disabled (no login, sessions ended) and kept
+    for DELETED_RETENTION_DAYS so an admin can restore it. After that purge_expired_deleted erases it for good."""
+    from ..models import AuditLog
+    user.deleted_at = datetime.now(timezone.utc)
+    for row in list(db.scalars(select(SessionRow).where(SessionRow.user_id == user.id))):
+        db.delete(row)
+    db.add(AuditLog(actor_id=user.id, action="account_delete_requested", detail={"retention_days": DELETED_RETENTION_DAYS}))
+    db.flush()
+
+
+def restore_account(db: Session, user: User, admin_id: int) -> None:
+    from ..models import AuditLog
+    if user.deleted_at is None or user.role == "deleted":
+        raise SignupError("not_restorable")
+    user.deleted_at = None
+    db.add(AuditLog(actor_id=admin_id, action="account_restored", detail={"user_id": user.id}))
+    db.flush()
+
+
+def purge_expired_deleted(db: Session, now: datetime | None = None) -> int:
+    """Erases accounts whose grace period is over. Returns how many were erased."""
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=DELETED_RETENTION_DAYS)
+    n = 0
+    for u in list(db.scalars(select(User).where(User.deleted_at.is_not(None), User.deleted_at <= cutoff, User.role != "deleted"))):
+        purge_account(db, u)
+        n += 1
+    return n
+
+
+def purge_account(db: Session, user: User) -> None:
     """Erases the student's content and personal data. What stays: an anonymous tombstone row keyed by a
     hash of the phone number holding only the trial/subscription dates, so deleting and re-registering cannot
     restart a trial. (A hash of an 11-digit number is pseudonymous, not anonymous; the UI says so.)"""
@@ -208,4 +241,5 @@ def delete_account(db: Session, user: User) -> None:
     user.phone, user.name, user.role = tombstone_key(user.phone), "[محذوف]", "deleted"
     user.password_hash = hash_password(new_token())
     user.faculty_other, user.quota_bytes, user.my_subjects, user.ai_limits = None, None, None, None
+    user.signup_ip_hash = None
     db.flush()

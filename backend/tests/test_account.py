@@ -6,7 +6,7 @@ from app.lectures import service
 from app.main import app
 from app.models import AgentRun, Lecture, Subject, Upload, User, SessionRow
 from app.jobs import worker
-from conftest import LECTURE, make_user
+from conftest import LECTURE, make_user, purge_now
 
 PH = "01200000101"
 
@@ -73,8 +73,13 @@ def test_account_deletion_erases_content_and_blocks_login(db):
     assert c.post("/api/me/delete", json={"password": "password123", "confirm": "احذف حسابي"}, headers=h).status_code == 204
     db.expire_all()
     assert c.get("/api/me").status_code == 401
-    assert TestClient(app).post("/api/auth/login", json={"phone": PH, "password": "password123"}).status_code == 401
+    r = TestClient(app).post("/api/auth/login", json={"phone": PH, "password": "password123"})
+    assert r.status_code == 403 and r.json()["detail"] == "account_deleted_restorable"           # correct password: told it is restorable
+    assert TestClient(app).post("/api/auth/login", json={"phone": PH, "password": "wrong-password"}).status_code == 401
     uid = u.id
+    assert db.scalar(select(Lecture).where(Lecture.user_id == uid)) is not None                  # grace period: nothing erased yet
+    purge_now(db, uid)
+    assert TestClient(app).post("/api/auth/login", json={"phone": PH, "password": "password123"}).status_code == 401
     from app.models import Flashcard, FlashcardReview, QuotaRequest
     for model in (Lecture, Subject, Upload, AgentRun, SessionRow, Flashcard, FlashcardReview, QuotaRequest):
         assert db.scalar(select(model).where(model.user_id == uid)) is None
@@ -91,6 +96,8 @@ def test_deleted_files_are_removed_from_disk(db):
     assert os.path.exists(path)
     c, h = login(PH)
     c.post("/api/me/delete", json={"password": "password123", "confirm": "احذف حسابي"}, headers=h)
+    assert os.path.exists(path)                                                                   # still there during the grace period
+    purge_now(db, u.id)
     assert not os.path.exists(path)
 
 
@@ -115,6 +122,7 @@ def test_reregistering_after_deletion_does_not_reset_the_trial(db):
     db.commit()
     c, h = login(PH)
     c.post("/api/me/delete", json={"password": "password123", "confirm": "احذف حسابي"}, headers=h)
+    purge_now(db, u.id)
     r = TestClient(app).post("/api/auth/signup", json={"name": "نفس الشخص", "phone": PH, "password": "password123", "faculty_id": "pharmacy", "level": 2, "stage": "basic"},
                              headers={"origin": "http://testserver"})
     assert r.status_code == 201, r.text
@@ -127,5 +135,41 @@ def test_deleted_accounts_are_hidden_from_admin_list(db):
     c, h = login(PH)
     c.post("/api/me/delete", json={"password": "password123", "confirm": "احذف حسابي"}, headers=h)
     ca, ha = login("01200000102")
+    rows = ca.get("/api/admin/users", headers=ha).json()
+    assert [x for x in rows if x["phone"] == PH and x["deleted_at"] and x["purge_at"]]            # visible to the admin during the grace period
+    purge_now(db, db.scalar(select(User).where(User.phone == PH)).id)
     names = [x["name"] for x in ca.get("/api/admin/users", headers=ha).json()]
     assert "[محذوف]" not in names
+
+
+def test_admin_restores_a_deleted_account_within_the_grace_period(db):
+    from datetime import datetime, timedelta, timezone
+    make_user(db, phone="01200000102", role="admin")
+    u = make_user(db, phone=PH); uid = u.id
+    sub = service.create_subject(db, u, "مادة"); db.commit()
+    c, h = login(PH)
+    c.post("/api/me/delete", json={"password": "password123", "confirm": "احذف حسابي"}, headers=h)
+    ca, ha = login("01200000102")
+    assert c.post(f"/api/admin/users/{uid}/restore", headers=h).status_code in (401, 403)         # the student cannot restore himself
+    assert ca.post(f"/api/admin/users/{uid}/reset-code", headers=ha).status_code == 409           # no recovery code for a deleted account
+    assert ca.post(f"/api/admin/users/{uid}/restore", headers=ha).status_code == 200
+    assert ca.post(f"/api/admin/users/{uid}/restore", headers=ha).status_code == 409              # already restored
+    c2, h2 = login(PH)                                                                            # can log in again with the old password
+    assert c2.get("/api/me").status_code == 200 and [s["name"] for s in c2.get("/api/subjects").json()] == ["مادة"]
+    from app.models import AuditLog
+    assert db.scalar(select(AuditLog).where(AuditLog.action == "account_restored"))
+
+
+def test_purge_only_erases_accounts_past_15_days_and_cannot_be_restored_after(db):
+    from datetime import datetime, timedelta, timezone
+    from app.identity import service as ident
+    make_user(db, phone="01200000102", role="admin")
+    u = make_user(db, phone=PH); keep = make_user(db, phone="01200000104")
+    c, h = login(PH); c.post("/api/me/delete", json={"password": "password123", "confirm": "احذف حسابي"}, headers=h)
+    db.expire_all(); db.get(User, u.id).deleted_at = datetime.now(timezone.utc) - timedelta(days=14, hours=23); db.commit()
+    assert ident.purge_expired_deleted(db) == 0 and db.get(User, u.id).role == "student"          # day 14: still kept
+    db.get(User, u.id).deleted_at = datetime.now(timezone.utc) - timedelta(days=15, minutes=1); db.commit()
+    assert ident.purge_expired_deleted(db) == 1 and db.get(User, u.id).role == "deleted" and db.get(User, keep.id).role == "student"
+    db.commit()
+    ca, ha = login("01200000102")
+    assert ca.post(f"/api/admin/users/{u.id}/restore", headers=ha).status_code == 409

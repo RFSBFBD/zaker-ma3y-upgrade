@@ -1,5 +1,5 @@
 from __future__ import annotations
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -72,6 +72,8 @@ def update_settings(body: SettingsBody, db: Session = Depends(get_db), admin: Us
 @router.get("/users")
 def users(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> list[dict]:
     out = []
+    if ident_service.purge_expired_deleted(db):
+        db.commit()
     rows = list(db.scalars(select(User).where(User.role != "deleted").order_by(User.id.desc()).limit(200)))
     net: dict[str, int] = {}
     for u in rows:
@@ -82,6 +84,8 @@ def users(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> l
         out.append({"id": u.id, "name": u.name, "phone": u.phone, "faculty_id": u.faculty_id, "level": u.level, "role": u.role,
                     "access": a.state, "days_left": a.days_left, "reason": a.reason, "ai_limits": u.ai_limits,
                     "reset_active_until": (lambda r: r.expires_at.isoformat() if r else None)(ident_service.active_reset(db, u)),
+                    "deleted_at": u.deleted_at.isoformat() if u.deleted_at else None,
+                    "purge_at": (u.deleted_at + timedelta(days=ident_service.DELETED_RETENTION_DAYS)).isoformat() if u.deleted_at else None,
                     "same_network_signups": net.get(u.signup_ip_hash, 0) if u.signup_ip_hash else 0,
                     "quota_bytes": storage.quota_bytes(db, u), **storage.usage(db, u.id)})
     return out
@@ -103,11 +107,25 @@ def activate(uid: int, body: DaysBody, db: Session = Depends(get_db), admin: Use
     return {"ok": True}
 
 
+@router.post("/users/{uid}/restore")
+def restore(uid: int, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    """Brings back an account its owner deleted, while it is still inside the 15-day grace period."""
+    u = _user(db, uid)
+    try:
+        ident_service.restore_account(db, u, admin.id)
+    except ident_service.SignupError as e:
+        raise HTTPException(409, e.message)
+    db.commit()
+    return {"ok": True}
+
+
 @router.post("/users/{uid}/reset-code")
 def reset_code(uid: int, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
     """Admin-assisted password recovery. The code is shown once to the admin, who passes it to the student."""
     from ..identity import service as ident
     u = _user(db, uid)
+    if u.deleted_at is not None:
+        raise HTTPException(409, "account_deleted")
     try:
         code = ident.issue_reset_code(db, u)
     except ident.SignupError as e:

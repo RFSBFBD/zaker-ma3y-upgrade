@@ -98,6 +98,9 @@ def login(body: LoginBody, request: Request, response: Response, db: Session = D
     if not user:
         db.commit()  # keep the rate-limit event
         raise HTTPException(401, "invalid_credentials")
+    if user.deleted_at is not None:
+        db.commit()
+        raise HTTPException(403, "account_deleted_restorable")
     s = ident.create_session(db, user)
     _set_cookie(response, s.token)
     from ..core.security import sha256

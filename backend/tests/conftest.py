@@ -78,3 +78,16 @@ GOOD_PACK = {
     "map": {"root": "الكتل الخيالية", "nodes": [{"id": "a", "label": "الزورب", "parent": "root"}, {"id": "b", "label": "اللمعان", "parent": "a"}]},
     "brainstorm": ["إيه الفرق بين اللمعان والزورب؟"],
 }
+
+
+def purge_now(db, uid):
+    """Test helper: age a deleted account past the grace period and run the purge."""
+    from datetime import datetime, timedelta, timezone
+    from app.identity import service as ident
+    from app.models import User
+    u = db.get(User, uid)
+    u.deleted_at = datetime.now(timezone.utc) - timedelta(days=ident.DELETED_RETENTION_DAYS + 1)
+    db.commit()
+    assert ident.purge_expired_deleted(db) >= 1
+    db.commit()
+    db.expire_all()
