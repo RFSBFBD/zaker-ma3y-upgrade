@@ -105,3 +105,20 @@ def test_own_share_metric_counts_cache_versus_model(db, monkeypatch):
     m = ac.get("/api/admin/own-share").json()
     assert m == {"own": 2, "model": 1, "share": 0.667}
     assert "question" not in json.dumps(m)                                                                       # counts only
+
+
+def test_an_answer_that_ends_by_announcing_a_list_is_never_accepted_or_cached(db, monkeypatch):
+    from app.orchestration.study import looks_incomplete
+    for bad in ("تتم العملية عبر ثلاث خطوات أساسية:", "الخطوات هي：", "الخطوات...", "", "   "):
+        assert looks_incomplete(bad)
+    assert not looks_incomplete("الزورب وحدة قياس. [1]")
+    u = make_user(db, phone="01280060199"); lec = ready_lecture(db, u)
+    cut = {"answer": "تتم عملية تكوين البول عبر ثلاث خطوات أساسية منظمة:", "cites": [1], "supported": True}
+    p = FakeProvider(json.dumps(cut, ensure_ascii=False)); monkeypatch.setattr("app.api.student.get_provider", lambda: p)
+    c, h = login("01280060199")
+    r = _ask(c, h, lec).json()
+    assert r["abstained"] is True and "خطوات" not in r["content"]                  # not shown as an answer
+    assert db.scalar(select(QaCache).where(QaCache.lecture_id == lec.id)) is None   # and nothing stored for later
+    from app.learning import qa_cache
+    assert qa_cache.store(db, lec.id, "k-incomplete", "q", "الخطوات:", [1]) is None
+    assert qa_cache.store(db, lec.id, "k-complete", "q", "الخطوات: أولا كذا ثم كذا. [1]", [1]) is not None

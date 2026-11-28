@@ -59,3 +59,15 @@ def test_transcribe_sends_inline_audio():
         return ok(request)
     make(h).transcribe(b"abc", "audio/ogg")
     assert "inlineData" in seen["body"] and "audio/ogg" in seen["body"]
+
+
+@pytest.mark.parametrize("reason", ["MAX_TOKENS", "SAFETY", "RECITATION"])
+def test_a_response_that_did_not_finish_normally_is_refused(reason):
+    def cut(req):
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"answer":"الخطوات:'}]}, "finishReason": reason}], "usageMetadata": {}})
+    with pytest.raises(ProviderError):
+        make(cut).generate("s", "p", json_mode=True)
+
+
+def test_finish_reason_stop_or_missing_is_accepted():
+    assert make(lambda r: httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "x"}]}, "finishReason": "STOP"}]})).generate("s", "p").text == "x"

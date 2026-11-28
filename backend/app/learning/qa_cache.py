@@ -23,8 +23,9 @@ def lookup(db: Session, lecture_id: int, key: str | None) -> QaCache | None:
 
 
 def store(db: Session, lecture_id: int, key: str | None, question: str, answer: str, cites: list[int]) -> int | None:
-    if not key:
-        return None
+    from ..orchestration.study import looks_incomplete
+    if not key or looks_incomplete(answer):
+        return None            # a cut-off answer is never stored, so it can never be served again
     row = db.scalar(select(QaCache).where(QaCache.lecture_id == lecture_id, QaCache.key == key))
     if row:
         if row.reviewed:      # an admin-reviewed answer is never overwritten by a model answer

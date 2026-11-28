@@ -62,7 +62,10 @@ class GeminiProvider:
         if r.status_code != 200:
             raise ProviderError(f"http_{r.status_code}")
         data = r.json()
-        parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+        cand = (data.get("candidates") or [{}])[0]
+        if cand.get("finishReason") not in (None, "STOP"):
+            raise ProviderError("truncated_or_blocked")   # MAX_TOKENS, SAFETY, ...: a cut-off answer is never used, stored or cached
+        parts = cand.get("content", {}).get("parts", [])
         u = data.get("usageMetadata", {})
         return GenResult("".join(p.get("text", "") for p in parts), u.get("promptTokenCount", 0),
                          u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0))

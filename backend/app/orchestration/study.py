@@ -195,6 +195,12 @@ class Answer(BaseModel):
     supported: bool
 
 
+def looks_incomplete(text: str) -> bool:
+    """An answer that ends by announcing something it never gives ("the steps are:") was cut short. Never shown as an answer, never cached."""
+    t = (text or "").rstrip()
+    return not t or t[-1] in ":：،,؛;" or t.endswith(("...", "…"))
+
+
 def parse_answer(raw: str, allowed: list[Segment]) -> Answer | None:
     try:
         o = _loads(raw)
@@ -205,7 +211,7 @@ def parse_answer(raw: str, allowed: list[Segment]) -> Answer | None:
     allowed_n = {s.n for s in allowed}
     cites = [c for c in _cites(o.get("cites"), max(allowed_n, default=0)) if c in allowed_n]
     answer = _s(o.get("answer"), 3000)
-    if not answer or not cites:
+    if not answer or not cites or looks_incomplete(answer):
         return None
     try:
         return Answer(answer=answer, cites=cites, supported=True)
