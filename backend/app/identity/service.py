@@ -145,6 +145,45 @@ def change_password(db: Session, user: User, current_password: str, new_password
     db.flush()
 
 
+RESET_TTL_MIN = 60
+
+
+def issue_reset_code(db: Session, user: User) -> str:
+    """Admin-assisted recovery: an 8-digit single-use code valid for an hour. Earlier unused codes stop working."""
+    import secrets
+    from datetime import timedelta
+    from ..models import PasswordReset
+    now_ = datetime.now(timezone.utc)
+    for r in db.scalars(select(PasswordReset).where(PasswordReset.user_id == user.id, PasswordReset.used_at.is_(None))):
+        r.used_at = now_
+    code = f"{secrets.randbelow(10**8):08d}"
+    db.add(PasswordReset(user_id=user.id, code_hash=sha256(f"{user.id}:{code}"), expires_at=now_ + timedelta(minutes=RESET_TTL_MIN)))
+    db.flush()
+    return code
+
+
+def reset_password(db: Session, phone_raw: str, code: str, new_password: str) -> User:
+    """Same error for a wrong phone, wrong code, used code and expired code, so nothing about accounts leaks."""
+    from ..models import PasswordReset
+    phone = normalize_phone(phone_raw)
+    user = db.scalar(select(User).where(User.phone == phone)) if phone else None
+    now_ = datetime.now(timezone.utc)
+    row = None
+    if user:
+        row = db.scalar(select(PasswordReset).where(PasswordReset.user_id == user.id, PasswordReset.used_at.is_(None), PasswordReset.expires_at > now_,
+                                                      PasswordReset.code_hash == sha256(f"{user.id}:{(code or '').strip()}")))
+    if not user or not row:
+        raise SignupError("reset_code_invalid")
+    if (p := password_problem(new_password)):
+        raise SignupError(p)
+    row.used_at = now_
+    user.password_hash = hash_password(new_password)
+    for s_ in db.scalars(select(SessionRow).where(SessionRow.user_id == user.id)):
+        db.delete(s_)
+    db.flush()
+    return user
+
+
 def delete_account(db: Session, user: User) -> None:
     """Erases the student's content and personal data. What stays: an anonymous tombstone row keyed by a
     hash of the phone number holding only the trial/subscription dates, so deleting and re-registering cannot

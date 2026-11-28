@@ -122,3 +122,9 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 | Dock of 3D models and stickers beside the canvas (B9) | Verified in headless Chrome (3D and a 2D demo item) | The old duplicate dock is removed; 3D popup viewer with snapshot is a button in the canvas dock. |
 | AI management at 390px | Verified (no sideways scroll, 0 overflowing elements) | Real Chrome |
 | Not built / excluded | | Voice Tutor and Shared Study Rooms (excluded by the user), cross-user learning, openai_compat adapter, per-student AI limit override screen, real provider live test |
+
+## Phase 5 (free-tier items)
+- Per-student AI limits screen: done, tested (backend + Chrome 390px).
+- Plan reminders: in-app card only (no push); backend test + Chrome journey.
+- Password recovery: admin-assisted one-time code (8 digits, 1h, single use, rate-limited, sessions revoked). Automatic delivery by SMS/WhatsApp/email NOT built (needs a channel decision).
+- Repeat-trial prevention: PARTIAL. Existing unique phone + tombstone + signup IP rate limit; new admin-only same-network signal (no blocking). Real prevention needs phone verification, NOT built.

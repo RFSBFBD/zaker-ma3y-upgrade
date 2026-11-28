@@ -35,6 +35,7 @@ const CSS = `
       <div class="field"><label for="w">{{ 'كلمة السر' | t:'Password' }}</label><input id="w" name="pw" type="password" [(ngModel)]="pw" autocomplete="current-password" required></div>
       @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
       <button class="btn teal" [disabled]="busy()" style="width:100%">{{ busy() ? ('بندخلك…' | t:'Logging you in…') : ('دخول' | t:'Log in') }}</button>
+      <p class="small"><a routerLink="/نسيت-كلمة-السر" id="forgot">{{ 'نسيت كلمة السر؟' | t:'Forgot your password?' }}</a></p>
       <p class="small muted">{{ 'لسه معندكش حساب؟' | t:'No account yet?' }} <a routerLink="/تسجيل">{{ 'سجّل مجانًا' | t:'Sign up free' }}</a></p>
     </form>
   </div>`,
@@ -102,6 +103,41 @@ export class SignupPage implements OnInit {
   async go() {
     this.busy.set(true); this.err.set('');
     try { await this.api.signup({ ...this.f, faculty_other: this.isOther() ? this.f.faculty_other : null }); this.router.navigate(['/']); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مفيش اتصال بالسيرفر.'); }
+    this.busy.set(false);
+  }
+}
+
+
+@Component({
+  selector: 'forgot-page',
+  imports: [FormsModule, RouterLink, Logo, T],
+  styles: [CSS],
+  template: `
+  <div class="wrap">
+    <section class="hero">
+      <nb-logo [size]="56" />
+      <h1>{{ 'استرجاع كلمة السر' | t:'Recover your password' }}</h1>
+      <p class="muted">{{ 'كلّم الدعم واطلب كود استرجاع. الأدمن بيديك كود من 8 أرقام صالح لساعة واحدة ويتستخدم مرة واحدة. اكتب الكود هنا واختار كلمة سر جديدة.' | t:'Contact support and ask for a recovery code. The admin gives you an 8-digit code, valid for one hour and usable once. Enter it here and choose a new password.' }}</p>
+    </section>
+    <form class="card" (ngSubmit)="go()">
+      <h2>{{ 'كلمة سر جديدة' | t:'New password' }}</h2>
+      <div class="field"><label for="p">{{ 'رقم الموبايل' | t:'Mobile number' }}</label><input id="p" name="phone" [(ngModel)]="phone" inputmode="tel" autocomplete="tel" dir="ltr" required></div>
+      <div class="field"><label for="c">{{ 'كود الاسترجاع' | t:'Recovery code' }}</label><input id="c" name="code" [(ngModel)]="code" inputmode="numeric" dir="ltr" autocomplete="one-time-code" required></div>
+      <div class="field"><label for="w">{{ 'كلمة السر الجديدة' | t:'New password' }}</label><input id="w" name="pw" type="password" [(ngModel)]="pw" autocomplete="new-password" required></div>
+      @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
+      @if (done()) { <div class="note" role="status" id="resetok">{{ 'اتغيرت كلمة السر. ادخل بيها دلوقتي.' | t:'Password changed. You can log in now.' }}</div> }
+      <button class="btn teal" [disabled]="busy()" style="width:100%">{{ 'تغيير كلمة السر' | t:'Change password' }}</button>
+      <p class="small"><a routerLink="/دخول">{{ 'رجوع للدخول' | t:'Back to log in' }}</a></p>
+    </form>
+  </div>`,
+})
+export class ForgotPage {
+  private api = inject(Api);
+  phone = ''; code = ''; pw = ''; busy = signal(false); err = signal(''); done = signal(false);
+  async go() {
+    this.busy.set(true); this.err.set(''); this.done.set(false);
+    try { await this.api.resetPassword({ phone: this.phone, code: this.code, new_password: this.pw }); this.done.set(true); }
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مفيش اتصال بالسيرفر.'); }
     this.busy.set(false);
   }

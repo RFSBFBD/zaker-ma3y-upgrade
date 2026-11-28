@@ -21,6 +21,7 @@ import { MySubjects } from './my-subjects';
     .drop.on{border-color:var(--teal);background:rgba(14,124,115,.08)}
     .locked a.btn{margin-top:.9rem;display:inline-flex;text-decoration:none}
     .locked{background:linear-gradient(135deg,#fff4e0,#fde2d6);border-color:#f0b9a5}
+    .remind{display:grid;gap:.4rem;margin-top:1rem;background:#eef8f6;border-color:#9fd4cc}
     .rec{display:inline-flex;gap:.5rem;align-items:center}
     .recdot{width:12px;height:12px;border-radius:50%;background:var(--coral)}
   `],
@@ -32,6 +33,16 @@ import { MySubjects } from './my-subjects';
         <p>{{ m.access.reason === 'trial_ended' ? ('التجربة خلصت.' | t:'The trial has ended.') : m.access.reason === 'subscription_ended' ? ('الاشتراك خلص.' | t:'The subscription has ended.') : ('الحساب مقفول من الإدارة.' | t:'The account was locked by the admin.') }} {{ 'المحاضرات القديمة لسه موجودة وتقدر تمسحها. لفتح الحساب كلمنا على واتساب.' | t:'Your old lectures are still here and you can delete them. To unlock the account, contact us on WhatsApp.' }}</p>
         @if (wa(); as link) { <a class="btn teal" [href]="link" target="_blank" rel="noopener">{{ 'افتح واتساب' | t:'Open WhatsApp' }}</a> }
         @else { <p class="small muted">{{ 'رقم التواصل لسه متظبطش من الإدارة. جرّب تتواصل معاهم بأي طريقة تانية.' | t:'The contact number has not been set by the admin yet. Try reaching them another way.' }}</p> }
+      </section>
+    }
+    @if (rem(); as r) {
+      <section class="card remind" id="remind" role="status">
+        <b>{{ 'تذكير المذاكرة' | t:'Study reminder' }}</b>
+        <span>@if (r.today) { {{ r.today }} {{ 'مهمة النهارده' | t:'tasks today' }} } @if (r.overdue) { · {{ r.overdue }} {{ 'متأخرة' | t:'overdue' }} } @if (r.cards_due) { · {{ r.cards_due }} {{ 'بطاقة مستحقة' | t:'cards due' }} }</span>
+        @if (r.titles.length) { <span class="small muted">{{ r.titles.join(' · ') }}</span> }
+        <span class="acts"><a class="btn small teal" routerLink="/الخطة">{{ 'افتح الخطة' | t:'Open the plan' }}</a><a class="btn small ghost" routerLink="/البطاقات">{{ 'البطاقات' | t:'Flashcards' }}</a>
+          <button class="btn small ghost" id="remindoff" (click)="hideRem()">{{ 'اخفيه النهارده' | t:'Hide for today' }}</button></span>
+        <span class="small muted">{{ 'التذكير بيظهر لما تفتح التطبيق بس. مفيش إشعارات على الموبايل.' | t:'Reminders show when you open the app. There are no phone notifications.' }}</span>
       </section>
     }
     <div class="grid" [style.margin-top.rem]="1">
@@ -132,8 +143,11 @@ export class HomePage implements OnInit, OnDestroy {
   dot(l: Card) { const t = this.tone(l); return t === 'ok' ? 'var(--ok)' : t === 'bad' ? 'var(--bad)' : t === 'warn' ? 'var(--amber)' : 'var(--sky)'; }
   quotaReq = signal<string | null>(null);
   async askQuota() { try { await this.api.askQuota(); } catch { /* already pending is fine */ } this.quotaReq.set('pending'); }
-  async ngOnInit() { await this.load(); this.schedule(); try { this.quotaReq.set((await this.api.quotaRequest()).status); } catch { /* optional */ } }
+  async ngOnInit() { await this.load(); void this.loadRem(); this.schedule(); try { this.quotaReq.set((await this.api.quotaRequest()).status); } catch { /* optional */ } }
   ngOnDestroy() { clearTimeout(this.timer); clearInterval(this.tick); }
+  rem = signal<{ today: number; overdue: number; cards_due: number; titles: string[] } | null>(null);
+  hideRem() { localStorage.setItem('nb_rem_off', new Date().toDateString()); this.rem.set(null); }
+  private async loadRem() { try { const r = await this.api.reminders(); if ((r.today || r.overdue || r.cards_due) && localStorage.getItem('nb_rem_off') !== new Date().toDateString()) this.rem.set(r); } catch { /* optional */ } }
   async load() {
     try {
       const [l, s] = await Promise.all([this.api.lectures(), this.api.subjects()]);

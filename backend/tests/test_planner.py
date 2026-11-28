@@ -76,3 +76,24 @@ def test_api_exam_tasks_overdue_privacy(db):
     assert c.post("/api/plan/tasks", json={"title": "x", "due_date": "2026-12-01", "priority": 9}, headers=h).status_code == 422
     assert c.post("/api/plan/tasks", json={"title": "x", "due_date": "2026-12-01", "subject_id": 999999}, headers=h).status_code == 404
     assert c.delete(f"/api/plan/tasks/{t['id']}", headers=h).status_code == 204
+
+
+def test_reminders_count_open_tasks_overdue_and_due_cards_for_the_owner_only(db):
+    from datetime import date, timedelta
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.models import Flashcard, StudyTask
+    from conftest import make_user
+    u = make_user(db, phone="01270009001"); o = make_user(db, phone="01270009002")
+    today = date.today()
+    db.add_all([StudyTask(user_id=u.id, title="مراجعة الكلى", due_date=today, priority=2, minutes=20, kind="manual"),
+                StudyTask(user_id=u.id, title="متأخرة", due_date=today - timedelta(days=2), priority=1, minutes=20, kind="manual"),
+                StudyTask(user_id=u.id, title="بعدين", due_date=today + timedelta(days=3), priority=1, minutes=20, kind="manual"),
+                StudyTask(user_id=o.id, title="لحد تاني", due_date=today, priority=1, minutes=20, kind="manual"),
+                Flashcard(user_id=u.id, front="سؤال البطاقة هنا", back="إجابة")])
+    db.commit()
+    c = TestClient(app)
+    me = c.post("/api/auth/login", json={"phone": "01270009001", "password": "password123"}).json()
+    r = c.get("/api/plan/reminders").json()
+    assert r["today"] == 1 and r["overdue"] == 1 and r["cards_due"] == 1 and "لحد تاني" not in r["titles"] and "بعدين" not in r["titles"]
+    assert TestClient(app).get("/api/plan/reminders").status_code == 401

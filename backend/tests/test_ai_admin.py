@@ -87,6 +87,7 @@ def test_per_student_ai_limits_overrides_and_block(db):
     assert budget.reserve(db, u, "question", 1, 0.001, "l1").ok
     assert budget.reserve(db, u, "question", 1, 0.001, "l2").ok                                      # no limit set yet
     assert ac.put(f"/api/admin/ai/students/{u.id}/limits", json={"requests": 2}, headers=ah).json()["limits"] == {"requests": 2}
+    assert [x["ai_limits"] for x in ac.get("/api/admin/users").json() if x["id"] == u.id] == [{"requests": 2}]   # the admin screen reads it here
     db.refresh(u)
     assert budget.reserve(db, u, "question", 1, 0.001, "l3").reason == "daily_requests"              # 2 already used today
     assert budget.reserve(db, u, "question", 1, 0.001, "l1").duplicate                              # a retry is not a new request

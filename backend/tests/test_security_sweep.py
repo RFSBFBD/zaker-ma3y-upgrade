@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from conftest import make_user
 
-PUBLIC = {("GET", "/api/meta"), ("POST", "/api/auth/signup"), ("POST", "/api/auth/login"), ("GET", "/api/health"), ("GET", "/api/ready")}
+PUBLIC = {("GET", "/api/meta"), ("POST", "/api/auth/signup"), ("POST", "/api/auth/login"), ("POST", "/api/auth/reset"), ("GET", "/api/health"), ("GET", "/api/ready")}
 
 
 def routes():

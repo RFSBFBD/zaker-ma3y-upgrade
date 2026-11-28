@@ -64,6 +64,7 @@ export class Api {
   }
   meta() { return this.call<{ faculties: { id: string; name: string; free_text: boolean }[]; stages: { id: string; name: string }[]; levels: number[] }>('GET', '/api/meta'); }
   async signup(b: object) { this.me.set(await this.call<Me>('POST', '/api/auth/signup', b)); }
+  async resetPassword(b: object) { await this.call<unknown>('POST', '/api/auth/reset', b); }
   async login(b: object) { this.me.set(await this.call<Me>('POST', '/api/auth/login', b)); }
   async updateProfile(b: object) { this.me.set(await this.call<Me>('PATCH', '/api/me/profile', b)); }
   changePassword(current_password: string, new_password: string) { return this.call('POST', '/api/me/password', { current_password, new_password }); }
@@ -113,6 +114,7 @@ export class Api {
   progressHistory(days = 14) { return this.call<{ date: string; answered: number; correct: number; cards: number }[]>('GET', `/api/progress/history?days=${days}`); }
   planExams() { return this.call<{ subject_id: number; exam_date: string }[]>('GET', '/api/plan/exams'); }
   setExam(subjectId: number, date: string) { return this.call('PUT', `/api/plan/exams/${subjectId}`, { exam_date: date }); }
+  reminders() { return this.call<{ today: number; overdue: number; cards_due: number; titles: string[] }>('GET', '/api/plan/reminders'); }
   planTasks() { return this.call<PlanList>('GET', '/api/plan/tasks'); }
   planGenerate() { return this.call<{ created: number }>('POST', '/api/plan/generate'); }
   addTask(title: string, due: string, subjectId: number | null = null) { return this.call<PlanTask>('POST', '/api/plan/tasks', { title, due_date: due, subject_id: subjectId }); }
@@ -137,6 +139,7 @@ export class Api {
 const MESSAGES: Record<string, string> = {
   current_password_wrong: 'كلمة السر الحالية غلط.', confirm_phrase: 'اكتب «احذف حسابي» بالظبط للتأكيد.', admin_cannot_self_delete: 'حساب الأدمن مش بيتمسح من هنا.',
   whatsapp_number_invalid: 'رقم واتساب لازم يكون أرقام بس مع كود الدولة، من غير + أو مسافات.', bad_origin: 'الطلب جه من مصدر مش مسموح. حدّث الصفحة وجرب تاني.', not_ready: 'المحاضرة لسه مخلصتش. استنى لما تجهز.',
+  reset_code_invalid: 'الكود غلط أو منتهي أو اتستخدم قبل كده. اطلب كود جديد.',
   invalid_credentials: 'رقم الموبايل أو كلمة السر غلط.',
   rate_limited: 'محاولات كتير. استنى شوية وجرب تاني.',
   unauthenticated: 'سجل دخول الأول.',

@@ -29,6 +29,12 @@ class SignupBody(BaseModel):
     stage: str
 
 
+class ResetBody(BaseModel):
+    phone: str
+    code: str
+    new_password: str
+
+
 class LoginBody(BaseModel):
     phone: str
     password: str
@@ -73,6 +79,8 @@ def signup(body: SignupBody, request: Request, response: Response, db: Session =
     except ident.SignupError as e:
         db.commit()
         raise HTTPException(422, e.message)
+    user.signup_ip_hash = __import__("app.core.security", fromlist=["sha256"]).sha256("ip:" + client_ip(request))[:16]
+    db.flush()
     s = ident.create_session(db, user)
     _set_cookie(response, s.token)
     sess = db.get(SessionRow, __import__("app.core.security", fromlist=["sha256"]).sha256(s.token))
@@ -94,6 +102,21 @@ def login(body: LoginBody, request: Request, response: Response, db: Session = D
     _set_cookie(response, s.token)
     from ..core.security import sha256
     return me_payload(db, user, db.get(SessionRow, sha256(s.token)))  # type: ignore[arg-type]
+
+
+@router.post("/auth/reset", status_code=204)
+def reset(body: ResetBody, request: Request, db: Session = Depends(get_db)) -> None:
+    """Finish an admin-assisted password recovery with the one-time code the admin gave the student."""
+    check_origin(request)
+    phone = normalize_phone(body.phone) or "bad"
+    if not (rate_limit(db, f"reset:{phone}", 5, 600) and rate_limit(db, f"resetip:{client_ip(request)}", 20, 600)):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    try:
+        ident.reset_password(db, body.phone, body.code, body.new_password)
+    except ident.SignupError as e:
+        db.commit()  # keep the rate-limit event
+        raise HTTPException(422, e.message)
 
 
 @router.post("/auth/logout", status_code=204)

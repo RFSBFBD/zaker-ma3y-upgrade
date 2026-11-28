@@ -33,6 +33,7 @@ class User(Base):
     quota_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # admin override of the default quota
     my_subjects: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)  # library subject tags the student follows; None = never chosen
     ai_limits: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)  # admin override: {requests, tokens, blocked}; None = global defaults
+    signup_ip_hash: Mapped[str | None] = mapped_column(String(16), nullable=True)  # short salted-free hash of the signup IP; only used for the admin same-network signal
     created_at: Mapped[datetime] = _ts()
 
 
@@ -411,4 +412,15 @@ class StudyTask(Base):
     minutes: Mapped[int] = mapped_column(Integer, default=30)
     kind: Mapped[str] = mapped_column(String(10), default="manual")  # manual | auto | weak | final
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = _ts()
+
+
+class PasswordReset(Base):
+    """Admin-issued one-time code for a student who forgot the password. Only a hash is stored."""
+    __tablename__ = "password_resets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = _ts()

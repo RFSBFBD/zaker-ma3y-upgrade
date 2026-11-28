@@ -8,6 +8,7 @@ const admin = () => inject(Api).me()?.user.role === 'admin' ? true : inject(Rout
 
 export const routes: Routes = [
   { path: 'دخول', canActivate: [guest], loadComponent: () => import('./pages/auth').then(m => m.LoginPage) },
+  { path: 'نسيت-كلمة-السر', canActivate: [guest], loadComponent: () => import('./pages/auth').then(m => m.ForgotPage) },
   { path: 'تسجيل', canActivate: [guest], loadComponent: () => import('./pages/auth').then(m => m.SignupPage) },
   { path: '', canActivate: [authed], loadComponent: () => import('./pages/home').then(m => m.HomePage) },
   { path: 'محاضرة/:id', canActivate: [authed], loadComponent: () => import('./pages/lecture').then(m => m.LecturePage) },

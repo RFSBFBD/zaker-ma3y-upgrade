@@ -71,10 +71,16 @@ def update_settings(body: SettingsBody, db: Session = Depends(get_db), admin: Us
 @router.get("/users")
 def users(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> list[dict]:
     out = []
-    for u in db.scalars(select(User).where(User.role != "deleted").order_by(User.id.desc()).limit(200)):
+    rows = list(db.scalars(select(User).where(User.role != "deleted").order_by(User.id.desc()).limit(200)))
+    net: dict[str, int] = {}
+    for u in rows:
+        if u.signup_ip_hash:
+            net[u.signup_ip_hash] = net.get(u.signup_ip_hash, 0) + 1
+    for u in rows:
         a = access.get_access(db, u)
         out.append({"id": u.id, "name": u.name, "phone": u.phone, "faculty_id": u.faculty_id, "level": u.level, "role": u.role,
-                    "access": a.state, "days_left": a.days_left, "reason": a.reason,
+                    "access": a.state, "days_left": a.days_left, "reason": a.reason, "ai_limits": u.ai_limits,
+                    "same_network_signups": net.get(u.signup_ip_hash, 0) if u.signup_ip_hash else 0,
                     "quota_bytes": storage.quota_bytes(db, u), **storage.usage(db, u.id)})
     return out
 
@@ -93,6 +99,17 @@ def activate(uid: int, body: DaysBody, db: Session = Depends(get_db), admin: Use
     access.activate(db, _user(db, uid), body.days)
     _audit(db, admin, "user_activated", {"user_id": uid, "days": body.days})
     return {"ok": True}
+
+
+@router.post("/users/{uid}/reset-code")
+def reset_code(uid: int, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    """Admin-assisted password recovery. The code is shown once to the admin, who passes it to the student."""
+    from ..identity import service as ident
+    u = _user(db, uid)
+    code = ident.issue_reset_code(db, u)
+    _audit(db, admin, "reset_code_issued", {"user_id": uid})
+    db.commit()
+    return {"code": code, "expires_in_min": ident.RESET_TTL_MIN}
 
 
 @router.post("/users/{uid}/lock")

@@ -84,6 +84,18 @@ def tasks(db: Session = Depends(get_db), user: User = Depends(current_user)) -> 
     return {"today": today.isoformat(), "tasks": v, "overdue": sum(1 for x in v if x["overdue"]), "done": sum(1 for x in v if x["done"]), "total": len(v)}
 
 
+@router.get("/reminders")
+def reminders(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """What to show as an in-app reminder: counts only (open tasks due today, overdue, flashcards due) and up to 3 titles.
+    There is no push, WhatsApp or SMS: the reminder appears when the student opens the app."""
+    from ..models import Flashcard
+    today = _today()
+    open_rows = db.scalars(select(StudyTask).where(StudyTask.user_id == user.id, StudyTask.done_at.is_(None), StudyTask.due_date <= today).order_by(StudyTask.due_date, StudyTask.priority.desc(), StudyTask.id)).all()
+    cards = db.scalar(select(func.count()).select_from(Flashcard).where(Flashcard.user_id == user.id, Flashcard.due_at <= datetime.now(timezone.utc))) or 0
+    return {"today": sum(1 for t in open_rows if t.due_date == today), "overdue": sum(1 for t in open_rows if t.due_date < today),
+            "cards_due": cards, "titles": [t.title for t in open_rows[:3]]}
+
+
 @router.post("/tasks")
 def add_task(body: TaskBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
     if body.subject_id is not None:

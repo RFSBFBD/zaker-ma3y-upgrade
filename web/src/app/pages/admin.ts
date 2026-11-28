@@ -28,7 +28,7 @@ const LABELS: Record<string, string> = {
   imports: [FormsModule, RouterLink, T],
   styles: [`
     .item{display:grid;gap:.35rem;padding:.85rem 0;border-top:1px solid var(--line)} .item:first-of-type{border-top:0}
-    .nm{font-weight:700} .acts{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+    .nm{font-weight:700} label.chk{display:flex;align-items:center;gap:.4rem} label.chk input{width:1.1rem;height:1.1rem} .acts{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
     input.q{width:6.5rem;border:1.5px solid var(--line);border-radius:10px;padding:.4rem;min-height:36px}
     .set{display:grid;grid-template-columns:minmax(0,1fr) 8rem;gap:.4rem .8rem;align-items:center}
     .set input{border:1.5px solid var(--line);border-radius:10px;padding:.4rem;min-height:40px}
@@ -75,6 +75,17 @@ const LABELS: Record<string, string> = {
           <input class="q" type="number" min="1" max="5000" [(ngModel)]="quota[u.id]" [placeholder]="'م.ب' | t:'MB'" [attr.aria-label]="'الحصة بالميجا' | t:'Quota in MB'" dir="ltr">
           <button class="btn small ghost" (click)="setQuota(u.id)">{{ 'حفظ الحصة' | t:'Save quota' }}</button>
         </div>
+        @if (u.same_network_signups > 2) { <div class="small muted" [attr.data-samenet]="u.id">{{ 'اتسجل من نفس الشبكة مع' | t:'Signed up from the same network as' }} {{ u.same_network_signups - 1 }} {{ 'حسابات تانية. مجرد إشارة، ممكن يكون واي فاي مشترك.' | t:'other accounts. A signal only, it may be shared Wi-Fi.' }}</div> }
+        <div class="acts"><button class="btn small ghost" [attr.data-reset]="u.id" (click)="resetCode(u.id)">{{ 'كود استرجاع كلمة السر' | t:'Password recovery code' }}</button>
+          @if (codes[u.id]) { <b dir="ltr" class="pill ok" [attr.data-code]="u.id">{{ codes[u.id] }}</b> <span class="small muted">{{ 'صالح ساعة، مرة واحدة. ادّيه للطالب بنفسك.' | t:'Valid 1 hour, single use. Give it to the student yourself.' }}</span> }</div>
+        <details class="small" [attr.data-ailim]="u.id" style="margin-top:.4rem"><summary>{{ 'حدود الذكاء الاصطناعي للطالب ده' | t:'AI limits for this student' }}@if (u.ai_limits) { <span class="pill warn">{{ u.ai_limits.blocked ? ('موقوف' | t:'Blocked') : ('مخصص' | t:'Custom') }}</span> }</summary>
+          <p class="muted">{{ 'الخانة الفاضية = الحد العام. الحد ده بيمشي على الطالب ده بس.' | t:'Empty = the global default. Applies to this student only.' }}</p>
+          <div class="acts">
+            <label>{{ 'طلبات في اليوم' | t:'Requests per day' }} <input class="q" type="number" min="0" max="100000" [(ngModel)]="lim[u.id].requests" dir="ltr"></label>
+            <label>{{ 'توكن في اليوم' | t:'Tokens per day' }} <input class="q" type="number" min="0" max="100000000" [(ngModel)]="lim[u.id].tokens" dir="ltr"></label>
+            <label class="chk"><input type="checkbox" [(ngModel)]="lim[u.id].blocked"> {{ 'وقف الـ AI لهذا الطالب' | t:'Block AI for this student' }}</label>
+            <button class="btn small teal" (click)="saveLim(u.id)">{{ 'حفظ الحدود' | t:'Save limits' }}</button>
+          </div></details>
       </div>
     }
   </section>
@@ -133,7 +144,7 @@ export class AdminPage implements OnInit {
   items = signal<any[]>([]); facs = signal<{ id: string; name: string }[]>([]); libMsg = signal('');
   licences: [string, string][] = [['CC0-1.0', 'CC0 1.0'], ['PD', 'Public domain'], ['CC-BY-4.0', 'CC BY 4.0'], ['CC-BY-3.0', 'CC BY 3.0'], ['CC-BY-SA-4.0', 'CC BY-SA 4.0'], ['CC-BY-SA-3.0', 'CC BY-SA 3.0'], ['CC-BY-SA-2.1-JP', 'CC BY-SA 2.1 Japan']];
   lib: any = { title: '', all: false, facs: {}, subjects: '', author: '', source_url: '', license: 'CC-BY-SA-4.0', attribution: '' }; files: { preview?: File; model?: File } = {};
-  err = signal(''); msg = signal(''); vals: Record<string, string> = {}; quota: Record<number, number | null> = {}; aiOn = true; mbv = mb;
+  err = signal(''); msg = signal(''); vals: Record<string, string> = {}; quota: Record<number, number | null> = {}; codes: Record<number, string> = {}; lim: Record<number, { requests: number | null; tokens: number | null; blocked: boolean }> = {}; aiOn = true; mbv = mb;
   keys(o: any) { return Object.keys(o.setting_defaults).filter(k => k !== 'ai_enabled' && !k.startsWith('ai_off_') && !k.startsWith('ai_daily_')); }
   label(k: string) { return (this.prefs.lang() === 'en' ? LABELS_EN[k] : undefined) ?? LABELS[k] ?? k; }
   qreqs = signal<{ id: number; name: string; phone: string; note: string }[]>([]);
@@ -145,7 +156,9 @@ export class AdminPage implements OnInit {
       const o: any = await this.api.admin('GET', '/overview'); this.ov.set(o);
       this.vals = Object.fromEntries(Object.keys(o.setting_defaults).map(k => [k, String(o.settings[k] ?? o.setting_defaults[k])]));
       this.aiOn = this.vals['ai_enabled'] !== '0';
-      this.users.set(await this.api.admin<any[]>('GET', '/users'));
+      const us = await this.api.admin<any[]>('GET', '/users');
+      this.lim = Object.fromEntries(us.map(u => [u.id, { requests: u.ai_limits?.requests ?? null, tokens: u.ai_limits?.tokens ?? null, blocked: !!u.ai_limits?.blocked }]));
+      this.users.set(us);
       this.runs.set(await this.api.admin<any[]>('GET', '/runs'));
       this.items.set(await this.api.admin<any[]>('GET', '/library'));
       this.facs.set((await this.api.meta()).faculties.filter(f => !f.free_text));
@@ -156,9 +169,11 @@ export class AdminPage implements OnInit {
     try { await this.api.admin('PUT', '/settings', { values: { ...Object.fromEntries(Object.entries(this.vals).filter(([k]) => !k.startsWith('ai_off_') && !k.startsWith('ai_daily_'))), ai_enabled: this.aiOn ? '1' : '0' } }); this.msg.set('اتحفظ'); }
     catch (e) { this.msg.set(''); this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
   }
+  async saveLim(id: number) { this.err.set(''); const l = this.lim[id]; try { await this.api.admin('PUT', `/ai/students/${id}/limits`, { requests: l.requests || null, tokens: l.tokens || null, blocked: !!l.blocked }); this.msg.set('اتحفظت حدود الـ AI.'); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
   async setQuota(id: number) { this.err.set(''); try { await this.api.admin('POST', `/users/${id}/quota`, { mb: this.quota[id] ?? null }); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'القيمة مش مقبولة'); } }
   async trace(id: number) { this.err.set(''); try { this.steps.set(await this.api.admin('GET', `/runs/${id}`)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
   async approve(id: number) { this.err.set(''); try { await this.api.admin('POST', `/runs/${id}/approve`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مش ممكن الموافقة على التشغيل ده'); } }
+  async resetCode(id: number) { this.err.set(''); try { const r = await this.api.admin<{ code: string }>('POST', `/users/${id}/reset-code`, {}); this.codes[id] = r.code; this.msg.set('اتعمل كود استرجاع.'); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
   async act(id: number, a: string, b?: object) { this.err.set(''); try { await this.api.admin('POST', `/users/${id}/${a}`, b ?? {}); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
 
   pick(e: Event, k: 'preview' | 'model') { this.files[k] = (e.target as HTMLInputElement).files?.[0]; }
