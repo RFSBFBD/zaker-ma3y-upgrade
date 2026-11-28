@@ -76,8 +76,9 @@ const LABELS: Record<string, string> = {
           <button class="btn small ghost" (click)="setQuota(u.id)">{{ 'حفظ الحصة' | t:'Save quota' }}</button>
         </div>
         @if (u.same_network_signups > 2) { <div class="small muted" [attr.data-samenet]="u.id">{{ 'اتسجل من نفس الشبكة مع' | t:'Signed up from the same network as' }} {{ u.same_network_signups - 1 }} {{ 'حسابات تانية. مجرد إشارة، ممكن يكون واي فاي مشترك.' | t:'other accounts. A signal only, it may be shared Wi-Fi.' }}</div> }
-        <div class="acts"><button class="btn small ghost" [attr.data-reset]="u.id" (click)="resetCode(u.id)">{{ 'كود استرجاع كلمة السر' | t:'Password recovery code' }}</button>
-          @if (codes[u.id]) { <b dir="ltr" class="pill ok" [attr.data-code]="u.id">{{ codes[u.id] }}</b> <span class="small muted">{{ 'صالح ساعة، مرة واحدة. ادّيه للطالب بنفسك.' | t:'Valid 1 hour, single use. Give it to the student yourself.' }}</span> }</div>
+        <div class="acts"><button class="btn small ghost" [attr.data-reset]="u.id" [disabled]="!!u.reset_active_until || !!codes[u.id]" (click)="resetCode(u.id)">{{ 'كود استرجاع كلمة السر' | t:'Password recovery code' }}</button>
+          @if (u.reset_active_until && !codes[u.id]) { <span class="small muted" [attr.data-resetactive]="u.id">{{ 'فيه كود شغال لحد' | t:'An active code exists until' }} {{ u.reset_active_until.slice(11,16) }} UTC. {{ 'الكود بيظهر مرة واحدة بس.' | t:'The code is shown only once.' }}</span> }
+          @if (codes[u.id]) { <b dir="ltr" class="pill ok" [attr.data-code]="u.id">{{ codes[u.id] }}</b> <span class="small muted">{{ 'صالح 30 دقيقة، مرة واحدة. كلّم الطالب وادّيه الكود بنفسك.' | t:'Valid 30 minutes, single use. Contact the student and give it yourself.' }}</span> }</div>
         <details class="small" [attr.data-ailim]="u.id" style="margin-top:.4rem"><summary>{{ 'حدود الذكاء الاصطناعي للطالب ده' | t:'AI limits for this student' }}@if (u.ai_limits) { <span class="pill warn">{{ u.ai_limits.blocked ? ('موقوف' | t:'Blocked') : ('مخصص' | t:'Custom') }}</span> }</summary>
           <p class="muted">{{ 'الخانة الفاضية = الحد العام. الحد ده بيمشي على الطالب ده بس.' | t:'Empty = the global default. Applies to this student only.' }}</p>
           <div class="acts">
@@ -173,7 +174,7 @@ export class AdminPage implements OnInit {
   async setQuota(id: number) { this.err.set(''); try { await this.api.admin('POST', `/users/${id}/quota`, { mb: this.quota[id] ?? null }); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'القيمة مش مقبولة'); } }
   async trace(id: number) { this.err.set(''); try { this.steps.set(await this.api.admin('GET', `/runs/${id}`)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
   async approve(id: number) { this.err.set(''); try { await this.api.admin('POST', `/runs/${id}/approve`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مش ممكن الموافقة على التشغيل ده'); } }
-  async resetCode(id: number) { this.err.set(''); try { const r = await this.api.admin<{ code: string }>('POST', `/users/${id}/reset-code`, {}); this.codes[id] = r.code; this.msg.set('اتعمل كود استرجاع.'); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
+  async resetCode(id: number) { this.err.set(''); try { const r = await this.api.admin<{ code: string }>('POST', `/users/${id}/reset-code`, {}); this.codes[id] = r.code; this.msg.set('اتعمل كود استرجاع.'); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
   async act(id: number, a: string, b?: object) { this.err.set(''); try { await this.api.admin('POST', `/users/${id}/${a}`, b ?? {}); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
 
   pick(e: Event, k: 'preview' | 'model') { this.files[k] = (e.target as HTMLInputElement).files?.[0]; }

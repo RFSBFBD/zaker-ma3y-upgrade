@@ -126,5 +126,5 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 ## Phase 5 (free-tier items)
 - Per-student AI limits screen: done, tested (backend + Chrome 390px).
 - Plan reminders: in-app card only (no push); backend test + Chrome journey.
-- Password recovery: admin-assisted one-time code (8 digits, 1h, single use, rate-limited, sessions revoked). Automatic delivery by SMS/WhatsApp/email NOT built (needs a channel decision).
+- Password recovery: admin-assisted one-time code (8 digits, 30 min, single use, no new code while one is still valid (used or expired frees it), shown once on the admin page and handed over manually by the admin, rate-limited, sessions revoked). Automatic delivery is intentionally not built (user decision: manual).
 - Repeat-trial prevention: PARTIAL. Existing unique phone + tombstone + signup IP rate limit; new admin-only same-network signal (no blocking). Real prevention needs phone verification, NOT built.

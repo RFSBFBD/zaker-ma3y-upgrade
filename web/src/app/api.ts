@@ -140,6 +140,7 @@ const MESSAGES: Record<string, string> = {
   current_password_wrong: 'كلمة السر الحالية غلط.', confirm_phrase: 'اكتب «احذف حسابي» بالظبط للتأكيد.', admin_cannot_self_delete: 'حساب الأدمن مش بيتمسح من هنا.',
   whatsapp_number_invalid: 'رقم واتساب لازم يكون أرقام بس مع كود الدولة، من غير + أو مسافات.', bad_origin: 'الطلب جه من مصدر مش مسموح. حدّث الصفحة وجرب تاني.', not_ready: 'المحاضرة لسه مخلصتش. استنى لما تجهز.',
   reset_code_invalid: 'الكود غلط أو منتهي أو اتستخدم قبل كده. اطلب كود جديد.',
+  reset_code_active: 'فيه كود لسه شغال للطالب ده. استنى لحد ما يتستخدم أو ينتهي (30 دقيقة).',
   invalid_credentials: 'رقم الموبايل أو كلمة السر غلط.',
   rate_limited: 'محاولات كتير. استنى شوية وجرب تاني.',
   unauthenticated: 'سجل دخول الأول.',

@@ -145,17 +145,23 @@ def change_password(db: Session, user: User, current_password: str, new_password
     db.flush()
 
 
-RESET_TTL_MIN = 60
+RESET_TTL_MIN = 30
+
+
+def active_reset(db: Session, user: User):
+    from ..models import PasswordReset
+    return db.scalar(select(PasswordReset).where(PasswordReset.user_id == user.id, PasswordReset.used_at.is_(None), PasswordReset.expires_at > datetime.now(timezone.utc)))
 
 
 def issue_reset_code(db: Session, user: User) -> str:
-    """Admin-assisted recovery: an 8-digit single-use code valid for an hour. Earlier unused codes stop working."""
+    """Admin-assisted recovery: an 8-digit single-use code valid for 30 minutes. A new one cannot be issued while the
+    previous one is still valid; it is freed when the code is used or expires."""
     import secrets
     from datetime import timedelta
     from ..models import PasswordReset
     now_ = datetime.now(timezone.utc)
-    for r in db.scalars(select(PasswordReset).where(PasswordReset.user_id == user.id, PasswordReset.used_at.is_(None))):
-        r.used_at = now_
+    if active_reset(db, user):
+        raise SignupError("reset_code_active")
     code = f"{secrets.randbelow(10**8):08d}"
     db.add(PasswordReset(user_id=user.id, code_hash=sha256(f"{user.id}:{code}"), expires_at=now_ + timedelta(minutes=RESET_TTL_MIN)))
     db.flush()

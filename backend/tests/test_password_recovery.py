@@ -20,7 +20,7 @@ def test_admin_issues_code_student_resets_once_and_old_sessions_end(db):
     ac, ah = login("01280001001"); sc, sh = login("01280001002")
     assert sc.post(f"/api/admin/users/{u.id}/reset-code", headers=sh).status_code == 403          # students cannot issue codes
     r = ac.post(f"/api/admin/users/{u.id}/reset-code", headers=ah); assert r.status_code == 200
-    code = r.json()["code"]; assert len(code) == 8 and code.isdigit()
+    code = r.json()["code"]; assert len(code) == 8 and code.isdigit() and r.json()["expires_in_min"] == 30
     row = db.scalar(select(PasswordReset).where(PasswordReset.user_id == u.id)); assert code not in row.code_hash   # only a hash is stored
     log = db.scalars(select(AuditLog).where(AuditLog.action == "reset_code_issued")).all()
     assert log and all(code not in str(a.detail) for a in log)
@@ -37,8 +37,10 @@ def test_new_code_cancels_old_expired_code_and_unknown_phone_look_the_same(db):
     make_user(db, phone="01280002001", role="admin"); u = make_user(db, phone="01280002002")
     ac, ah = login("01280002001")
     c1 = ac.post(f"/api/admin/users/{u.id}/reset-code", headers=ah).json()["code"]
-    c2 = ac.post(f"/api/admin/users/{u.id}/reset-code", headers=ah).json()["code"]
-    assert _reset("01280002002", c1).status_code == 422 and _reset("01280002002", c2).status_code == 204
+    blocked = ac.post(f"/api/admin/users/{u.id}/reset-code", headers=ah)
+    assert blocked.status_code == 409 and blocked.json()["detail"] == "reset_code_active"     # no second code while one is valid
+    assert next(x for x in ac.get("/api/admin/users").json() if x["id"] == u.id)["reset_active_until"]
+    assert _reset("01280002002", c1).status_code == 204                                         # using it frees the slot
     c3 = ac.post(f"/api/admin/users/{u.id}/reset-code", headers=ah).json()["code"]
     for r in db.scalars(select(PasswordReset).where(PasswordReset.user_id == u.id, PasswordReset.used_at.is_(None))):
         r.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
@@ -62,3 +64,13 @@ def test_same_network_signups_are_counted_for_admin_only_as_a_signal(db):
     us = {u["phone"]: u for u in ac.get("/api/admin/users").json()}
     assert all(us[f"0128000410{i}"]["same_network_signups"] >= 3 for i in range(3))
     assert all(u.status != "locked" for u in db.scalars(select(User)).all() if u.phone.startswith("0128000410"))   # signal only, nothing blocked
+
+
+def test_expiry_frees_the_slot_and_code_lives_30_minutes(db):
+    make_user(db, phone="01280005001", role="admin"); u = make_user(db, phone="01280005002")
+    ac, ah = login("01280005001")
+    ac.post(f"/api/admin/users/{u.id}/reset-code", headers=ah)
+    row = db.scalar(select(PasswordReset).where(PasswordReset.user_id == u.id))
+    assert 29 * 60 <= (row.expires_at - row.created_at).total_seconds() <= 31 * 60
+    row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1); db.commit()
+    assert ac.post(f"/api/admin/users/{u.id}/reset-code", headers=ah).status_code == 200

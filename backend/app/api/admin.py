@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..access import service as access
+from ..identity import service as ident_service
 from ..core.config import DEFAULT_SETTINGS, get_settings
 from ..core.settings_store import all_settings, set_setting
 from ..jobs.queue import enqueue
@@ -80,6 +81,7 @@ def users(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> l
         a = access.get_access(db, u)
         out.append({"id": u.id, "name": u.name, "phone": u.phone, "faculty_id": u.faculty_id, "level": u.level, "role": u.role,
                     "access": a.state, "days_left": a.days_left, "reason": a.reason, "ai_limits": u.ai_limits,
+                    "reset_active_until": (lambda r: r.expires_at.isoformat() if r else None)(ident_service.active_reset(db, u)),
                     "same_network_signups": net.get(u.signup_ip_hash, 0) if u.signup_ip_hash else 0,
                     "quota_bytes": storage.quota_bytes(db, u), **storage.usage(db, u.id)})
     return out
@@ -106,7 +108,10 @@ def reset_code(uid: int, db: Session = Depends(get_db), admin: User = Depends(ad
     """Admin-assisted password recovery. The code is shown once to the admin, who passes it to the student."""
     from ..identity import service as ident
     u = _user(db, uid)
-    code = ident.issue_reset_code(db, u)
+    try:
+        code = ident.issue_reset_code(db, u)
+    except ident.SignupError as e:
+        raise HTTPException(409, e.message)
     _audit(db, admin, "reset_code_issued", {"user_id": uid})
     db.commit()
     return {"code": code, "expires_in_min": ident.RESET_TTL_MIN}
