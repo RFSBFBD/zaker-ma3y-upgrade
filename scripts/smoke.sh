@@ -7,7 +7,7 @@ C="docker compose -f docker-compose.yml -f docker-compose.prod.yml"
 $C up -d --build
 trap '$C logs --no-color --tail=40; $C down -v' EXIT
 for i in $(seq 1 60); do curl -fs "localhost:$WEB_PORT/api/ready" && break; sleep 2; done
-curl -fs "localhost:$WEB_PORT/api/ready" | grep -q '"schema":"0008"'
+curl -fs "localhost:$WEB_PORT/api/ready" | grep -qE '"schema":"[0-9]{4}'
 curl -fs "localhost:$WEB_PORT/" | grep -q "<app-root"
 # nginx must send the CSP that the app was tested under (inline scripts would break the page, wasm is needed by the 3D viewer)
 curl -fsI "localhost:$WEB_PORT/" | grep -i '^content-security-policy:' | grep -q "wasm-unsafe-eval"

@@ -289,7 +289,7 @@ class LibraryItem(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     faculties: Mapped[list[str]] = mapped_column(JSONB, default=list)  # faculty ids this item is shared with, or ["*"] for all; one stored item, many faculties
     subjects: Mapped[list[str]] = mapped_column(JSONB, default=list)   # subject tags (anatomy, histology, pharmacology...), shared across faculties
-    pack_key: Mapped[str | None] = mapped_column(String(80), unique=True, nullable=True)  # set for items loaded from the built-in pack
+    pack_key: Mapped[str | None] = mapped_column(String(80), unique=True, index=True, nullable=True)  # set for items loaded from the built-in pack
     pack_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     topic: Mapped[str] = mapped_column(String(60), default="")
     title: Mapped[str] = mapped_column(String(120))
