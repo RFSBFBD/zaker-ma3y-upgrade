@@ -26,3 +26,12 @@ Harness note: tests/demo harness passes the real provider only when MSP_GEMINI_A
 - Admin "Test connection" in Chrome with the real key: "connection works". The key did not appear in the page DOM.
 - Audio transcription with a real model: NOT tested (no text-to-speech tool here to make fictional speech).
 - Total real calls: roughly 60 (estimate, several reruns).
+
+## Fixes after the real runs (phases 1, 3 and 4)
+- Gemini prompt: the base policy told the model to stay clearly an AI and to adapt to the student's faculty, so it wrote "I am an AI" at the start of answers, quiz questions and explanations, and once "for dental students". The policy now says the interface shows that, and forbids self-introduction and naming the faculty. Quiz MCQ pass rate with the real model went from 2/6 to 5/6 in a small probe, mostly because that sentence made outputs invalid.
+- Support check: question words and joined prefixes (و, ب, ف, ال) no longer count as content, so a correct paraphrase is not refused for them. Unrelated claims still fail (tests).
+- Grouping nodes of the content map (no words of their own) now retrieve through their child nodes.
+- Case questions are checked on the correct option plus the explanation (the scenario is invented by design). Real probe: case 4/6; the two refusals were "challenge" level questions that infer beyond the lecture text, which the gate cannot verify.
+- Video links: a timed line now starts its own segment, so the link for the GFR answer opens at 2:10 (&t=130s) and not 0:00. Checked in Chrome with the real AI.
+- AI cards through the UI in Chrome: 3 cards saved. Quiz in Chrome: case (challenge and auto) answered; true/false once refused by the gate in that run.
+Probe script: backend/tests/real_probe_manual.py (not part of the suite).

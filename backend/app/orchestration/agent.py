@@ -406,6 +406,11 @@ def t_retrieve_concept(c: Ctx) -> dict[str, Any]:
     if concept not in concepts_of(c.lecture):
         raise StepFailed("unknown_concept")
     hits = retrieve(c.segs, concept, 3)
+    if not hits:  # a grouping node ("hormonal control") has no words of its own in the text: look under its child nodes
+        nodes = ((c.lecture.pack or {}).get("map") or {}).get("nodes") or []
+        ids = {n.get("id") for n in nodes if n.get("label") == concept}
+        kids = " ".join(str(n.get("label", "")) for n in nodes if n.get("parent") in ids)
+        hits = retrieve(c.segs, kids, 3) if kids else []
     if not hits:
         raise Abstain("nothing_retrieved")
     return {"hits": [h.n for h in hits]}
@@ -437,7 +442,10 @@ def t_verify_quiz(c: Ctx) -> dict[str, Any]:
         raise Abstain("invalid_quiz")
     by_n = {s.n: s for s in c.segs}
     cited = [by_n[n] for n in q["cites"] if n in by_n]
-    ratio = support_ratio(q["question"] + " " + q["options"][q["answer_idx"]], cited)
+    # A case question is a short invented scenario by design, so its story words are not in the lecture. For that type the
+    # support is judged on the correct option plus the explanation, which must restate the lecture. Other types check the question.
+    claim = (q["options"][q["answer_idx"]] + " " + q.get("explanation", "")) if c.state.get("qtype") == "case" else q["question"] + " " + q["options"][q["answer_idx"]]
+    ratio = support_ratio(claim, cited)
     if ratio < 0.4:  # stricter than answers: a question invented from nothing must not pass (heuristic, not proof)
         raise Abstain("no_lexical_support")
     return {"support": round(ratio, 3)}

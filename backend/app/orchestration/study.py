@@ -13,12 +13,16 @@ class Segment:
     text: str
 
 
+_TIMED = re.compile(r"^\[?(?:\d{1,2}:)?\d{1,2}:\d{2}\]?\s")
+
+
 def segment_transcript(text: str, target: int = 350, max_segments: int = 400) -> list[Segment]:
     parts = [p.strip() for p in re.split(r"\n{2,}|(?<=[.!؟?])\s+", text.replace("\r", "").strip()) if p.strip()]
     segs: list[str] = []
     cur = ""
     for p in parts:
-        if cur and len(cur) + 1 + len(p) > target:
+        # a timed line (m:ss) always starts its own segment, so a citation's video link opens at that minute and not at an earlier one
+        if cur and (len(cur) + 1 + len(p) > target or _TIMED.match(p)):
             segs.append(cur)
             cur = p
         else:
@@ -35,14 +39,22 @@ def numbered(segs: list[Segment]) -> str:
 _DIACRITICS = re.compile("[\u064B-\u0652\u0640]")
 
 
+# Question words and function words carry no content. Leaving them out makes the support check (and retrieval) about the
+# content words, so a correct paraphrase is not refused only because of "ما هي" or "في". Normalised spelling (see tokenize).
+_STOP = set("""ما ماذا هي هو هم هن في من الي الى على عن التي الذي الذين كما هذا هذه ذلك تلك هناك او ثم لا ان انه انها كان كانت يكون تكون
+بين عند حتي حيث اذا اي كل بعض مع قد لم لن ولا وهو وهي كيف لماذا متي اين هل بعد قبل خلال عبر يتم تتم يمكن""".split())
+
+
 def tokenize(s: str) -> list[str]:
     s = _DIACRITICS.sub("", s.lower())
     s = re.sub("[أإآ]", "ا", s).replace("ى", "ي").replace("ة", "ه")
     out = []
     for t in re.split(r"[^\w]+", s):
-        if t.startswith("ال") and len(t) > 4:
-            t = t[2:]
-        if len(t) >= 2:
+        for pre in ("وبال", "وال", "بال", "فال", "كال", "لل", "ال"):
+            if t.startswith(pre) and len(t) > len(pre) + 2:
+                t = t[len(pre):]
+                break
+        if len(t) >= 2 and t not in _STOP:
             out.append(t)
     return out
 
@@ -217,7 +229,7 @@ def parse_external(raw: str) -> dict | None:
 
 
 class QuizOut(BaseModel):
-    question: str = Field(min_length=8, max_length=500)
+    question: str = Field(min_length=8, max_length=800)  # a case question holds a short scenario
     options: list[str]
     answer_idx: int
     explanation: str = Field(default="", max_length=800)
