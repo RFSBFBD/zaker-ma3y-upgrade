@@ -192,7 +192,7 @@ def usage(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> d
             alerts.append({"code": "rotate_key", "provider": pr.name, "age_days": age})
     return {"alerts": alerts, "latency": latency, "errors": [{"error": e, "count": n} for e, n in errs],
             "recent_errors": [{"at": r[0].isoformat(), "task": r[1], "provider": r[2], "model": r[3], "ms": r[4], "error": r[5]} for r in recent],
-            "today": tot(day), "month": tot(month), "by_service": group(L.kind), "by_model": group(L.model), "by_student": group(L.user_id)}
+            "today": tot(day), "month": tot(month), "by_service": group(L.kind), "by_model": group(L.model), "by_student": [{**r, "name": (db.get(User, r["key"]).name if r["key"] and db.get(User, r["key"]) else "")} for r in group(L.user_id)]}
 
 
 class LimitsBody(BaseModel):

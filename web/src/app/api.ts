@@ -102,6 +102,7 @@ export class Api {
   quiz(id: number, concept: string, opts: { qtype?: string; difficulty?: string | null; count?: number } = {}) { return this.call<Quiz | { items: Quiz[]; requested: number }>('POST', `/api/lectures/${id}/quiz`, { concept, request_id: crypto.randomUUID(), qtype: opts.qtype ?? 'mcq', difficulty: opts.difficulty || null, count: opts.count ?? 1 }); }
   summary(id: number, mode: string, depth: string, lang = '') { return this.call<{ content: string; cites: number[]; abstained: boolean; mode: string; depth: string }>('POST', `/api/lectures/${id}/summary`, { mode, depth, lang, request_id: crypto.randomUUID() }); }
   answerQuiz(qid: number, choice: number) { return this.call<{ correct: boolean; answer_idx: number; explanation: string; cites: number[] }>('POST', `/api/quiz/${qid}/answer`, { choice }); }
+  aiUsage() { return this.call<AiUsage>('GET', '/api/ai-usage'); }
   storage() { return this.call<any>('GET', '/api/storage'); }
   notes(f: { q?: string; tag?: string } = {}) { const p = new URLSearchParams(); if (f.q) p.set('q', f.q); if (f.tag) p.set('tag', f.tag); const qs = p.toString(); return this.call<NoteCard[]>('GET', '/api/notes' + (qs ? '?' + qs : '')); }
   noteTags() { return this.call<{ tag: string; count: number }[]>('GET', '/api/notes/tags'); }
@@ -198,6 +199,7 @@ export interface LibItem { id: number; title: string; title_en: string; kind: 'i
 export interface FlashCard { id: number; front: string; back: string; lecture_id: number | null; source: string; reps: number; interval_days: number; due_at: string }
 export interface SceneObj { id: string; type: 'stroke' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'frame' | 'comment' | 'model3d' | 'image'; x: number; y: number; w: number; h: number; color: string; text?: string; points?: number[][]; item_id?: number | null; image_id?: number | null; z?: 'above' | 'below'; replies?: Reply[]; resolved?: boolean }
 export interface Reply { id: string; text: string; at: string }
+export interface AiUsage { requests_used: number; requests_limit: number | null; tokens_used: number; tokens_limit: number | null; blocked: boolean; trial_questions_left: number | null; answers_from_cache_today: number; resets_at: string; ai_enabled: boolean }
 export interface ChatList { active: number; chats: { id: number; title: string; count: number }[] }
 export interface NoteCard { scene?: SceneObj[]; id: number; title: string; body: string; tags?: string[]; lecture_id: number | null; updated_at: string; images: NoteImg[] }
 

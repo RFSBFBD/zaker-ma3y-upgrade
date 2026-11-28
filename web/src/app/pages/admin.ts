@@ -7,6 +7,7 @@ import { Prefs, T } from '../i18n';
 const LABELS_EN: Record<string, string> = {
   trial_days: 'Trial days', trial_max_subjects: 'Subjects in trial', trial_total_recording_min: 'Total recording minutes in trial',
   trial_per_recording_min: 'Max recording length in trial (min)', trial_chat_questions: 'Chat questions in trial',
+  ai_daily_requests_global: 'Daily AI requests, whole platform (0 = no cap)', ai_daily_requests_per_student: 'Daily AI requests per student (0 = no cap)', ai_daily_tokens_per_student: 'Daily AI tokens per student (0 = no cap)',
   daily_global_budget_usd: 'Daily spend cap, all users ($)', user_daily_budget_usd: 'Daily spend cap per student ($)',
   approval_cost_threshold_usd: 'Any operation costing more waits for approval ($)', max_llm_calls_per_run: 'Max AI calls per run',
   max_steps_per_run: 'Max steps per run', max_upload_mb: 'Max upload size (MB)', default_quota_mb: 'Default storage per student (MB)',
@@ -16,6 +17,7 @@ const LABELS_EN: Record<string, string> = {
 const LABELS: Record<string, string> = {
   trial_days: 'أيام التجربة', trial_max_subjects: 'عدد المواد في التجربة', trial_total_recording_min: 'إجمالي دقائق التسجيل في التجربة',
   trial_per_recording_min: 'أقصى طول للتسجيل في التجربة (دقيقة)', trial_chat_questions: 'أسئلة الشات في التجربة',
+  ai_daily_requests_global: 'طلبات الذكاء الاصطناعي اليومية للمنصة كلها (0 = من غير حد)', ai_daily_requests_per_student: 'طلبات الذكاء الاصطناعي اليومية للطالب (0 = من غير حد)', ai_daily_tokens_per_student: 'استهلاك الذكاء الاصطناعي اليومي للطالب بالـ tokens (0 = من غير حد)',
   daily_global_budget_usd: 'سقف الصرف اليومي الكلي ($)', user_daily_budget_usd: 'سقف الصرف اليومي للطالب ($)',
   approval_cost_threshold_usd: 'أي عملية أغلى من ده تستنى موافقتك ($)', max_llm_calls_per_run: 'أقصى نداءات ذكاء اصطناعي في التشغيل',
   max_steps_per_run: 'أقصى خطوات في التشغيل', max_upload_mb: 'أقصى حجم رفع (م.ب)', default_quota_mb: 'المساحة الافتراضية للطالب (م.ب)',

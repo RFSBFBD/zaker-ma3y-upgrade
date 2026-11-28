@@ -33,6 +33,18 @@ import { Api, ApiError } from '../api';
       <button class="btn teal">{{ 'حفظ البيانات' | t:'Save details' }}</button>
     </form>
 
+    @if (usage(); as u) {
+      <section class="card" data-ai-usage>
+        <h2>{{ 'استهلاكي النهارده من الذكاء الاصطناعي' | t:'My AI use today' }}</h2>
+        @if (u.blocked) { <p class="err" role="alert">{{ 'الذكاء الاصطناعي متوقف على حسابك من الإدارة.' | t:'AI is switched off on your account by the admin.' }}</p> }
+        @else if (!u.ai_enabled) { <p class="note">{{ 'الذكاء الاصطناعي متوقف حاليًا من الإدارة.' | t:'AI is currently switched off by the admin.' }}</p> }
+        <p data-req>{{ 'الطلبات:' | t:'Requests:' }} <b>{{ u.requests_used }}</b>@if (u.requests_limit) { / <b>{{ u.requests_limit }}</b> ({{ 'باقي' | t:'left' }} {{ u.requests_limit - u.requests_used > 0 ? u.requests_limit - u.requests_used : 0 }}) } @else { <span class="muted">{{ '(من غير حد يومي)' | t:'(no daily limit)' }}</span> }</p>
+        @if (u.tokens_limit) { <p data-tok>{{ 'الاستهلاك:' | t:'Usage:' }} <b>{{ u.tokens_used }}</b> / <b>{{ u.tokens_limit }}</b></p> }
+        @if (u.trial_questions_left !== null) { <p data-trial>{{ 'أسئلة الشات الباقية في التجربة:' | t:'Chat questions left in the trial:' }} <b>{{ u.trial_questions_left }}</b></p> }
+        <p class="small muted">{{ 'الإجابات اللي جت من الأجوبة المحفوظة النهارده (من غير ما تتحسب عليك):' | t:'Answers served from saved answers today (not counted against you):' }} {{ u.answers_from_cache_today }} · {{ 'بيتصفّر الساعة' | t:'resets at' }} <span dir="ltr">{{ u.resets_at.slice(11, 16) }} UTC</span></p>
+      </section>
+    }
+
     <form class="card" (ngSubmit)="changePw()">
       <h2>{{ 'تغيير كلمة السر' | t:'Change password' }}</h2>
       <div class="field"><label for="cp">{{ 'كلمة السر الحالية' | t:'Current password' }}</label><input id="cp" name="cp" type="password" [(ngModel)]="cur" autocomplete="current-password"></div>
@@ -65,7 +77,9 @@ export class AccountPage implements OnInit {
   cur = ''; nw = ''; delPw = ''; delConfirm = '';
   pErr = signal(''); pOk = signal(''); wErr = signal(''); wOk = signal(''); dErr = signal(''); busy = signal(false);
   isOther() { return !!this.faculties().find(x => x.id === this.f.faculty_id)?.free_text; }
+  usage = signal<import('../api').AiUsage | null>(null);
   async ngOnInit() {
+    this.api.aiUsage().then(u => this.usage.set(u)).catch(() => undefined);
     const m = this.api.me()!; this.f = { name: m.user.name, faculty_id: m.user.faculty_id, faculty_other: '', level: m.user.level, stage: m.user.stage };
     try { const x = await this.api.meta(); this.faculties.set(x.faculties); this.stages.set(x.stages); this.levels.set(x.levels); } catch { this.pErr.set('مقدرناش نحمّل قايمة الكليات.'); }
   }

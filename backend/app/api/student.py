@@ -208,6 +208,11 @@ def message_feedback(message_id: int, body: FeedbackBody, db: Session = Depends(
     return {"ok": True, "rating": body.rating}
 
 
+@router.get("/ai-usage")
+def ai_usage(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    return budget.usage_today(db, user)
+
+
 @router.get("/storage")
 def storage_info(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
     u = storage.usage(db, user.id)

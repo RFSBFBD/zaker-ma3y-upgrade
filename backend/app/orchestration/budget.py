@@ -24,6 +24,7 @@ REASON_AR = {
     "ai_blocked": "الذكاء الاصطناعي متوقف على حسابك من الإدارة.",
     "daily_requests": "وصلت لعدد الطلبات اليومي المسموح. جرب بكرة.",
     "daily_tokens": "وصلت لحد الاستهلاك اليومي المسموح. جرب بكرة.",
+    "daily_global_requests": "الحد اليومي لطلبات الذكاء الاصطناعي في المنصة خلص. جرب بكرة.",
     "daily_user": "وصلت للحد اليومي بتاعك. جرب بكرة.",
 }
 
@@ -70,6 +71,9 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
     glob = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(LedgerEntry.created_at >= since, live)) or 0
     if glob + est_cost > get_num(db, "daily_global_budget_usd"):
         return Reservation(False, reason="daily_global")
+    g_req = int(get_num(db, "ai_daily_requests_global"))
+    if g_req and (db.scalar(select(func.count()).select_from(LedgerEntry).where(LedgerEntry.created_at >= since, live, LedgerEntry.cache_hit.is_(False))) or 0) + 1 > g_req:
+        return Reservation(False, reason="daily_global_requests")
     if access.state != "admin":
         lim = user.ai_limits or {}
         if lim.get("blocked"):
@@ -111,3 +115,26 @@ def release(db: Session, entry_id: int) -> None:
 def record_cache_hit(db: Session, user: User, kind: str, run_id: int | None) -> None:
     db.add(LedgerEntry(user_id=user.id, run_id=run_id, kind=kind, status="done", cache_hit=True, cost_usd=0))
     db.flush()
+
+
+def usage_today(db: Session, user: User, now: datetime | None = None) -> dict:
+    """What the student may see about his own AI use today: used vs limit, when it resets, and how many answers the shared cache gave him free."""
+    now = now or datetime.now(timezone.utc)
+    since = _day_start(now)
+    lim = user.ai_limits or {}
+    live = LedgerEntry.status != "released"
+    mine = (LedgerEntry.user_id == user.id, LedgerEntry.created_at >= since, live)
+    used_req = db.scalar(select(func.count()).select_from(LedgerEntry).where(*mine, LedgerEntry.cache_hit.is_(False))) or 0
+    used_tok = db.scalar(select(func.coalesce(func.sum(LedgerEntry.tokens_in + LedgerEntry.tokens_out), 0)).where(*mine, LedgerEntry.cache_hit.is_(False))) or 0
+    free = db.scalar(select(func.count()).select_from(LedgerEntry).where(*mine, LedgerEntry.cache_hit.is_(True))) or 0
+    access = get_access(db, user, now)
+    max_req = 0 if access.state == "admin" else int(lim.get("requests") or get_num(db, "ai_daily_requests_per_student"))
+    max_tok = 0 if access.state == "admin" else int(lim.get("tokens") or get_num(db, "ai_daily_tokens_per_student"))
+    trial_left = None
+    if access.state == "trial":
+        q = db.scalar(select(func.count()).select_from(LedgerEntry).where(LedgerEntry.user_id == user.id, LedgerEntry.kind == "question", live)) or 0
+        trial_left = max(0, int(get_num(db, "trial_chat_questions")) - q)
+    reset = since.replace(tzinfo=timezone.utc) + __import__("datetime").timedelta(days=1)
+    return {"requests_used": used_req, "requests_limit": max_req or None, "tokens_used": int(used_tok), "tokens_limit": max_tok or None,
+            "blocked": bool(lim.get("blocked")) and access.state != "admin", "trial_questions_left": trial_left, "answers_from_cache_today": free,
+            "resets_at": reset.isoformat(timespec="minutes"), "ai_enabled": get_setting(db, "ai_enabled") == "1"}
