@@ -1,9 +1,9 @@
-import { Component, ElementRef, OnInit, ViewChild, inject, input, output, signal, computed } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, OnDestroy, OnInit, ViewChild, inject, input, output, signal, computed } from '@angular/core';
 import { Api, ApiError, LibItem, NoteCard, NoteImg, SceneObj } from '../api';
 import { T } from '../i18n';
 import { InlineModel } from './inline-model';
 import { ModelViewer } from './model-viewer';
-import { clamp01, fitBox, moveObj, pathOf, resizeObj, thin, uid } from './scene-utils';
+import { clamp01, dist, fitBox, moveObj, pathOf, resizeObj, scaleObj, thin, uid } from './scene-utils';
 
 type Tool = 'select' | 'pen' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'frame' | 'comment';
 const MAX_LIVE = 3;
@@ -96,7 +96,7 @@ const MAX_LIVE = 3;
               }
             }
           }
-          @if (sel() === o.id && o.type !== 'stroke' && o.type !== 'arrow') { <span class="rz no-print" [attr.data-rz]="o.id" (pointerdown)="rzDown($event, o)" (pointermove)="rzMove($event, o)" (pointerup)="rzUp($event)" (pointercancel)="rzUp($event)"></span> }
+          @if (sel() === o.id) { <span class="rz no-print" [attr.data-rz]="o.id" (pointerdown)="rzDown($event, o)" (pointermove)="rzMove($event, o)" (pointerup)="rzUp($event)" (pointercancel)="rzUp($event)"></span> }
         </div>
       }
     </div>
@@ -123,7 +123,7 @@ const MAX_LIVE = 3;
     @if (view(); as v) { <nb-model-viewer [item]="v" [noteId]="card().id" (card)="changed.emit($event)" (close)="view.set(null)"></nb-model-viewer> }
     @if (ghost(); as g) { <div class="ghost" [style.left.px]="g.x" [style.top.px]="g.y"><img [src]="g.url" alt=""></div> }`,
 })
-export class NoteCanvas implements OnInit {
+export class NoteCanvas implements OnInit, AfterViewInit, OnDestroy {
   card = input.required<NoteCard>();
   changed = output<NoteCard>();
   private api = inject(Api);
@@ -214,6 +214,35 @@ export class NoteCanvas implements OnInit {
     const cur = this.objs().find(x => x.id === o.id)!; this.objs.update(l => l.map(x => x.id === o.id ? resizeObj(cur, p[0] - r.px, p[1] - r.py) : x)); r.px = p[0]; r.py = p[1];
   }
   rzUp(e: PointerEvent) { const r = this.rz; this.rz = null; if (r?.moved) this.queueSave(); }
+
+  // ----- pinch: two fingers on the board scale the object under the first finger (3D models, stickers, shapes, pen strokes)
+  private fingers = new Map<number, { x: number; y: number; id: string }>();
+  private pinch: { id: string; d0: number; base: SceneObj; ids: number[] } | null = null;
+  private pdown = (e: PointerEvent) => {
+    if (e.isPrimary) { this.fingers.clear(); this.pinch = null; }   // a lost pointerup can never leave a ghost finger behind
+    const el = (e.target as Element).closest?.('.ob') as HTMLElement | null;
+    this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, id: el?.dataset['id'] ?? '' });
+    if (this.pinch || this.fingers.size !== 2 || this.tool() !== 'select') return;
+    const [a, b] = [...this.fingers.entries()]; const id = a[1].id || b[1].id; const base = this.objs().find(o => o.id === id); if (!base) return;
+    this.push(); this.drag = null; this.rz = null; this.sel.set(id);
+    this.pinch = { id, d0: Math.max(10, dist(a[1], b[1])), base: { ...base, points: base.points?.map(p => [...p]) }, ids: [a[0], b[0]] };
+    e.stopPropagation(); e.preventDefault();            // the second finger must not start an orbit or a drag
+  };
+  private pmove = (e: PointerEvent) => {
+    const f = this.fingers.get(e.pointerId); if (f) { f.x = e.clientX; f.y = e.clientY; }
+    const p = this.pinch; if (!p || !p.ids.includes(e.pointerId)) return;
+    e.stopPropagation(); e.preventDefault();
+    const [a, b] = p.ids.map(i => this.fingers.get(i)); if (!a || !b) return;
+    const next = scaleObj(p.base, dist(a, b) / p.d0); this.objs.update(l => l.map(o => o.id === p.id ? next : o));
+  };
+  private pup = (e: PointerEvent) => {
+    this.fingers.delete(e.pointerId); const p = this.pinch; if (!p || !p.ids.includes(e.pointerId)) return;
+    e.stopPropagation(); if (this.fingers.size < 2 || !p.ids.every(i => this.fingers.has(i))) { this.pinch = null; this.queueSave(); }
+  };
+  ngAfterViewInit() { const b = this.board.nativeElement; b.addEventListener('pointerdown', this.pdown, true); b.addEventListener('pointermove', this.pmove, true);
+    b.addEventListener('pointerup', this.pup, true); b.addEventListener('pointercancel', this.pup, true); }
+  ngOnDestroy() { const b = this.board?.nativeElement; if (!b) return; b.removeEventListener('pointerdown', this.pdown, true); b.removeEventListener('pointermove', this.pmove, true);
+    b.removeEventListener('pointerup', this.pup, true); b.removeEventListener('pointercancel', this.pup, true); }
 
   // ----- dock: drag an item onto the board, or tap it to drop it in the middle
   private dk: { it: LibItem; x: number; y: number; moved: boolean } | null = null;
