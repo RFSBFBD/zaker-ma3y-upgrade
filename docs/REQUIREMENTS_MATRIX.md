@@ -134,3 +134,9 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 - WhatsApp unlock number: already a DB setting entered on the admin page (validated digits only, no default). Chrome-checked end to end: admin saves it, locked student sees the wa.me link.
 - Manual phone verification (no paid service, nothing sent automatically): setting `require_phone_verification` (default ON, admin can switch it off). A new signup is pending and locked (trial starts only when confirmed). The admin presses Allow, or generates an 8-digit code (hashed, 30 min, single use, one active at a time, shown once) and sends it himself by WhatsApp to that number; the student types it. Attempts are rate limited (5 per 10 min). It proves control of the number only as far as the admin's own WhatsApp exchange does. Existing accounts are unaffected.
 - Repeat-trial prevention: still partial. Manual verification, unique phone, tombstone and the same-network signal help, but a person with several phone numbers can still get several trials.
+
+## Phase 7: answer cache + feedback + admin review (design proposal, phase 1)
+- Cache: an identical normalised question on the same lecture is served from the stored answer (no model call, no charge, labelled). Thumbs-down stops a stored answer being served.
+- Feedback: per-student thumbs on answers (own data only).
+- Admin review: only for lectures the admin owns. Student lectures and questions are never listed (404). Review, edit, reject, promote to a DRAFT shared answer (open licence, credit, https source), publish/retire. Students browse published ones at /أجوبة-مراجعة (read-only library; not auto-served in Q&A).
+- Not built: tool registry, small self-hosted models (postponed).

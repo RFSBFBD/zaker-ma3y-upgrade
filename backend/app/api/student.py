@@ -132,9 +132,11 @@ def lecture(lecture_id: int, db: Session = Depends(get_db), user: User = Depends
     if not lec or lec.user_id != user.id:
         raise HTTPException(404, "not_found")
     from ..lectures import video
+    from ..models import QaFeedback
+    my = {f.message_id: f.rating for f in db.scalars(select(QaFeedback).where(QaFeedback.user_id == user.id))}
     return {**lecture_card(db, lec), "pack": lec.pack, "transcript": lec.transcript,
             "video_links": video.segment_links(lec.transcript, lec.source_url) if lec.source_url and lec.transcript else {},
-            "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites or [], "abstained": m.abstained, "source": m.source}
+            "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites or [], "abstained": m.abstained, "source": m.source, "cached": bool(m.served_from_cache), "rating": my.get(m.id)}
                      for m in db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id).order_by(ChatMessage.id))]}
 
 
@@ -193,11 +195,46 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
         if not nxt:
             raise HTTPException(422, {"code": "no_concepts", "message": "مفيش مفاهيم في المحاضرة دي لسه."})
         return {"id": 0, "content": "تمام، هنختبرك على المفهوم ده.", "cites": [], "abstained": False, "intent": "quiz_me", "action": "quiz", "concept": nxt["concept"]}
+    from ..learning import qa_cache
+    hit = qa_cache.lookup(db, lecture_id, qa_cache.key_for(q, intent, lang_mod.clean(body.lang)))
+    if hit:     # answered by the platform's own stored, gate-checked answer: no model call, no question charged
+        m = qa_cache.serve(db, lec, user.id, q, hit)
+        db.commit()
+        return {"id": m.id, "content": m.content, "cites": m.cites or [], "abstained": False, "intent": intent, "cached": True, "reviewed": hit.reviewed}
     run = run_goal(db, registry.resolve(db, "qa", get_provider), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
         raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
     return {"id": last.id, "content": last.content, "cites": last.cites or [], "abstained": last.abstained, "intent": intent}
+
+
+class FeedbackBody(BaseModel):
+    rating: str
+    reason: str = ""
+
+
+@router.post("/messages/{message_id}/feedback")
+def message_feedback(message_id: int, body: FeedbackBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """Thumbs on an answer. A thumbs-down on a stored answer stops it being served again (until an admin reviews it, if the
+    lecture is admin-owned). Feedback is the student's own and only counted, never shown with his text to anyone else."""
+    from ..models import QaCache, QaFeedback
+    if body.rating not in ("up", "down") or body.reason not in ("", "wrong", "unclear"):
+        raise HTTPException(422, "bad_feedback")
+    m = db.get(ChatMessage, message_id)
+    if not m or m.user_id != user.id or m.role != "assistant" or m.abstained or m.source != "lecture":
+        raise HTTPException(404, "not_found")
+    fb = db.scalar(select(QaFeedback).where(QaFeedback.message_id == m.id, QaFeedback.user_id == user.id))
+    if fb:
+        fb.rating, fb.reason = body.rating, body.reason
+    else:
+        db.add(QaFeedback(message_id=m.id, user_id=user.id, rating=body.rating, reason=body.reason))
+    if m.cache_id:
+        c = db.get(QaCache, m.cache_id)
+        if c:
+            if not c.reviewed:
+                c.flagged = body.rating == "down"
+    db.commit()
+    return {"ok": True, "rating": body.rating}
 
 
 @router.get("/storage")

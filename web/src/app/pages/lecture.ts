@@ -149,6 +149,11 @@ import { NotesPopup } from './notes-popup';
             @for (m of msgs(); track m.id) { <div class="bub" [class.me]="m.role === 'user'" [class.ai]="m.role !== 'user'">{{ m.content }}@if (m.intent && m.role !== 'user' && !m.abstained) { <span class="small muted"> · {{ 'فهمت إنك عايز:' | t:'I understood you want:' }} {{ intentLabel(m.intent) | t:intentEn(m.intent) }}</span> }
               @if (m.source === 'external') { <div class="note small ext" role="note">{{ 'من خارج المحاضرة: معلومة عامة مش متأكد منها من نص المحاضرة. راجع مرجعك أو دكتورك قبل ما تعتمد عليها.' | t:'From outside the lecture: general knowledge, not checked against the lecture text. Verify with your textbook or doctor before relying on it.' }}</div> }
               @if (m.cites.length) { <div style="margin-top:.3rem">@for (c of m.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button>@if (videoLink(c); as vl) { <a class="cite vlink" [href]="vl" target="_blank" rel="noopener noreferrer" [attr.aria-label]="'افتح الفيديو عند الدقيقة' | t:'Open the video at this time'">▶</a> } }</div> }
+              @if (m.role !== 'user' && !m.abstained && m.id > 0 && m.source !== 'external') { <div class="small muted fb" style="margin-top:.3rem">
+                @if (m.cached) { <span class="pill ok cachedtag">{{ m.reviewed ? ('إجابة مراجَعة من الإدارة' | t:'Reviewed answer') : ('إجابة محفوظة عندنا (من غير استدعاء ذكاء اصطناعي)' | t:'Stored answer (no AI call)') }}</span> }
+                <button class="btn ghost small fbup" [attr.aria-pressed]="m.rating === 'up'" [class.on]="m.rating === 'up'" (click)="rate(m, 'up')" [attr.aria-label]="'الإجابة مفيدة' | t:'Helpful'">👍</button>
+                <button class="btn ghost small fbdown" [attr.aria-pressed]="m.rating === 'down'" [class.on]="m.rating === 'down'" (click)="rate(m, 'down')" [attr.aria-label]="'الإجابة غلط أو مش واضحة' | t:'Wrong or unclear'">👎</button>
+                @if (m.rating === 'down') { <span class="fbnote">{{ 'شكرًا، مش هنعرض الإجابة دي تاني.' | t:'Thanks, we will not show this answer again.' }}</span> } </div> }
               @if (m.abstained && m.role !== 'user') { <button class="btn ghost small askext" style="margin-top:.4rem" (click)="askExternal($index)" [disabled]="asking()">{{ 'اسأل من معلومات عامة (من خارج المحاضرة)' | t:'Ask from general knowledge (outside the lecture)' }}</button> } </div> }
             @if (asking()) { <div class="bub ai pulse">{{ 'بيفكر…' | t:'Thinking…' }}</div> }
           </div>
@@ -253,6 +258,7 @@ export class LecturePage implements OnInit, OnDestroy {
   ngOnDestroy() { clearTimeout(this.t); }
   private poll() { this.t = setTimeout(async () => { if (this.busy()) await this.load(); this.poll(); }, 3000); }
   async load() { try { const x = await this.api.lecture(+this.id()); this.d.set(x); this.msgs.set(x.chat); if (x.pack) { this.prog.set(await this.api.progress(+this.id())); await this.refreshNext(); } } catch { this.router.navigate(['/']); } }
+  async rate(m: Msg, rating: string) { try { await this.api.rate(m.id, rating, rating === 'down' ? 'wrong' : ''); this.msgs.update(a => a.map(x => x.id === m.id ? { ...x, rating } : x)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); } }
   async ask() {
     const text = this.q.trim(); this.q = ''; this.err.set(''); this.asking.set(true);
     this.msgs.update(m => [...m, { id: -Date.now(), role: 'user', content: text, cites: [], abstained: false }]);

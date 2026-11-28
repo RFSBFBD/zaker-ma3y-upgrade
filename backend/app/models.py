@@ -106,6 +106,8 @@ class ChatMessage(Base):
     cites: Mapped[list[int] | None] = mapped_column(JSONB, nullable=True)
     abstained: Mapped[bool] = mapped_column(Boolean, default=False)
     source: Mapped[str] = mapped_column(String(10), default="lecture")   # lecture | external (general knowledge, not checked against the lecture)
+    served_from_cache: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    cache_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the stored answer this message was saved as, or served from
     created_at: Mapped[datetime] = _ts()
 
 
@@ -426,4 +428,49 @@ class PasswordReset(Base):
     purpose: Mapped[str] = mapped_column(String(10), default="reset", server_default="reset")  # reset | verify
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = _ts()
+
+
+class QaCache(Base):
+    """An answer that passed the grounding gate, kept per lecture so the same question is served without a model call.
+    Never shared across students: it belongs to the lecture. flagged = a student rated it down, so it is no longer served
+    until an admin reviews it (only possible for admin-owned lectures; admins do not see student lectures)."""
+    __tablename__ = "qa_cache"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lecture_id: Mapped[int] = mapped_column(ForeignKey("lectures.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(64))
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    cites: Mapped[list[int]] = mapped_column(JSONB, default=list)
+    reviewed: Mapped[bool] = mapped_column(Boolean, default=False)
+    flagged: Mapped[bool] = mapped_column(Boolean, default=False)
+    hits: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = _ts()
+    __table_args__ = (UniqueConstraint("lecture_id", "key", name="uq_qa_cache_key"),)
+
+
+class QaFeedback(Base):
+    __tablename__ = "qa_feedback"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[int] = mapped_column(ForeignKey("chat_messages.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    rating: Mapped[str] = mapped_column(String(4))      # up | down
+    reason: Mapped[str] = mapped_column(String(12), default="")   # wrong | unclear | ""
+    created_at: Mapped[datetime] = _ts()
+    __table_args__ = (UniqueConstraint("message_id", "user_id", name="uq_qa_feedback_one"),)
+
+
+class SharedAnswer(Base):
+    """A question and answer an admin reviewed on ADMIN-OWNED open-licence source text and chose to share with a faculty.
+    Licence, source and credit are required. Starts as draft; only the admin publishes. Never made from a student's lecture."""
+    __tablename__ = "shared_answers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    faculties: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    license: Mapped[str] = mapped_column(String(30))
+    attribution: Mapped[str] = mapped_column(String(500))
+    source_url: Mapped[str] = mapped_column(String(300))
+    status: Mapped[str] = mapped_column(String(10), default="draft", index=True)   # draft | published | retired
+    from_cache_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = _ts()

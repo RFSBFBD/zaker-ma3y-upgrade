@@ -362,7 +362,10 @@ def t_persist_answer(c: Ctx) -> dict[str, Any]:
     ans = c.state["answer"]
     assert c.lecture
     c.db.add(ChatMessage(lecture_id=c.lecture.id, user_id=c.user.id, role="user", content=c.state["question"]))
-    c.db.add(ChatMessage(lecture_id=c.lecture.id, user_id=c.user.id, role="assistant", content=ans["answer"], cites=ans["cites"]))
+    from ..learning import qa_cache
+    cid = qa_cache.store(c.db, c.lecture.id, qa_cache.key_for(c.state["question"], c.state.get("intent", "ask"), c.state.get("lang"), f"{c.state.get('mode', '')}{c.state.get('depth', '')}"),
+                         c.state["question"], ans["answer"], ans["cites"])
+    c.db.add(ChatMessage(lecture_id=c.lecture.id, user_id=c.user.id, role="assistant", content=ans["answer"], cites=ans["cites"], cache_id=cid))
     return {}
 
 

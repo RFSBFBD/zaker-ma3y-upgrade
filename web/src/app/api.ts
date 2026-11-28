@@ -18,7 +18,7 @@ export interface Pack {
   summary: Cited[]; explanation: Section[]; brainstorm: string[]; dropped?: number; lang_sections?: Record<string, Record<string, { text: string; cites: number[] }>>;
   map: { root: string; nodes: { id: string; label: string; parent: string }[] };
 }
-export interface Msg { id: number; role: string; content: string; cites: number[]; abstained: boolean; source?: string; label?: string; intent?: string; action?: string; concept?: string }
+export interface Msg { id: number; role: string; content: string; cites: number[]; abstained: boolean; source?: string; cached?: boolean; reviewed?: boolean; rating?: string | null; label?: string; intent?: string; action?: string; concept?: string }
 export const INTENT_LABEL: Record<string, string> = { quiz_me: 'اختبار', memorize: 'حفظ', compare: 'مقارنة', simplify: 'تبسيط', example: 'مثال', clinical: 'تطبيق', summarize: 'تلخيص', explain: 'شرح', define: 'تعريف' };
 export interface Detail extends Card { pack: Pack | null; transcript: string; chat: Msg[]; source_url?: string | null; video_links?: Record<string, string> }
 
@@ -79,6 +79,8 @@ export class Api {
   upload(f: FormData) { return this.call<Card>('POST', '/api/lectures', undefined, f); }
   retry(id: number, acceptLoss = false) { return this.call('POST', `/api/lectures/${id}/retry${acceptLoss ? '?accept_loss=true' : ''}`); }
   remove(id: number) { return this.call('DELETE', `/api/lectures/${id}`); }
+  sharedAnswers() { return this.call<{ id: number; question: string; answer: string; license: string; attribution: string; source_url: string }[]>('GET', '/api/shared-answers'); }
+  rate(messageId: number, rating: string, reason = '') { return this.call<{ ok: boolean }>('POST', `/api/messages/${messageId}/feedback`, { rating, reason }); }
   askExternal(id: number, question: string) { return this.call<Msg>('POST', `/api/lectures/${id}/ask-external`, { question, request_id: crypto.randomUUID() }); }
   ask(id: number, question: string, lang = '') { return this.call<Msg>('POST', `/api/lectures/${id}/ask`, { question, lang: lang || null, request_id: crypto.randomUUID() }); }
   explain(id: number, section: number, lang: string) { return this.call<Msg & { cached: boolean; lang: string }>('POST', `/api/lectures/${id}/explain`, { section, lang, request_id: crypto.randomUUID() }); }

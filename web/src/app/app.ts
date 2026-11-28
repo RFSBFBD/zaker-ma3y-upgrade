@@ -21,6 +21,7 @@ import { Prefs, T } from './i18n';
         <a routerLink="/النوتبوك" class="btn ghost small">{{ 'النوتبوك' | t:'Notebook' }}</a>
         <a routerLink="/الخطة" class="btn ghost small">{{ 'خطتي' | t:'Plan' }}</a>
         <a routerLink="/التقدم" class="btn ghost small">{{ 'تقدمي' | t:'Progress' }}</a>
+        <a routerLink="/أجوبة-مراجعة" class="btn ghost small" id="sa-link">{{ 'أجوبة مراجَعة' | t:'Reviewed Q&A' }}</a>
         <a routerLink="/البطاقات" class="btn ghost small">{{ 'البطاقات' | t:'Flashcards' }}</a>
         <a routerLink="/حسابي" class="btn ghost small">{{ 'حسابي' | t:'Account' }}</a>
         @if (m.user.role === 'admin') { <a routerLink="/الإدارة" class="btn ghost small">{{ 'الإدارة' | t:'Admin' }}</a> }
