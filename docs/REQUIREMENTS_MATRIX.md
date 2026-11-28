@@ -156,3 +156,14 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 | Frame that groups its elements | Built and tested | commit 1f4a818, web specs, Chrome journey |
 | Threaded comments | Built and tested (server validation + Chrome) | commit 2288452, test_scene.py, Chrome journey |
 | openai_compat adapter | Built, tested against a MOCKED transport only. No real vendor was called. Cost accounting uses a conservative ceiling, not a vendor price. | tests/test_openai_compat_adapter.py (19 tests) |
+
+## Phase 10 (chats, usage, retrieval, permissions, photos)
+| Item | Status | Evidence |
+|---|---|---|
+| Named chats per lecture, export | Built and tested | commit 6c1b975, migration 0025, Chrome journey chat.js |
+| Visible usage (student Account page) + global daily cap (`ai_daily_requests_global`, 0 = off) | Built and tested. Admin Usage page also lists requests refused/failed AFTER a model call (they use free-tier quota and are not in the totals) | commits 25aa567, b61e8ea |
+| Truncated stored answer | Mitigated, root cause NOT proven (could not reproduce): Gemini finishReason other than STOP is rejected, incomplete-looking answers are never shown or cached | commit bb9650e |
+| Retrieval quality | Paragraph-aware segments + IDF scoring. On a fixed fictional set: answerable correct 5/8 to 8/8. Top-k stays 5 (top-3 refused broad questions). Broad "list everything" questions over a long lecture stay weak at any k (not fixed: costs more tokens). No token saving shipped. | commits 173fe1a, b61e8ea, tests/test_retrieval_quality.py |
+| Mic permission with clear denied message | Built and tested. Real browser permission dialog not capturable in headless Chrome; real phones not tried | commit 56cd84e |
+| Several photos in one upload, camera capture | Built and tested with real Gemini on clean printed text, Chrome fake camera. Text only, originals deleted, duplicates blocked. Only the Gemini adapter reads images. Real phone camera not tried | commit ba0aead, tests/test_image_ingest.py |
+| Handwriting OCR | Same pipeline. Measured on 10 SYNTHETIC handwriting-style images (not real hands): English CER 0.0 on 5/5, Arabic CER 0.0 on 3/5 and 2.5-3.3% on the 2 calligraphic ones, with meaning-changing errors. See docs/eval/handwriting | this commit |
