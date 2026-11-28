@@ -62,3 +62,15 @@ def test_endpoint_saves_cards_for_the_owner_only(db, monkeypatch):
     assert len(ac.get("/api/flashcards").json()) == 1 and bc.get("/api/flashcards").json() == []
     monkeypatch.setattr("app.api.student.get_provider", lambda: None)
     assert ac.post(f"/api/lectures/{lec.id}/flashcards/generate", json={"concept": "الزورب", "request_id": "b"}, headers=ah).status_code == 422
+
+
+def test_abstained_answers_always_carry_a_cites_list(db, monkeypatch):
+    """Found in the real-AI Chrome run: an abstained answer came back with cites=null and the page failed to render the
+    'ask from general knowledge' button. The API must return [] for it, both live and when the chat is reloaded."""
+    u = make_user(db, phone="01270000003"); lec = ready_lecture(db, u)
+    monkeypatch.setattr("app.api.student.get_provider", lambda: FakeProvider("{}"))
+    c, h = login("01270000003")
+    r = c.post(f"/api/lectures/{lec.id}/ask", json={"question": "من هو أول رئيس للولايات المتحدة الأمريكية؟", "request_id": "ab1"}, headers=h)
+    assert r.status_code == 200 and r.json()["abstained"] is True and r.json()["cites"] == []
+    chat = c.get(f"/api/lectures/{lec.id}").json()["chat"]
+    assert all(isinstance(m["cites"], list) for m in chat) and any(m["abstained"] for m in chat)

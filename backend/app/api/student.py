@@ -134,7 +134,7 @@ def lecture(lecture_id: int, db: Session = Depends(get_db), user: User = Depends
     from ..lectures import video
     return {**lecture_card(db, lec), "pack": lec.pack, "transcript": lec.transcript,
             "video_links": video.segment_links(lec.transcript, lec.source_url) if lec.source_url and lec.transcript else {},
-            "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites, "abstained": m.abstained, "source": m.source}
+            "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites or [], "abstained": m.abstained, "source": m.source}
                      for m in db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id).order_by(ChatMessage.id))]}
 
 
@@ -197,7 +197,7 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
     if run.status == "failed":
         raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
-    return {"id": last.id, "content": last.content, "cites": last.cites, "abstained": last.abstained, "intent": intent}
+    return {"id": last.id, "content": last.content, "cites": last.cites or [], "abstained": last.abstained, "intent": intent}
 
 
 @router.get("/storage")
@@ -388,7 +388,7 @@ def clarify(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), u
     if run.status == "failed":
         raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
-    return {"id": last.id, "content": last.content, "cites": last.cites, "abstained": last.abstained, "intent": "simplify", "concept": concept}
+    return {"id": last.id, "content": last.content, "cites": last.cites or [], "abstained": last.abstained, "intent": "simplify", "concept": concept}
 
 
 class SummaryBody(BaseModel):
@@ -420,7 +420,7 @@ def summary(lecture_id: int, body: SummaryBody, db: Session = Depends(get_db), u
     last = msgs[-1] if msgs else None
     if last is None:
         raise HTTPException(409, "retry_with_new_request_id")
-    out = {"content": last.content, "cites": last.cites, "abstained": last.abstained, "mode": body.mode, "depth": body.depth}
+    out = {"content": last.content, "cites": last.cites or [], "abstained": last.abstained, "mode": body.mode, "depth": body.depth}
     for m in msgs:
         db.delete(m)
     db.commit()
@@ -456,7 +456,7 @@ def explain_section(lecture_id: int, body: ClarifyBody, db: Session = Depends(ge
     last = msgs[-1] if msgs else None
     if last is None:  # idempotent replay of an earlier call: its chat rows were already removed
         raise HTTPException(409, "retry_with_new_request_id")
-    out = {"id": 0, "content": last.content, "cites": last.cites, "abstained": last.abstained, "intent": "explain", "cached": False, "lang": body.lang}
+    out = {"id": 0, "content": last.content, "cites": last.cites or [], "abstained": last.abstained, "intent": "explain", "cached": False, "lang": body.lang}
     for m in msgs:  # section explanations live in the pack, not in the chat
         db.delete(m)
     if not last.abstained:
