@@ -45,6 +45,8 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "ai_off_video": "0",
     "ai_off_admin": "0",
     "max_upload_mb": "200",
+    "max_recording_min": "240",  # longest recording accepted (each 10 minutes is one free-tier AI request)
+    "dup_similarity": "0.6",  # near-duplicate block on the extracted text (0.3 to 1.0)
     "default_quota_mb": "50",
     "temp_quota_mb": "400",
     "failed_retention_hours": "24",

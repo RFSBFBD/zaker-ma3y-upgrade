@@ -31,7 +31,7 @@ class QuotaError(Exception):
 
 def media_dir() -> Path:
     p = Path(get_settings().media_dir)
-    p.mkdir(parents=True, exist_ok=True)
+    p.mkdir(parents=True, exist_ok=True, mode=0o700)
     return p
 
 
@@ -60,7 +60,7 @@ def reserve_upload(db: Session, user: User, size: int, mime: str, sha: str) -> t
     return the existing upload instead of storing or charging twice."""
     lock_user(db, user.id)
     same = db.scalar(select(Upload).where(Upload.user_id == user.id, Upload.sha256 == sha,
-                                          Upload.status.in_(("receiving", "stored", "converting", "converted"))))
+                                          Upload.status.in_(("receiving", "stored", "converting", "converted", "duplicate"))))
     if same:
         return same, False
     if size <= 0 or size > get_num(db, "max_upload_mb") * MB:
@@ -79,7 +79,9 @@ def reserve_upload(db: Session, user: User, size: int, mime: str, sha: str) -> t
 def write_temp(up: Upload, data: bytes) -> str:
     # The file name is the content hash plus the upload id: never the student's file name.
     path = media_dir() / f"{up.sha256[:16]}-{up.id}.bin"
-    path.write_bytes(data)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # private: owner only, never world-readable
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
     return str(path)
 
 
@@ -94,6 +96,7 @@ def delete_original(db: Session, up: Upload, status: str | None = None) -> None:
         except FileNotFoundError:
             pass
     up.temp_path = None
+    up.partial = None  # unfinished chunk text goes with the original
     up.original_deleted_at = datetime.now(timezone.utc)
     if status:
         up.status = status

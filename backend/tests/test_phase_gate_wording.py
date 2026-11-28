@@ -35,13 +35,10 @@ def test_grouping_node_without_own_words_retrieves_through_its_children(db):
     assert run.status == "done" and len(db.scalars(select(Flashcard)).all()) == 1
 
 
-def test_timed_lines_each_start_their_own_segment_so_video_links_hit_the_right_minute():
-    from app.lectures.video import segment_links
+def test_timed_lines_each_start_their_own_segment():
     from app.orchestration.study import segment_transcript
     tx = ("0:00 مقدمة قصيرة عن الكلية.\n\n1:05 يحدث الترشيح في الكبيبة.\n\n2:10 معدل الترشيح الكبيبي الطبيعي حوالي 125 مل في الدقيقة.\n\n"
           "3:20 يعاد امتصاص الجلوكوز في الأنبوب القريب.")
     segs = segment_transcript(tx)
     assert len(segs) == 4 and segs[2].text.startswith("2:10")
-    links = segment_links(tx, "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
-    assert links[3].endswith("&t=130s") and links[2].endswith("&t=65s")
     assert len(segment_transcript("جملة أولى. جملة ثانية.\n\nفقرة تانية بدون وقت.")) == 1   # untimed text still merges as before

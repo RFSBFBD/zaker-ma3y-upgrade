@@ -19,7 +19,7 @@ Not proven: reliability (a few calls only), other models, rate limits at scale, 
 Harness note: tests/demo harness passes the real provider only when MSP_GEMINI_API_KEY is set.
 
 ## Second round (same day)
-- YouTube lecture (link + pasted fictional timestamped transcript): real AI pack built; Q&A answer showed a timestamp link. The link opens at the start of the cited segment (segments hold up to about 350 characters), so it is not always the exact minute.
+- (YouTube was removed in Phase 8.)
 - Quiz via UI: first MCQ answered correct; a second concept was refused by the gate ("could not make a supported question"). Gate abstain, not a crash.
 - Progress page with the real answers: streak 1, readiness 6%, coverage 25%. One answer only, so this proves plumbing, not estimate quality.
 - AI cards through the UI button: in the last run the gate refused the concept and the page showed the refusal message. An earlier API call with the same concept saved 2 cards. No successful UI click was recorded.
@@ -32,6 +32,7 @@ Harness note: tests/demo harness passes the real provider only when MSP_GEMINI_A
 - Support check: question words and joined prefixes (و, ب, ف, ال) no longer count as content, so a correct paraphrase is not refused for them. Unrelated claims still fail (tests).
 - Grouping nodes of the content map (no words of their own) now retrieve through their child nodes.
 - Case questions are checked on the correct option plus the explanation (the scenario is invented by design). Real probe: case 4/6; the two refusals were "challenge" level questions that infer beyond the lecture text, which the gate cannot verify.
-- Video links: a timed line now starts its own segment, so the link for the GFR answer opens at 2:10 (&t=130s) and not 0:00. Checked in Chrome with the real AI.
 - AI cards through the UI in Chrome: 3 cards saved. Quiz in Chrome: case (challenge and auto) answered; true/false once refused by the gate in that run.
 Probe script: backend/tests/real_probe_manual.py (not part of the suite).
+
+- Phase 8: a real 35 s Arabic recording (fictional text, spoken by a TTS voice) was transcribed by real Gemini in Chrome at 390px; original deleted, only the text counted; the same file and a re-encoded copy were both blocked (exact hash, then text similarity).

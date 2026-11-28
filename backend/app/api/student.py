@@ -34,6 +34,8 @@ ERROR_AR = {
     "pdf_encrypted": "الـPDF ده محمي بكلمة سر.",
     "transcript_too_short": "التفريغ طلع قصير جدًا. اتأكد إن الصوت واضح.",
     "quota_exceeded": "المحتوى المحوَّل أكبر من المساحة المتاحة.",
+    "recording_too_long": "التسجيل أطول من الحد المسموح. قسّمه لأجزاء.",
+    "duplicate_content": "المحتوى ده (أو شبيه جدًا بيه) موجود عندك في محاضرة تانية. ماتخزّنش تاني ومااتحسبش عليك. امسح المحاولة دي.",
     "provider_error": "خدمة الذكاء الاصطناعي ردّت بخطأ. حاول تاني بعد شوية.",
     "bad_model_output": "الرد اللي رجع مش صالح. حاول تاني.",
     "tool_disabled": "الميزة دي مقفولة.",
@@ -45,7 +47,7 @@ def lecture_card(db: Session, lec: Lecture) -> dict:
     return {
         "id": lec.id, "title": lec.title, "subject_id": lec.subject_id, "source": lec.source, "status": lec.status,
         "duration_min": round(lec.duration_min, 1), "error": lec.error, "error_ar": ERROR_AR.get(lec.error or "", None),
-        "bytes": lec.md_bytes + lec.pack_bytes, "created_at": lec.created_at.isoformat(), "source_url": lec.source_url,
+        "bytes": lec.md_bytes + lec.pack_bytes, "created_at": lec.created_at.isoformat(),
     }
 
 
@@ -90,40 +92,11 @@ async def upload(request: Request, subject_id: int = Form(...), title: str = For
         lec, new = service.ingest(db, user, subject_id, title or (file.filename or "محاضرة").rsplit(".", 1)[0], data, accept_loss)
     except service.IngestError as e:
         raise HTTPException(422, {"code": e.code, "message": ERROR_AR.get(e.code, e.code)})
-    return {**lecture_card(db, lec), "new": new}
-
-
-class YoutubeBody(BaseModel):
-    subject_id: int
-    url: str
-    transcript: str
-    title: str = ""
-
-
-@router.post("/lectures/youtube", status_code=201)
-def add_youtube(body: YoutubeBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
-    """A YouTube lecture: the link plus the transcript the student pastes (optionally with m:ss timestamps). Nothing is downloaded from YouTube."""
-    from ..lectures import video
-    if not rate_limit(db, f"upload:{user.id}", 20, 3600):
-        db.commit()
-        raise HTTPException(429, "rate_limited")
-    vid = video.video_id(body.url)
-    if not vid:
-        raise HTTPException(422, {"code": "bad_video_url", "message": "الرابط لازم يكون رابط يوتيوب صحيح."})
-    text = body.transcript.strip()
-    if len(text) < 50 or text.startswith("%PDF-"):
-        raise HTTPException(422, {"code": "transcript_too_short", "message": "الصق نص الفيديو (التفريغ) الأول. مش بنحمّل حاجة من يوتيوب."})
-    url = video.canonical(vid)
-    data = (text + "\n").encode()
-    if len(data) > int(get_num(db, "max_upload_mb") * storage.MB):
-        raise HTTPException(422, {"code": "file_too_large", "message": ERROR_AR["file_too_large"]})
-    try:
-        lec, new = service.ingest(db, user, body.subject_id, body.title or f"فيديو {vid}", data)
-    except service.IngestError as e:
-        raise HTTPException(422, {"code": e.code, "message": ERROR_AR.get(e.code, e.code)})
-    if new:
-        lec.source_url = url
-    return {**lecture_card(db, lec), "new": new}
+    out = {**lecture_card(db, lec), "new": new}
+    if not new:
+        out["duplicate"] = True
+        out["duplicate_ar"] = "نفس الملف ده اترفع قبل كده، فمارفعناهوش تاني ومااتحسبش عليك."
+    return out
 
 
 @router.get("/lectures/{lecture_id}")
@@ -131,11 +104,9 @@ def lecture(lecture_id: int, db: Session = Depends(get_db), user: User = Depends
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id:
         raise HTTPException(404, "not_found")
-    from ..lectures import video
     from ..models import QaFeedback
     my = {f.message_id: f.rating for f in db.scalars(select(QaFeedback).where(QaFeedback.user_id == user.id))}
     return {**lecture_card(db, lec), "pack": lec.pack, "transcript": lec.transcript,
-            "video_links": video.segment_links(lec.transcript, lec.source_url) if lec.source_url and lec.transcript else {},
             "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites or [], "abstained": m.abstained, "source": m.source, "cached": bool(m.served_from_cache), "rating": my.get(m.id)}
                      for m in db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id).order_by(ChatMessage.id))]}
 

@@ -20,7 +20,7 @@ export interface Pack {
 }
 export interface Msg { id: number; role: string; content: string; cites: number[]; abstained: boolean; source?: string; cached?: boolean; reviewed?: boolean; rating?: string | null; label?: string; intent?: string; action?: string; concept?: string }
 export const INTENT_LABEL: Record<string, string> = { quiz_me: 'اختبار', memorize: 'حفظ', compare: 'مقارنة', simplify: 'تبسيط', example: 'مثال', clinical: 'تطبيق', summarize: 'تلخيص', explain: 'شرح', define: 'تعريف' };
-export interface Detail extends Card { pack: Pack | null; transcript: string; chat: Msg[]; source_url?: string | null; video_links?: Record<string, string> }
+export interface Detail extends Card { pack: Pack | null; transcript: string; chat: Msg[] }
 
 export interface Progress { total: number; mastered: number; items: { concept: string; box: number; seen: boolean; due: boolean; right: number; wrong: number }[] }
 
@@ -76,7 +76,7 @@ export class Api {
   addSubject(name: string) { return this.call<{ id: number; name: string }>('POST', '/api/subjects', { name }); }
   lectures() { return this.call<Card[]>('GET', '/api/lectures'); }
   lecture(id: number) { return this.call<Detail>('GET', `/api/lectures/${id}`); }
-  upload(f: FormData) { return this.call<Card>('POST', '/api/lectures', undefined, f); }
+  upload(f: FormData) { return this.call<Card & { new: boolean; duplicate?: boolean; duplicate_ar?: string }>('POST', '/api/lectures', undefined, f); }
   retry(id: number, acceptLoss = false) { return this.call('POST', `/api/lectures/${id}/retry${acceptLoss ? '?accept_loss=true' : ''}`); }
   remove(id: number) { return this.call('DELETE', `/api/lectures/${id}`); }
   sharedAnswers() { return this.call<{ id: number; question: string; answer: string; license: string; attribution: string; source_url: string }[]>('GET', '/api/shared-answers'); }
@@ -99,7 +99,6 @@ export class Api {
   notes(f: { q?: string; tag?: string } = {}) { const p = new URLSearchParams(); if (f.q) p.set('q', f.q); if (f.tag) p.set('tag', f.tag); const qs = p.toString(); return this.call<NoteCard[]>('GET', '/api/notes' + (qs ? '?' + qs : '')); }
   noteTags() { return this.call<{ tag: string; count: number }[]>('GET', '/api/notes/tags'); }
   reviewFileUrl(f: { q?: string; tag?: string } = {}) { const p = new URLSearchParams(); if (f.q) p.set('q', f.q); if (f.tag) p.set('tag', f.tag); const qs = p.toString(); return '/api/notes/review-file' + (qs ? '?' + qs : ''); }
-  addYoutube(subjectId: number, url: string, transcript: string, title = '') { return this.call<Card & { new: boolean }>('POST', '/api/lectures/youtube', { subject_id: subjectId, url, transcript, title }); }
   createNote(title: string, body: string, lecture_id: number | null = null) { return this.call<NoteCard>('POST', '/api/notes', { title, body, lecture_id }); }
   saveNote(id: number, title: string, body: string, lecture_id: number | null = null, tags?: string[]) { return this.call<NoteCard>('PUT', `/api/notes/${id}`, { title, body, lecture_id, ...(tags ? { tags } : {}) }); }
   deleteNote(id: number) { return this.call('DELETE', `/api/notes/${id}`); }

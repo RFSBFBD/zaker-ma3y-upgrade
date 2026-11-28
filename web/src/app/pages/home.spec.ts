@@ -88,11 +88,13 @@ describe('HomePage storage warning', () => {
     expect(spy).toHaveBeenCalledTimes(1);
     expect(el.querySelector('#quota-ask')).toBeNull(); expect(el.querySelector('#quota-pending')).not.toBeNull();
   });
-
-  it('YouTube: refuses an empty link or transcript without calling the API, and sends link + pasted transcript to the first subject', async () => {
-    const { f, api } = await mount(ME('active', ''), []) as any;
-    const c = f.componentInstance; const add = vi.spyOn(api, 'addYoutube').mockResolvedValue({} as any);
-    c.ytUrl = 'https://youtu.be/dQw4w9WgXcQ'; c.ytText = ' '; await c.addYoutube(); expect(add).not.toHaveBeenCalled(); expect(c.err()).toContain('الصق');
-    c.ytText = '0:00 نص طويل بما يكفي'; await c.addYoutube(); expect(add).toHaveBeenCalledWith(1, 'https://youtu.be/dQw4w9WgXcQ', '0:00 نص طويل بما يكفي', '');
+  it('a repeat upload shows the "already uploaded" note; a near-duplicate failure offers Delete but no Retry', async () => {
+    const card = { id: 5, title: 'نسخة', subject_id: 1, source: 'audio', status: 'failed', duration_min: 3, error: 'duplicate_content', error_ar: 'موجود قبل كده', bytes: 0, created_at: '2026-11-28T10:00:00Z' };
+    const { f, api, el } = await mount(ME('active', ''), [card as any]) as any;
+    expect(el.textContent).toContain('موجود قبل كده'); expect(el.textContent).not.toContain('أعد المحاولة'); expect(el.textContent).toContain('مسح');
+    const c = f.componentInstance;
+    vi.spyOn(api, 'upload').mockResolvedValue({ ...card, new: false, duplicate: true, duplicate_ar: 'اترفع قبل كده' } as any);
+    await c.send(new Blob(['x']), 'a.txt'); f.detectChanges();
+    expect(el.querySelector('#dup-note')?.textContent).toContain('اترفع قبل كده');
   });
 });

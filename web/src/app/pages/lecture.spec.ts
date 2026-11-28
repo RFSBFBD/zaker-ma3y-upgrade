@@ -161,13 +161,12 @@ describe('LecturePage illustrations', () => {
     c.qdiff = ''; await c.startQuiz('ج'); expect(q).toHaveBeenLastCalledWith(5, 'ج', { qtype: 'tf', difficulty: null, count: 1 });
   });
 
-  it('after an abstain the student can ask for a general-knowledge answer; it is labelled external; the video link shows for a timed cite', async () => {
+  it('after an abstain the student can ask for a general-knowledge answer; it is labelled external', async () => {
     const { f, api, c, el } = await mount();
-    c.d.set({ ...(c.d() as any), video_links: { '2': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=65s' } });
     c.msgs.set([{ id: 1, role: 'user', content: 'سؤال برا المحاضرة', cites: [], abstained: false }, { id: 2, role: 'assistant', content: 'مش لاقي', cites: [], abstained: true },
                 { id: 3, role: 'assistant', content: 'رد', cites: [2], abstained: false }]);
     c.tab.set('ask'); f.detectChanges();
-    expect(el.querySelector('.askext')).not.toBeNull(); expect((el.querySelector('.vlink') as HTMLAnchorElement).href).toContain('t=65s');
+    expect(el.querySelector('.askext')).not.toBeNull();
     const ext = vi.spyOn(api, 'askExternal').mockResolvedValue({ id: 9, role: 'assistant', content: 'معلومة عامة', cites: [], abstained: false, source: 'external' });
     await c.askExternal(1); f.detectChanges();
     expect(ext).toHaveBeenCalledWith(5, 'سؤال برا المحاضرة'); expect(el.querySelector('.ext')!.textContent).toContain('من خارج المحاضرة');

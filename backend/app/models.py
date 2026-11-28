@@ -70,7 +70,6 @@ class Lecture(Base):
     pack: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     error: Mapped[str | None] = mapped_column(String(120), nullable=True)
     md_bytes: Mapped[int] = mapped_column(Integer, default=0)  # stored Markdown (counts toward quota)
-    source_url: Mapped[str | None] = mapped_column(String(200), nullable=True)  # canonical YouTube link when the transcript was pasted for a video
     pack_bytes: Mapped[int] = mapped_column(Integer, default=0)  # derived study pack (counts toward quota)
     cache_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = _ts()
@@ -93,6 +92,7 @@ class Upload(Base):
     accept_loss: Mapped[bool] = mapped_column(Boolean, default=False)  # student accepted that images/figures are not kept
     original_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     retain_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # failure retention
+    partial: Mapped[list | None] = mapped_column(JSONB, nullable=True)  # finished chunk transcripts of a recording, so a retry never pays twice
     created_at: Mapped[datetime] = _ts()
 
 

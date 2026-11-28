@@ -11,7 +11,7 @@ from ..models import Lecture, Subject, Upload, User
 from ..orchestration import budget
 from ..orchestration.agent import run_goal
 from ..orchestration.provider import AiProvider, ProviderError, TransientProviderError
-from . import convert, storage
+from . import convert, similar, storage
 
 
 class IngestError(Exception):
@@ -46,6 +46,8 @@ def ingest(db: Session, user: User, subject_id: int, title: str, data: bytes, ac
     minutes = 0.0
     if kind == "audio":
         minutes = (convert.probe_duration(data) or 0) / 60
+        if minutes > get_num(db, "max_recording_min"):
+            raise IngestError("recording_too_long")
         if access.state == "trial" and minutes > get_num(db, "trial_per_recording_min"):
             raise IngestError("per_recording_cap")
     sha = storage.sha256_bytes(data)
@@ -112,6 +114,14 @@ def convert_job(db: Session, provider: AiProvider | None, payload: dict) -> None
         _fail_upload(db, up, lec, e.code, "needs_ai" if e.code == "ai_not_connected" else "failed")
         db.commit()
         return
+    others = [(i, t, tx) for i, t, tx in db.execute(select(Lecture.id, Lecture.title, Lecture.transcript).where(
+        Lecture.user_id == user.id, Lecture.id != lec.id, Lecture.transcript.is_not(None)))]
+    dup = similar.find_duplicate(md, others, get_num(db, "dup_similarity"))
+    if dup:  # same content already studied: the text is NOT stored, the original goes, nothing more is charged
+        up.status, lec.status, lec.error = "duplicate", "failed", "duplicate_content"
+        storage.delete_original(db, up)
+        db.commit()
+        return
     try:
         storage.check_derived_fits(db, user, len(md.encode()), replacing=lec.md_bytes + lec.pack_bytes)
     except storage.QuotaError as e:
@@ -138,8 +148,10 @@ def _to_markdown(db: Session, provider: AiProvider | None, user: User, up: Uploa
         raise convert.ConversionError("ai_not_connected")
     with tempfile.TemporaryDirectory() as wd:
         chunks = convert.split_audio(up.temp_path, wd)
-        texts: list[str] = []
+        texts: list[str] = list(up.partial or [])  # chunks finished by an earlier attempt are not transcribed (or paid) again
         for i, (path, minutes) in enumerate(chunks):
+            if i < len(texts):
+                continue
             est = provider.estimate_cost(int(minutes * 60 * 32), int(minutes * 60 * 4), audio=True)
             r = budget.reserve(db, user, "recording", minutes, est, f"rec:{up.id}:{i}:{int(datetime.now(timezone.utc).timestamp())}")
             if not r.ok:
@@ -156,6 +168,8 @@ def _to_markdown(db: Session, provider: AiProvider | None, user: User, up: Uploa
                             provider.model, res.tokens_in, res.tokens_out)
             db.commit()
             texts.append(res.text)
+            up.partial = list(texts)
+            db.commit()
         md = convert.chunks_to_md(texts, [m for _, m in chunks])
         convert.verify_transcript(md, sum(m for _, m in chunks))
         lec.duration_min = sum(m for _, m in chunks)

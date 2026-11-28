@@ -68,20 +68,16 @@ import { MySubjects } from './my-subjects';
             } @else {
               <div class="field"><label for="ti">{{ 'العنوان (اختياري)' | t:'Title (optional)' }}</label><input id="ti" [(ngModel)]="title"></div>
               <div class="drop" [class.on]="over()" (dragover)="$event.preventDefault();over.set(true)" (dragleave)="over.set(false)" (drop)="drop($event)">
-                <p style="margin:.2rem 0 .8rem">{{ 'اسحب ملف هنا أو اختار: صوت أو نص أو PDF فيه نص.' | t:'Drag a file here or choose one: audio, text, or a PDF with text.' }}</p>
+                <p style="margin:.2rem 0 .8rem">{{ 'اسحب ملف هنا أو اختار: تسجيل صوتي أو نص أو PDF فيه نص. بنحوّله لنص ونمسح الأصل.' | t:'Drag a file here or choose one: an audio recording, text, or a PDF with text. We turn it into text and delete the original.' }}</p>
                 <div class="row" style="justify-content:center">
                   <label class="btn ghost" tabindex="0">{{ 'اختار ملف' | t:'Choose a file' }}<input type="file" hidden accept="audio/*,.pdf,.txt,.md" (change)="pick($event)"></label>
                   @if (!recording()) { <button class="btn coral" (click)="startRec()">{{ 'سجّل دلوقتي' | t:'Record now' }}</button> }
                   @else { <button class="btn" (click)="stopRec()"><span class="rec"><i class="recdot pulse"></i>{{ 'وقّف' | t:'Stop' }} ({{ secs() }}{{ 'ث' | t:'s' }})</span></button> }
                 </div>
-                <details id="yt" style="margin-top:.8rem;text-align:start"><summary>{{ 'فيديو يوتيوب (الصق الرابط والنص)' | t:'YouTube video (paste link and transcript)' }}</summary>
-                  <div class="field"><label for="yu">{{ 'رابط الفيديو' | t:'Video link' }}</label><input id="yu" dir="ltr" [(ngModel)]="ytUrl" name="yu"></div>
-                  <div class="field"><label for="yx">{{ 'نص الفيديو (ممكن يكون فيه أوقات زي 1:05 في أول السطر)' | t:'Transcript (timestamps like 1:05 at the line start are used)' }}</label><textarea id="yx" rows="5" dir="auto" [(ngModel)]="ytText" name="yx"></textarea></div>
-                  <button class="btn teal small" id="ytbtn" (click)="addYoutube()">{{ 'ضيف الفيديو' | t:'Add video' }}</button>
-                  <p class="small muted">{{ 'مش بننزّل حاجة من يوتيوب. إنت اللي بتلصق النص.' | t:'We do not download anything from YouTube. You paste the text.' }}</p></details>
                 <p class="small muted" style="margin:.8rem 0 0">{{ 'الملخص بيتعمل بعد ما التسجيل يخلص. تقدر تكمّل تتصفح وهو شغال.' | t:'The summary is made after the recording ends. You can keep browsing meanwhile.' }}</p>
               </div>
             }
+            @if (note()) { <div class="note" role="status" id="dup-note">{{ note() }}</div> }
             @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
             @if (uploading()) { <div class="note pulse" role="status">{{ 'بنرفع' | t:'Uploading' }} «{{ uploading() }}»… {{ 'تقدر تكمّل في الصفحة.' | t:'You can keep using the page.' }}</div> }
           </section>
@@ -100,6 +96,7 @@ import { MySubjects } from './my-subjects';
               </div>
               <span class="pill" [class]="'pill ' + tone(l)">{{ label(l) | t:enLabel(l) }}</span>
               @if (l.error === 'image_content_not_converted') { <button class="btn ghost small" (click)="retry(l, true)">{{ 'كمّل من غير الصور' | t:'Continue without the images' }}</button> }
+              @else if (l.error === 'duplicate_content' || l.error === 'recording_too_long') { }
               @else if (l.status === 'failed' || l.status === 'needs_ai') { <button class="btn ghost small" (click)="retry(l)">{{ 'أعد المحاولة' | t:'Retry' }}</button> }
               <button class="btn ghost small" (click)="del(l)" aria-label="مسح">{{ 'مسح' | t:'Delete' }}</button>
             </div>
@@ -133,15 +130,9 @@ export class HomePage implements OnInit, OnDestroy {
   EN = EN_NAMES;
   api = inject(Api);
   lectures = signal<Card[]>([]); subjects = signal<{ id: number; name: string }[]>([]);
-  loaded = signal(false); err = signal(''); uploading = signal(''); over = signal(false);
+  loaded = signal(false); err = signal(''); note = signal(''); uploading = signal(''); over = signal(false);
   recording = signal(false); secs = signal(0);
-  newSubject = ''; title = ''; ytUrl = ''; ytText = '';
-  async addYoutube() {
-    this.err.set('');
-    if (!this.ytUrl.trim() || !this.ytText.trim()) { this.err.set('الصق رابط الفيديو والنص.'); return; }
-    try { await this.api.addYoutube(this.subjects()[0].id, this.ytUrl.trim(), this.ytText, this.title); this.ytUrl = ''; this.ytText = ''; this.title = ''; await this.load(); await this.api.refresh(); }
-    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ. حاول تاني.'); }
-  }
+  newSubject = ''; title = '';
   private timer: any; private rec?: MediaRecorder; private chunks: Blob[] = []; private tick: any;
   mbv = mb;
   max0(n: number) { return Math.max(0, n); }
@@ -185,8 +176,8 @@ export class HomePage implements OnInit, OnDestroy {
     const fd = new FormData();
     fd.set('subject_id', String(this.subjects()[0].id)); fd.set('title', this.title || name.replace(/\.[^.]+$/, ''));
     fd.set('accept_loss', String(acceptLoss)); fd.set('file', file, name);
-    this.err.set(''); this.uploading.set(name);
-    try { await this.api.upload(fd); this.title = ''; await this.load(); await this.api.refresh(); }
+    this.err.set(''); this.note.set(''); this.uploading.set(name);
+    try { const r = await this.api.upload(fd); if (r.duplicate) this.note.set(r.duplicate_ar ?? ''); this.title = ''; await this.load(); await this.api.refresh(); }
     catch (e) {
       this.err.set(e instanceof ApiError ? e.message : 'الرفع فشل. اتأكد من النت وحاول تاني.');
     }

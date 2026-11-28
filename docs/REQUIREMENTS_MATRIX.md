@@ -114,9 +114,9 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 | Progress, streak, readiness (B5) | Verified for streak/history in Chrome; readiness with real data not run in Chrome | tests + pr.js journey |
 | Study planner (B6) | Verified | tests + Chrome journey (exam date, plan, overdue, regenerate keeps manual tasks). No reminders or notifications. |
 | Note tags, search, review file (B7) | Verified | tests + Chrome. Review file has no images. |
-| YouTube link plus pasted transcript (B7) | Verified for the link and timestamps | No auto-fetch of captions (off by design) |
+| YouTube link plus pasted transcript (B7) | REMOVED by the user's decision (Phase 8) | Recordings are uploaded instead |
 | External-knowledge answers, labelled (B8) | Fake provider only | Opt-in, always labelled. No web search, no page citations. |
-| Video links on citations (B8) | Verified in Chrome at 390px | Needs a source link plus timestamped transcript |
+| Video links on citations (B8) | REMOVED with YouTube (Phase 8) | n/a |
 | Note canvas: pen, arrow, rectangle, ellipse, text, frame, comment, move, resize, undo (B9) | Verified | 14 backend + 11 web tests; Chrome journey at 390px with mouse events. Not tried on a real touch phone. Frames do not group; comments are sticky labels. |
 | Inline 3D models on the note, several, draggable, resizable, orbit, above/below drawing button (B9) | Verified in headless Chrome | Max 6 per note, max 3 live WebGL views (others show the preview image). Pinch-resize not built. |
 | Dock of 3D models and stickers beside the canvas (B9) | Verified in headless Chrome (3D and a 2D demo item) | The old duplicate dock is removed; 3D popup viewer with snapshot is a button in the canvas dock. |
@@ -140,3 +140,11 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 - Feedback: per-student thumbs on answers (own data only).
 - Admin review: only for lectures the admin owns. Student lectures and questions are never listed (404). Review, edit, reject, promote to a DRAFT shared answer (open licence, credit, https source), publish/retire. Students browse published ones at /أجوبة-مراجعة (read-only library; not auto-served in Q&A).
 - Not built: tool registry, small self-hosted models (postponed).
+
+## Phase 8: text-only study material (YouTube removed)
+- YouTube link/transcript route, UI, API field and tests are removed (migration 0024 drops lectures.source_url).
+- Recordings and PDFs: converted to text by the worker (recording: real AI transcription in 10-minute chunks; PDF: text layer). The original is deleted as soon as the text is verified; only the text (and study pack) counts toward the quota. Waiting originals are temp space (separate cap), 0600 files in a 0700 folder, never named after the student's file.
+- Exact duplicate: same SHA-256 from the same student is stopped before any AI work and not charged.
+- Near-duplicate: after extraction, word-3-gram Jaccard against the same student's other lectures (setting `dup_similarity`, default 0.6). The text is not stored, the original is deleted, no study-pack call. Other students are never compared. Limit: two different recordings of the same lecture (different speakers or wording) are not caught.
+- Failure: a failed recording keeps its original for `failed_retention_hours` (24) so Retry works; finished chunk transcripts are saved (`uploads.partial`) so a retry never pays twice; the student sees the reason. Nothing half-stored: a failed conversion stores no text.
+- Limits: `max_upload_mb` 200, `max_recording_min` 240, trial per-recording cap unchanged. Gemini free tier is rate limited per day (about 1 request per 10 minutes of audio here); see the report.
