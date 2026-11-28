@@ -43,7 +43,7 @@ def test_runtime_uses_db_providers_routing_fallback_and_connection_test(db, monk
     assert q.primary.name == "cloudflare" and q.primary.model == "cm2"       # per-task route wins, with its model
     t = ac.post(f"/api/admin/ai/providers/{c}/test", headers=ah).json(); assert t == {"ok": True, "reason": ""}
     t = ac.post(f"/api/admin/ai/providers/{g}/test", headers=ah).json(); assert t == {"ok": False, "reason": "provider_error"}
-    t = ac.post(f"/api/admin/ai/providers/{o}/test", headers=ah).json(); assert t["reason"] == "adapter_not_built"
+    t = ac.post(f"/api/admin/ai/providers/{o}/test", headers=ah).json(); assert t["reason"] == "provider_error"   # adapter exists now; this row has no model, so it is refused before any call
     assert KEY_A not in str(t) and KEY_B not in str(t)
     ac.put(f"/api/admin/ai/providers/{g}", json={"name": "gem-r", "kind": "gemini", "enabled": False}, headers=ah)
     ac.put(f"/api/admin/ai/providers/{c}", json={"name": "cf-r", "kind": "cloudflare", "account_id": "acct1", "enabled": False}, headers=ah)

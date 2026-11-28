@@ -2,6 +2,8 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
+from urllib.parse import urlparse
+import ipaddress
 import httpx
 
 from ..core.config import get_settings
@@ -114,12 +116,15 @@ class CloudflareProvider:
         self.model, self._token, self._acct = model, api_token, account_id
         self._client = client or httpx.Client(timeout=120)
 
+    def _url(self) -> str:
+        return f"https://api.cloudflare.com/client/v4/accounts/{self._acct}/ai/v1/chat/completions"
+
     def estimate_cost(self, tokens_in: int, tokens_out: int, audio: bool = False) -> float:
         p_in, p_out = CLOUDFLARE_PRICES.get(self.model, CLOUDFLARE_PRICES["@cf/openai/gpt-oss-120b"])
         return (tokens_in * p_in + tokens_out * p_out) / 1e6
 
     def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
-        url = f"https://api.cloudflare.com/client/v4/accounts/{self._acct}/ai/v1/chat/completions"
+        url = self._url()
         body: dict = {"model": self.model, "max_tokens": 4000,
                       "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
         if json_mode:
@@ -147,6 +152,41 @@ class CloudflareProvider:
 
     def transcribe(self, audio: bytes, mime: str) -> GenResult:
         raise ProviderError("transcribe_not_supported")  # speech-to-text is a different endpoint, not built
+
+
+class OpenAICompatProvider(CloudflareProvider):
+    """Any server that speaks the OpenAI chat-completions shape (Groq, OpenRouter, Together, a self-hosted vLLM, ...).
+    Same request and response handling as the Cloudflare adapter: only choices[0].message.content is read, a length cut-off is an error,
+    429 / 5xx are retryable. The base URL must be https and must not point at this machine or a private network. The key goes in the
+    Authorization header only. Prices differ per vendor and are not known here, so estimate_cost uses a conservative ceiling:
+    the budget gate then still protects the admin's spending limit."""
+    name = "openai_compat"
+    CEILING = (0.60, 1.20)   # USD per 1M tokens (input, output): a deliberately high stand-in, not a vendor price
+
+    def __init__(self, api_key: str, base_url: str, model: str, client: httpx.Client | None = None):
+        u = urlparse(base_url or "")
+        host = (u.hostname or "").lower()
+        if u.scheme != "https" or not host or u.username or u.password:
+            raise ValueError("bad_base_url")
+        if host == "localhost" or host.endswith((".local", ".internal", ".localhost")):
+            raise ValueError("bad_base_url")
+        try:
+            ip = ipaddress.ip_address(host)
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_unspecified:
+                raise ValueError("bad_base_url")
+        except ValueError as e:
+            if str(e) == "bad_base_url":
+                raise
+        if not model:
+            raise ValueError("model_required")
+        self.model, self._token, self._base = model, api_key, base_url.rstrip("/")
+        self._client = client or httpx.Client(timeout=120)
+
+    def _url(self) -> str:
+        return self._base + "/chat/completions"
+
+    def estimate_cost(self, tokens_in: int, tokens_out: int, audio: bool = False) -> float:
+        return (tokens_in * self.CEILING[0] + tokens_out * self.CEILING[1]) / 1e6
 
 
 def get_provider() -> AiProvider | None:

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ..core import secrets
 from ..core.config import DEFAULT_SETTINGS
 from ..models import AiProviderRow, AiRoute
-from .provider import AiProvider, CloudflareProvider, GeminiProvider, GenResult, ProviderError, TransientProviderError, get_provider
+from .provider import AiProvider, CloudflareProvider, GeminiProvider, OpenAICompatProvider, GenResult, ProviderError, TransientProviderError, get_provider
 
 client_factory = lambda: None   # tests replace this with a mocked httpx.Client; None means the adapter makes its own
 
@@ -28,7 +28,12 @@ def build(row: AiProviderRow, model: str = "") -> AiProvider:
         return GeminiProvider(key, m or "gemini-3.1-flash-lite", c)
     if row.kind == "cloudflare":
         return CloudflareProvider(key, row.account_id, m or "@cf/openai/gpt-oss-120b", c)
-    raise UnsupportedKind(row.kind)   # openai_compat adapter is not built yet: stored, but cannot be used
+    if row.kind == "openai_compat":
+        try:
+            return OpenAICompatProvider(key, row.base_url, m, c)
+        except ValueError as e:
+            raise ProviderError(str(e)) from e
+    raise UnsupportedKind(row.kind)
 
 
 def _log(task: str, p: AiProvider, ms: int, err: str) -> None:

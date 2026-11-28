@@ -121,7 +121,7 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 | Inline 3D models on the note, several, draggable, resizable, orbit, above/below drawing button (B9) | Verified in headless Chrome | Max 6 per note, max 3 live WebGL views (others show the preview image). Pinch-resize not built. |
 | Dock of 3D models and stickers beside the canvas (B9) | Verified in headless Chrome (3D and a 2D demo item) | The old duplicate dock is removed; 3D popup viewer with snapshot is a button in the canvas dock. |
 | AI management at 390px | Verified (no sideways scroll, 0 overflowing elements) | Real Chrome |
-| Not built / excluded | | Voice Tutor and Shared Study Rooms (excluded by the user), cross-user learning, openai_compat adapter, per-student AI limit override screen, real provider live test |
+| Not built / excluded | | Voice Tutor and Shared Study Rooms (excluded by the user), cross-user learning, per-student AI limit override screen, real provider live test |
 
 ## Phase 5 (free-tier items)
 - Per-student AI limits screen: done, tested (backend + Chrome 390px).
@@ -148,3 +148,11 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 - Near-duplicate: after extraction, word-3-gram Jaccard against the same student's other lectures (setting `dup_similarity`, default 0.6). The text is not stored, the original is deleted, no study-pack call. Other students are never compared. Limit: two different recordings of the same lecture (different speakers or wording) are not caught.
 - Failure: a failed recording keeps its original for `failed_retention_hours` (24) so Retry works; finished chunk transcripts are saved (`uploads.partial`) so a retry never pays twice; the student sees the reason. Nothing half-stored: a failed conversion stores no text.
 - Limits: `max_upload_mb` 200, `max_recording_min` 240, trial per-recording cap unchanged. Gemini free tier is rate limited per day (about 1 request per 10 minutes of audio here); see the report.
+
+## Phase 9 (canvas + provider)
+| Item | Status | Evidence |
+|---|---|---|
+| Pinch to resize on the note canvas | Built, tested with synthetic CDP touch in headless Chrome only, no real phone | commit b87817d, web specs, Chrome journey at 390px |
+| Frame that groups its elements | Built and tested | commit 1f4a818, web specs, Chrome journey |
+| Threaded comments | Built and tested (server validation + Chrome) | commit 2288452, test_scene.py, Chrome journey |
+| openai_compat adapter | Built, tested against a MOCKED transport only. No real vendor was called. Cost accounting uses a conservative ceiling, not a vendor price. | tests/test_openai_compat_adapter.py (19 tests) |
