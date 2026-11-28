@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitBox, membersOf, moveGroup, moveObj, pathOf, resizeObj, scaleObj, thin } from './scene-utils';
+import { addReply, removeReply, fitBox, membersOf, moveGroup, moveObj, pathOf, resizeObj, scaleObj, thin } from './scene-utils';
 import { SceneObj } from '../api';
 const r = (o: Partial<SceneObj> = {}): SceneObj => ({ id: 'a', type: 'rect', x: .2, y: .2, w: .3, h: .3, color: '#000000', ...o });
 describe('scene utils', () => {
@@ -44,5 +44,15 @@ describe('scene utils', () => {
     const edge = moveGroup(l, ['f', 's'], 5, 5);
     expect(edge[0].x + edge[0].w).toBeCloseTo(1); expect(edge[1].x - edge[0].x).toBeCloseTo(.1);
     expect(moveGroup(l, ['f', 's'], -5, 0)[0].x).toBe(0);
+  });
+  it('comment threads: replies are trimmed, capped at 20 and 300 characters, comments only', () => {
+    let c = ob('c', 'comment', .1, .1, .3, .1);
+    c = addReply(c, '  رد   أول  ', 'T'); expect(c.replies).toHaveLength(1); expect(c.replies![0].text).toBe('رد أول');
+    expect(addReply(c, '   ')).toBe(c);
+    expect(addReply(c, 'x'.repeat(500)).replies![1].text).toHaveLength(300);
+    for (let i = 0; i < 30; i++) c = addReply(c, 'r' + i);
+    expect(c.replies).toHaveLength(20);
+    expect(removeReply(c, c.replies![0].id).replies).toHaveLength(19);
+    const t = ob('t', 'text', .1, .1, .2, .1); expect(addReply(t, 'x')).toBe(t);
   });
 });

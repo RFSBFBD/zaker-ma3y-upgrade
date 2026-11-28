@@ -3,7 +3,7 @@ import { Api, ApiError, LibItem, NoteCard, NoteImg, SceneObj } from '../api';
 import { T } from '../i18n';
 import { InlineModel } from './inline-model';
 import { ModelViewer } from './model-viewer';
-import { clamp01, dist, fitBox, moveObj, pathOf, resizeObj, membersOf, moveGroup, scaleObj, thin, uid } from './scene-utils';
+import { clamp01, dist, fitBox, moveObj, pathOf, resizeObj, addReply, membersOf, moveGroup, removeReply, scaleObj, thin, uid } from './scene-utils';
 
 type Tool = 'select' | 'pen' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'frame' | 'comment';
 const MAX_LIVE = 3;
@@ -27,6 +27,8 @@ const MAX_LIVE = 3;
     .ob{position:absolute;box-sizing:border-box}
     .ob.sel{outline:2px solid #2b7cff;outline-offset:1px}
     .txt{font-size:clamp(.7rem,2.6vw,1.1rem);font-weight:600;white-space:pre-wrap;overflow:hidden;line-height:1.25}
+    .cm.done{background:#dff5e6;border-color:#7cc68f;opacity:.8}
+    .thread{margin:.3rem 0;padding:.4rem;border:1px solid #e0c200;border-radius:10px;background:#fffbe0}.thread ul{list-style:none;margin:0 0 .3rem;padding:0;max-height:7rem;overflow:auto}.thread li{font-size:.8rem;padding:.15rem 0;border-bottom:1px dashed #e0d080}.thread .trow{display:flex;gap:.3rem;flex-wrap:wrap}.thread .trow input{flex:1;min-width:8rem}.thread .x{border:0;background:none;cursor:pointer}
     .cm{background:#fff3b0;border:1px solid #e0c200;border-radius:10px 10px 10px 0;padding:.15rem .35rem;font-size:.75rem;overflow:hidden}
     .fr{border:2px dashed;border-radius:6px}
     .fr i.fc{position:absolute;top:2px;right:4px;font-size:.6rem;font-style:normal;opacity:.7}
@@ -64,6 +66,13 @@ const MAX_LIVE = 3;
         <input type="text" maxlength="300" dir="auto" [value]="s.text ?? ''" (input)="setText($event)" [attr.aria-label]="'النص' | t:'Text'" data-field="text"> } }
       <span class="small muted" role="status" data-status>{{ status() }}</span>
     </div>
+      @if (selObj(); as th) { @if (th.type === 'comment') {
+        <section class="thread" data-thread [attr.aria-label]="'نقاش التعليق' | t:'Comment thread'">
+          <ul>@for (r of th.replies ?? []; track r.id) { <li data-reply dir="auto">{{ r.text }} <button type="button" class="x" (click)="delReply(r.id)" [attr.aria-label]="'احذف الرد' | t:'Delete reply'">×</button></li> }</ul>
+          <div class="trow"><input type="text" maxlength="300" dir="auto" #ri (keydown.enter)="reply(ri)" [placeholder]="'اكتب ردًا' | t:'Write a reply'" data-field="reply" [disabled]="(th.replies?.length ?? 0) >= 20">
+            <button type="button" (click)="reply(ri)" data-act="reply">{{ 'رد' | t:'Reply' }}</button>
+            <button type="button" (click)="toggleResolved()" data-act="resolve" [attr.aria-pressed]="!!th.resolved">{{ th.resolved ? ('إعادة فتح' | t:'Reopen') : ('تم الحل ✓' | t:'Resolve ✓') }}</button></div>
+        </section> } }
     <div class="board" #board [class.pen]="tool() !== 'select'" (pointerdown)="boardDown($event)" (pointermove)="boardMove($event)" (pointerup)="boardUp($event)" (pointercancel)="boardUp($event)"
          role="group" [attr.aria-label]="'لوحة الملاحظة' | t:'Note canvas'" data-board>
       <svg viewBox="0 0 400 300" preserveAspectRatio="none" aria-hidden="true">
@@ -85,7 +94,7 @@ const MAX_LIVE = 3;
              (pointerdown)="objDown($event, o)" (pointermove)="objMove($event, o)" (pointerup)="objUp($event, o)" (pointercancel)="objUp($event, o)">
           @switch (o.type) {
             @case ('text') { <div class="txt" [style.color]="o.color" dir="auto">{{ o.text }}</div> }
-            @case ('comment') { <div class="cm" dir="auto">💬 {{ o.text }}</div> }
+            @case ('comment') { <div class="cm" [class.done]="o.resolved" dir="auto">{{ o.resolved ? '✓' : '💬' }} {{ o.text }} @if (o.replies?.length) { <small data-rc>({{ o.replies?.length }})</small> }</div> }
             @case ('frame') { <div class="fr" [style.border-color]="o.color" style="width:100%;height:100%"><b dir="auto">{{ o.text }}</b><i class="fc" data-count>{{ count(o.id) }}</i></div> }
             @case ('image') { <img [src]="imgUrl(o)" alt="" draggable="false" style="width:100%;height:100%;object-fit:contain"> }
             @case ('model3d') {
@@ -164,6 +173,10 @@ export class NoteCanvas implements OnInit, AfterViewInit, OnDestroy {
   setTool(t: Tool) { this.tool.set(t); if (t !== 'select') this.sel.set(''); }
   setColor(e: Event) { const v = (e.target as HTMLInputElement).value; this.color.set(v); const s = this.selObj(); if (s) this.update(s.id, { color: v }); }
   private lastText = { id: '', at: 0 };
+  private patchSel(f: (o: SceneObj) => SceneObj) { const s = this.selObj(); if (!s) return; this.push(); this.objs.update(l => l.map(o => o.id === s.id ? f(o) : o)); this.queueSave(); }
+  reply(i: HTMLInputElement) { const t = i.value; const s = this.selObj(); if (!s || addReply(s, t) === s) return; this.patchSel(o => addReply(o, t)); i.value = ''; }
+  delReply(id: string) { this.patchSel(o => removeReply(o, id)); }
+  toggleResolved() { this.patchSel(o => ({ ...o, resolved: !o.resolved })); }
   setText(e: Event) { const s = this.selObj(); if (!s) return; const now = Date.now(); const fresh = this.lastText.id !== s.id || now - this.lastText.at > 1500; this.lastText = { id: s.id, at: now };
     this.update(s.id, { text: (e.target as HTMLInputElement).value }, fresh); }   // one undo step per burst of typing
   private pt(e: PointerEvent) { const r = this.board.nativeElement.getBoundingClientRect(); return [clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height)]; }

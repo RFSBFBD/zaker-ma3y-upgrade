@@ -62,3 +62,20 @@ def test_image_object_must_be_a_sticker_of_this_note(db):
     assert sc.put(f"/api/notes/{nid}/scene", json={"objects": [obj(1, "image", image_id=st)]}, headers=sh).status_code == 200
     assert sc.put(f"/api/notes/{other}/scene", json={"objects": [obj(1, "image", image_id=st)]}, headers=sh).status_code == 422
     assert sc.put(f"/api/notes/{nid}/scene", json={"objects": [obj(1, "image")]}, headers=sh).status_code == 422
+
+
+def test_comment_threads_keep_replies_resolved_flag_and_drop_junk(db):
+    ac, ah, sc, sh, nid, model, img = setup(db, "01240000011", "01240000012")
+    rep = [{"id": "r1", "text": "  رد   أول  ", "at": "2026-11-28T10:00:00+00:00"}, {"id": "r2", "text": "   "}, {"id": "r1", "text": "مكرر"}, {"id": "r3", "text": "x" * 300}]
+    objs = [obj(1, "comment", text="سؤال", replies=rep, resolved=True), obj(2, "text", text="hi", replies=rep, resolved=True)]
+    r = sc.put(f"/api/notes/{nid}/scene", json={"objects": objs}, headers=sh)
+    assert r.status_code == 200, r.text
+    s = {o["id"]: o for o in r.json()["scene"]}
+    assert [x["id"] for x in s["o1"]["replies"]] == ["r1", "r3"] and s["o1"]["replies"][0]["text"] == "رد أول"
+    assert s["o1"]["replies"][1]["at"] and s["o1"]["resolved"] is True
+    assert "replies" not in s["o2"] and "resolved" not in s["o2"]            # only comments carry threads
+    assert sc.get("/api/notes", headers=sh).json()[0]["scene"][0]["replies"][0]["id"] == "r1"
+    too_many = [{"id": f"r{i}", "text": "a"} for i in range(21)]
+    assert sc.put(f"/api/notes/{nid}/scene", json={"objects": [obj(1, "comment", replies=too_many)]}, headers=sh).status_code == 422
+    long = [{"id": "r1", "text": "a" * 301}]
+    assert sc.put(f"/api/notes/{nid}/scene", json={"objects": [obj(1, "comment", replies=long)]}, headers=sh).status_code == 422

@@ -67,3 +67,12 @@ export function moveGroup(objs: SceneObj[], ids: string[], dx: number, dy: numbe
   const cx = Math.min(hix, Math.max(lox, dx)), cy = Math.min(hiy, Math.max(loy, dy));
   return objs.map(o => ids.includes(o.id) ? { ...o, x: o.x + cx, y: o.y + cy, points: o.points?.map(p => [p[0] + cx, p[1] + cy]) } : o);
 }
+
+export const MAX_REPLIES = 20;
+/** Add a reply to a comment's thread: trimmed, 300 characters at most, 20 replies at most. Returns the same object when nothing is added. */
+export function addReply(o: SceneObj, text: string, at = new Date().toISOString()): SceneObj {
+  const t = text.split(/\s+/).filter(Boolean).join(' ').slice(0, 300); const l = o.replies ?? [];
+  if (o.type !== 'comment' || !t || l.length >= MAX_REPLIES) return o;
+  return { ...o, replies: [...l, { id: uid(), text: t, at }] };
+}
+export function removeReply(o: SceneObj, replyId: string): SceneObj { return { ...o, replies: (o.replies ?? []).filter(r => r.id !== replyId) }; }

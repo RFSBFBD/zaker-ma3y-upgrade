@@ -189,7 +189,8 @@ export interface Region { x: number; y: number; w: number; h: number; text: stri
 export interface MySubjectsState { chosen: string[]; available: string[] }
 export interface LibItem { id: number; title: string; title_en: string; kind: 'image' | 'model3d'; subjects: string[]; topic: string; preview_url: string; model_url: string | null; model_bytes: number; attribution: string; license_name: string }
 export interface FlashCard { id: number; front: string; back: string; lecture_id: number | null; source: string; reps: number; interval_days: number; due_at: string }
-export interface SceneObj { id: string; type: 'stroke' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'frame' | 'comment' | 'model3d' | 'image'; x: number; y: number; w: number; h: number; color: string; text?: string; points?: number[][]; item_id?: number | null; image_id?: number | null; z?: 'above' | 'below' }
+export interface SceneObj { id: string; type: 'stroke' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'frame' | 'comment' | 'model3d' | 'image'; x: number; y: number; w: number; h: number; color: string; text?: string; points?: number[][]; item_id?: number | null; image_id?: number | null; z?: 'above' | 'below'; replies?: Reply[]; resolved?: boolean }
+export interface Reply { id: string; text: string; at: string }
 export interface NoteCard { scene?: SceneObj[]; id: number; title: string; body: string; tags?: string[]; lecture_id: number | null; updated_at: string; images: NoteImg[] }
 
 export interface ExamCard { id: number; subject_id: number; title: string; lecturer: string; chars: number; questions: number }

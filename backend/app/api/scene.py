@@ -3,6 +3,7 @@ Tools: pen strokes, arrows, rectangles, ellipses, text, frames, comments, and 3D
 Everything is validated and clamped on the server; a 3D object may only point at a published library model the student's faculty can see."""
 from __future__ import annotations
 import re
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -17,11 +18,18 @@ router = APIRouter(prefix="/api")
 MAX_OBJECTS = 120
 MAX_MODELS = 6
 MAX_POINTS = 150
+MAX_REPLIES = 20
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 def _c(v: float) -> float:
     return min(1.0, max(0.0, float(v)))
+
+
+class Reply(BaseModel):
+    id: str = Field(min_length=1, max_length=24, pattern=r"^[A-Za-z0-9_-]+$")
+    text: str = Field("", max_length=300)
+    at: str = Field("", max_length=32)
 
 
 class Obj(BaseModel):
@@ -36,6 +44,8 @@ class Obj(BaseModel):
     points: list[list[float]] = []
     item_id: int | None = None
     image_id: int | None = None                # "image": a sticker already stored in THIS note (it counts toward quota when added)
+    replies: list[Reply] = Field([], max_length=MAX_REPLIES)    # "comment" only: a thread under the note
+    resolved: bool = False                                       # "comment" only
     z: Literal["above", "below"] = "above"     # 3D models only: above or below the drawing layer
 
     @field_validator("color")
@@ -63,6 +73,16 @@ def clean(o: Obj) -> dict:
             d["points"] = d["points"][:2]
     if o.type in ("text", "comment", "frame"):
         d["text"] = " ".join(o.text.split())[:300] if o.type != "text" else o.text.strip()[:300]
+    if o.type == "comment":
+        seen: set[str] = set()
+        d["replies"] = []
+        for r in o.replies:
+            t = " ".join(r.text.split())[:300]
+            if not t or r.id in seen:
+                continue
+            seen.add(r.id)
+            d["replies"].append({"id": r.id, "text": t, "at": r.at or datetime.now(timezone.utc).isoformat(timespec="seconds")})
+        d["resolved"] = bool(o.resolved)
     if o.type == "model3d":
         d["item_id"] = o.item_id
     if o.type == "image":
