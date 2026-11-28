@@ -3,7 +3,7 @@ import { Api, ApiError, LibItem, NoteCard, NoteImg, SceneObj } from '../api';
 import { T } from '../i18n';
 import { InlineModel } from './inline-model';
 import { ModelViewer } from './model-viewer';
-import { clamp01, dist, fitBox, moveObj, pathOf, resizeObj, scaleObj, thin, uid } from './scene-utils';
+import { clamp01, dist, fitBox, moveObj, pathOf, resizeObj, membersOf, moveGroup, scaleObj, thin, uid } from './scene-utils';
 
 type Tool = 'select' | 'pen' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'frame' | 'comment';
 const MAX_LIVE = 3;
@@ -29,6 +29,7 @@ const MAX_LIVE = 3;
     .txt{font-size:clamp(.7rem,2.6vw,1.1rem);font-weight:600;white-space:pre-wrap;overflow:hidden;line-height:1.25}
     .cm{background:#fff3b0;border:1px solid #e0c200;border-radius:10px 10px 10px 0;padding:.15rem .35rem;font-size:.75rem;overflow:hidden}
     .fr{border:2px dashed;border-radius:6px}
+    .fr i.fc{position:absolute;top:2px;right:4px;font-size:.6rem;font-style:normal;opacity:.7}
     .fr b{position:absolute;top:-1px;left:4px;font-size:.65rem;background:#fff;padding:0 .2rem;transform:translateY(-100%)}
     .m3{border:1.5px solid var(--line);border-radius:10px;background:#fff}
     .grab{position:absolute;top:-22px;left:0;right:0;height:22px;background:#1550b8;color:#fff;font-size:.7rem;display:flex;align-items:center;padding:0 .3rem;cursor:grab;border-radius:6px 6px 0 0;touch-action:none;overflow:hidden;white-space:nowrap}
@@ -76,7 +77,7 @@ const MAX_LIVE = 3;
         }
         @if (draft(); as d) { <path [attr.d]="path(d)" fill="none" [attr.stroke]="d.color" stroke-width="2.5" stroke-dasharray="4" vector-effect="non-scaling-stroke"/> }
       </svg>
-      @for (o of objs(); track o.id) {
+      @for (o of ordered(); track o.id) {
         <div class="ob" [class.sel]="sel() === o.id" [class.below]="o.z === 'below'" [class.above]="o.type === 'model3d' && o.z !== 'below'" [class.mid]="!(o.type === 'model3d')"
              [attr.data-id]="o.id" [attr.data-type]="o.type"
              [style.left.%]="o.x*100" [style.top.%]="o.y*100" [style.width.%]="o.w*100" [style.height.%]="o.h*100"
@@ -85,7 +86,7 @@ const MAX_LIVE = 3;
           @switch (o.type) {
             @case ('text') { <div class="txt" [style.color]="o.color" dir="auto">{{ o.text }}</div> }
             @case ('comment') { <div class="cm" dir="auto">💬 {{ o.text }}</div> }
-            @case ('frame') { <div class="fr" [style.border-color]="o.color" style="width:100%;height:100%"><b dir="auto">{{ o.text }}</b></div> }
+            @case ('frame') { <div class="fr" [style.border-color]="o.color" style="width:100%;height:100%"><b dir="auto">{{ o.text }}</b><i class="fc" data-count>{{ count(o.id) }}</i></div> }
             @case ('image') { <img [src]="imgUrl(o)" alt="" draggable="false" style="width:100%;height:100%;object-fit:contain"> }
             @case ('model3d') {
               @if (lib(o); as it) {
@@ -136,6 +137,8 @@ export class NoteCanvas implements OnInit, AfterViewInit, OnDestroy {
   view = signal<LibItem | null>(null); ghost = signal<{ x: number; y: number; url: string } | null>(null);
   hist: SceneObj[][] = [];
   @ViewChild('board') board!: ElementRef<HTMLDivElement>;
+  ordered = computed(() => { const l = this.objs(); return [...l.filter(o => o.type === 'frame'), ...l.filter(o => o.type !== 'frame')]; });   // frames sit underneath what they hold
+  count = (id: string) => membersOf(this.objs(), id).length;
   shapes = computed(() => this.objs().filter(o => ['stroke', 'arrow', 'rect', 'ellipse'].includes(o.type)));
   selObj = computed(() => this.objs().find(o => o.id === this.sel()) ?? null);
   subject = signal('');
@@ -196,14 +199,15 @@ export class NoteCanvas implements OnInit, AfterViewInit, OnDestroy {
   private add(o: SceneObj, switchSel = true) { this.push(); this.objs.update(l => [...l, o]); if (switchSel) this.sel.set(o.id); if (o.type === 'model3d') this.pick(o); this.queueSave(); }
 
   // ----- select, move, resize
-  private drag: { id: string; px: number; py: number; moved: boolean } | null = null;
+  private drag: { id: string; px: number; py: number; moved: boolean; group?: string[] } | null = null;
   objDown(e: PointerEvent, o: SceneObj) {
     if (this.tool() !== 'select' && o.type !== 'model3d') return; e.stopPropagation(); this.sel.set(o.id);
     if (o.type === 'model3d' && !(e.target as Element).closest('.grab')) return;       // inside a 3D model the finger orbits; its handle bar moves it
-    const p = this.pt(e); this.drag = { id: o.id, px: p[0], py: p[1], moved: false }; this.cap(e);
+    const p = this.pt(e); this.drag = { id: o.id, px: p[0], py: p[1], moved: false, group: o.type === 'frame' ? [o.id, ...membersOf(this.objs(), o.id)] : undefined }; this.cap(e);
   }
   objMove(e: PointerEvent, o: SceneObj) {
     const d = this.drag; if (!d || d.id !== o.id) return; const p = this.pt(e); if (!d.moved) { this.push(); d.moved = true; }
+    if (d.group) { this.objs.update(l => moveGroup(l, d.group!, p[0] - d.px, p[1] - d.py)); d.px = p[0]; d.py = p[1]; return; }
     const cur = this.objs().find(x => x.id === o.id)!; this.objs.update(l => l.map(x => x.id === o.id ? moveObj(cur, p[0] - d.px, p[1] - d.py) : x)); d.px = p[0]; d.py = p[1];
   }
   objUp(e: PointerEvent, o: SceneObj) { const d = this.drag; this.drag = null; if (d?.moved) this.queueSave(); }

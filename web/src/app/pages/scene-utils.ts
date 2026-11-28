@@ -52,3 +52,18 @@ export function scaleObj(o: SceneObj, factor: number): SceneObj {
 
 /** Distance between two pointer positions. */
 export const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** Ids of the objects a frame holds: every other non-frame object whose centre lies inside it. */
+export function membersOf(objs: SceneObj[], frameId: string): string[] {
+  const f = objs.find(o => o.id === frameId && o.type === 'frame'); if (!f) return [];
+  return objs.filter(o => o.type !== 'frame' && o.id !== f.id && o.x + o.w / 2 >= f.x && o.x + o.w / 2 <= f.x + f.w && o.y + o.h / 2 >= f.y && o.y + o.h / 2 <= f.y + f.h).map(o => o.id);
+}
+
+/** Move a frame together with its members by one shared delta, clamped so nothing leaves the board and the layout inside stays the same. */
+export function moveGroup(objs: SceneObj[], ids: string[], dx: number, dy: number): SceneObj[] {
+  const g = objs.filter(o => ids.includes(o.id)); if (!g.length) return objs;
+  const lox = Math.max(...g.map(o => -o.x)), hix = Math.min(...g.map(o => 1 - o.x - o.w));
+  const loy = Math.max(...g.map(o => -o.y)), hiy = Math.min(...g.map(o => 1 - o.y - o.h));
+  const cx = Math.min(hix, Math.max(lox, dx)), cy = Math.min(hiy, Math.max(loy, dy));
+  return objs.map(o => ids.includes(o.id) ? { ...o, x: o.x + cx, y: o.y + cy, points: o.points?.map(p => [p[0] + cx, p[1] + cy]) } : o);
+}

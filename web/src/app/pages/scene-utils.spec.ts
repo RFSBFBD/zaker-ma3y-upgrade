@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitBox, moveObj, pathOf, resizeObj, scaleObj, thin } from './scene-utils';
+import { fitBox, membersOf, moveGroup, moveObj, pathOf, resizeObj, scaleObj, thin } from './scene-utils';
 import { SceneObj } from '../api';
 const r = (o: Partial<SceneObj> = {}): SceneObj => ({ id: 'a', type: 'rect', x: .2, y: .2, w: .3, h: .3, color: '#000000', ...o });
 describe('scene utils', () => {
@@ -30,5 +30,19 @@ describe('scene utils', () => {
     const s = fitBox(r({ type: 'stroke', points: [[.2, .2], [.4, .3], [.3, .5]] }));
     const p = scaleObj(s, 2); expect(p.w).toBeCloseTo(s.w * 2); expect(p.points![0][0]).toBeCloseTo(p.x); expect(Math.max(...p.points!.map(q => q[0]))).toBeCloseTo(p.x + p.w);
     const z = resizeObj(s, .1, .1); expect(z.w).toBeCloseTo(s.w + .1); expect(z.points![0]).toEqual([s.x, s.y]); expect(z.points![1][0]).toBeGreaterThan(s.points![1][0]);
+  });
+  const ob = (id: string, type: string, x: number, y: number, w: number, h: number, extra: object = {}) => ({ id, type, x, y, w, h, color: '#000', ...extra }) as unknown as SceneObj;
+  it('a frame holds the objects whose centre is inside it, not itself or other frames', () => {
+    const l = [ob('f', 'frame', .1, .1, .4, .4), ob('a', 'text', .15, .15, .1, .1), ob('b', 'rect', .45, .45, .2, .2), ob('c', 'rect', .7, .7, .1, .1), ob('g', 'frame', .2, .2, .1, .1)];
+    expect(membersOf(l, 'f')).toEqual(['a']);
+    expect(membersOf(l, 'a')).toEqual([]);
+  });
+  it('moving a group shifts frame and members together, points too, and keeps all on the board', () => {
+    const l = [ob('f', 'frame', .1, .1, .4, .4), ob('s', 'stroke', .2, .2, .1, .1, { points: [[.2, .2], [.3, .3]] }), ob('z', 'text', .8, .8, .1, .1)];
+    const m = moveGroup(l, ['f', 's'], .1, .1);
+    expect(m[0].x).toBeCloseTo(.2); expect(m[1].points![1][0]).toBeCloseTo(.4); expect(m[2].x).toBe(.8);
+    const edge = moveGroup(l, ['f', 's'], 5, 5);
+    expect(edge[0].x + edge[0].w).toBeCloseTo(1); expect(edge[1].x - edge[0].x).toBeCloseTo(.1);
+    expect(moveGroup(l, ['f', 's'], -5, 0)[0].x).toBe(0);
   });
 });
