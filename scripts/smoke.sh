@@ -12,6 +12,8 @@ curl -fs "localhost:$WEB_PORT/" | grep -q "<app-root"
 # nginx must send the CSP that the app was tested under (inline scripts would break the page, wasm is needed by the 3D viewer)
 curl -fsI "localhost:$WEB_PORT/" | grep -i '^content-security-policy:' | grep -q "wasm-unsafe-eval"
 curl -fs "localhost:$WEB_PORT/" | grep -q "<script>" && { echo "inline script found: blocked by CSP"; exit 1; } || true
+# new signups wait for the admin by default (phone verification); the smoke test turns that off to exercise the normal student path
+$C exec -T db psql -U "${POSTGRES_USER:-msp}" -d "${POSTGRES_DB:-msp}" -c "insert into settings(key,value) values ('require_phone_verification','0') on conflict (key) do update set value='0'"
 JAR=$(mktemp)
 ME=$(curl -fs -c "$JAR" -H 'content-type: application/json' "localhost:$WEB_PORT/api/auth/signup" -d '{"name":"Smoke","phone":"01011112222","password":"smoke-pass-12345","faculty_id":"pharmacy","level":1,"stage":"basic"}')
 CSRF=$(echo "$ME" | python3 -c 'import sys,json;print(json.load(sys.stdin)["csrf"])')
