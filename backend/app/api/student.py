@@ -22,7 +22,9 @@ ERROR_AR = {
     "subject_limit": "التجربة بتسمح بمادة واحدة بس.",
     "subject_name": "اكتب اسم المادة.",
     "subject_not_found": "المادة مش موجودة.",
-    "unsupported_type": "نوع الملف مش مدعوم. المدعوم: صوت، نص، PDF فيه نص.",
+    "unsupported_type": "نوع الملف مش مدعوم. المدعوم: صوت، نص، PDF فيه نص، أو صور (JPG, PNG, WebP).",
+    "too_many_images": "أقصى عدد صور في المرة الواحدة 10.",
+    "ocr_not_supported": "مزوّد الذكاء الاصطناعي الحالي مش بيقرأ الصور.",
     "per_recording_cap": "التسجيل أطول من الحد المسموح في التجربة.",
     "file_too_large": "الملف أكبر من الحد المسموح.",
     "quota_full": "مساحتك امتلأت. امسح محاضرات قديمة.",
@@ -96,6 +98,27 @@ async def upload(request: Request, subject_id: int = Form(...), title: str = For
     if not new:
         out["duplicate"] = True
         out["duplicate_ar"] = "نفس الملف ده اترفع قبل كده، فمارفعناهوش تاني ومااتحسبش عليك."
+    return out
+
+
+@router.post("/lectures/images", status_code=201)
+async def upload_images(subject_id: int = Form(...), title: str = Form(""), accept_loss: bool = Form(False),
+                        files: list[UploadFile] = File(...), db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    if not rate_limit(db, f"upload:{user.id}", 20, 3600):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    if len(files) > service.MAX_IMAGES:
+        raise HTTPException(422, {"code": "too_many_images", "message": ERROR_AR["too_many_images"]})
+    limit = int(get_num(db, "max_upload_mb") * storage.MB)
+    data = [await f.read(limit + 1) for f in files]
+    try:
+        lec, new = service.ingest_images(db, user, subject_id, title, data, accept_loss)
+    except service.IngestError as e:
+        raise HTTPException(422, {"code": e.code, "message": ERROR_AR.get(e.code, e.code)})
+    out = {**lecture_card(db, lec), "new": new}
+    if not new:
+        out["duplicate"] = True
+        out["duplicate_ar"] = "الصور دي اترفعت قبل كده، فمارفعناهاش تاني ومااتحسبتش عليك."
     return out
 
 

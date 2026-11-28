@@ -26,6 +26,32 @@ describe('HomePage', () => {
   beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
   afterEach(() => vi.restoreAllMocks());
 
+  it('several photos go up together as ONE request; other files keep the single path; more than 10 is refused', async () => {
+    const { f, api } = await mount(ME('active', ''), []);
+    const imgs = vi.spyOn(api, 'uploadImages').mockResolvedValue(card({}) as any);
+    const one = vi.spyOn(api, 'upload').mockResolvedValue(card({}) as any);
+    const img = (n: string) => new File([new Uint8Array([1, 2])], n, { type: 'image/jpeg' });
+    f.componentInstance.route([img('a.jpg'), img('b.jpg'), img('c.jpg')]);
+    await new Promise(r => setTimeout(r, 10));
+    expect(imgs).toHaveBeenCalledTimes(1);
+    expect((imgs.mock.calls[0][0] as FormData).getAll('files').length).toBe(3);
+    f.componentInstance.route([new File(['x'], 'n.txt', { type: 'text/plain' })]);
+    await new Promise(r => setTimeout(r, 10));
+    expect(one).toHaveBeenCalledTimes(1);
+    f.componentInstance.route(Array.from({ length: 11 }, (_, i) => img(`${i}.jpg`)));
+    expect(imgs).toHaveBeenCalledTimes(1);
+    expect(f.componentInstance.err()).toContain('10');
+  });
+
+  it('camera denied shows the clear message and no camera panel', async () => {
+    const { f } = await mount(ME('active', ''), []);
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn().mockRejectedValue(Object.assign(new Error('x'), { name: 'NotAllowedError' })) } });
+    await f.componentInstance.startCam();
+    expect(f.componentInstance.cam()).toBe(false);
+    expect(f.componentInstance.err()).toContain('للكاميرا');
+    vi.unstubAllGlobals();
+  });
+
   it('locked account: banner, no upload box, old lectures still listed', async () => {
     const { el } = await mount(ME('locked', '201234567890', 'trial_ended'), [card({})]);
     expect(el.querySelector('.locked')?.textContent).toContain('التجربة خلصت');

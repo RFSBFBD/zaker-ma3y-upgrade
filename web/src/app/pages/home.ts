@@ -69,12 +69,23 @@ import { MySubjects } from './my-subjects';
             } @else {
               <div class="field"><label for="ti">{{ 'العنوان (اختياري)' | t:'Title (optional)' }}</label><input id="ti" [(ngModel)]="title"></div>
               <div class="drop" [class.on]="over()" (dragover)="$event.preventDefault();over.set(true)" (dragleave)="over.set(false)" (drop)="drop($event)">
-                <p style="margin:.2rem 0 .8rem">{{ 'اسحب ملف هنا أو اختار: تسجيل صوتي أو نص أو PDF فيه نص. بنحوّله لنص ونمسح الأصل.' | t:'Drag a file here or choose one: an audio recording, text, or a PDF with text. We turn it into text and delete the original.' }}</p>
+                <p style="margin:.2rem 0 .8rem">{{ 'اسحب ملف هنا أو اختار: تسجيل صوتي أو نص أو PDF فيه نص أو صور (لحد 10 مرة واحدة). بنحوّله لنص ونمسح الأصل.' | t:'Drag a file here or choose one: an audio recording, text, a PDF with text, or photos (up to 10 at once). We turn it into text and delete the original.' }}</p>
                 <div class="row" style="justify-content:center">
-                  <label class="btn ghost" tabindex="0">{{ 'اختار ملف' | t:'Choose a file' }}<input type="file" hidden accept="audio/*,.pdf,.txt,.md" (change)="pick($event)"></label>
+                  <label class="btn ghost" tabindex="0">{{ 'اختار ملف' | t:'Choose a file' }}<input type="file" hidden accept="audio/*,image/jpeg,image/png,image/webp,.pdf,.txt,.md" multiple (change)="pick($event)"></label>
+                  @if (!cam()) { <button class="btn ghost" id="cam-open" (click)="startCam()">{{ 'صوّر بالكاميرا' | t:'Use the camera' }}</button> }
                   @if (!recording()) { <button class="btn coral" (click)="startRec()">{{ 'سجّل دلوقتي' | t:'Record now' }}</button> }
                   @else { <button class="btn" (click)="stopRec()"><span class="rec"><i class="recdot pulse"></i>{{ 'وقّف' | t:'Stop' }} ({{ secs() }}{{ 'ث' | t:'s' }})</span></button> }
                 </div>
+                @if (cam()) {
+                  <div id="cam-panel" style="margin-top:.8rem">
+                    <video id="camv" autoplay playsinline muted style="width:100%;max-height:50vh;border-radius:.5rem;background:#000"></video>
+                    <div class="row" style="justify-content:center;margin-top:.5rem">
+                      <button class="btn coral" id="cam-shot" (click)="shot()">{{ 'التقط صورة' | t:'Take photo' }}</button>
+                      <button class="btn teal" id="cam-done" [disabled]="!shots().length" (click)="finishShots()">{{ 'خلّص وارفع' | t:'Done, upload' }} ({{ shots().length }})</button>
+                      <button class="btn ghost" (click)="stopCam()">{{ 'إلغاء' | t:'Cancel' }}</button>
+                    </div>
+                  </div>
+                }
                 <p class="small muted" style="margin:.8rem 0 0">{{ 'الملخص بيتعمل بعد ما التسجيل يخلص. تقدر تكمّل تتصفح وهو شغال.' | t:'The summary is made after the recording ends. You can keep browsing meanwhile.' }}</p>
               </div>
             }
@@ -133,6 +144,7 @@ export class HomePage implements OnInit, OnDestroy {
   lectures = signal<Card[]>([]); subjects = signal<{ id: number; name: string }[]>([]);
   loaded = signal(false); err = signal(''); note = signal(''); uploading = signal(''); over = signal(false);
   recording = signal(false); secs = signal(0);
+  cam = signal(false); shots = signal<Blob[]>([]); private camStream?: MediaStream;
   newSubject = ''; title = '';
   private timer: any; private rec?: MediaRecorder; private chunks: Blob[] = []; private tick: any;
   mbv = mb;
@@ -147,7 +159,7 @@ export class HomePage implements OnInit, OnDestroy {
   quotaReq = signal<string | null>(null);
   async askQuota() { try { await this.api.askQuota(); } catch { /* already pending is fine */ } this.quotaReq.set('pending'); }
   async ngOnInit() { await this.load(); void this.loadRem(); this.schedule(); try { this.quotaReq.set((await this.api.quotaRequest()).status); } catch { /* optional */ } }
-  ngOnDestroy() { clearTimeout(this.timer); clearInterval(this.tick); }
+  ngOnDestroy() { this.stopCam(); clearTimeout(this.timer); clearInterval(this.tick); }
   vcode = ''; vErr = signal(''); vBusy = signal(false);
   async verify() { this.vBusy.set(true); this.vErr.set(''); try { await this.api.verifyPhone(this.vcode); await this.api.refresh(); await this.load(); } catch (e) { this.vErr.set(e instanceof ApiError ? e.message : 'مفيش اتصال بالسيرفر.'); } this.vBusy.set(false); }
   async recheck() { await this.api.refresh(); await this.load(); }
@@ -171,8 +183,39 @@ export class HomePage implements OnInit, OnDestroy {
     try { await this.api.addSubject(this.newSubject); this.newSubject = ''; this.err.set(''); await this.load(); }
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
   }
-  pick(ev: Event) { const f = (ev.target as HTMLInputElement).files?.[0]; if (f) this.send(f, f.name); (ev.target as HTMLInputElement).value = ''; }
-  drop(ev: DragEvent) { ev.preventDefault(); this.over.set(false); const f = ev.dataTransfer?.files?.[0]; if (f) this.send(f, f.name); }
+  pick(ev: Event) { const el = ev.target as HTMLInputElement; this.route(Array.from(el.files ?? [])); el.value = ''; }
+  drop(ev: DragEvent) { ev.preventDefault(); this.over.set(false); this.route(Array.from(ev.dataTransfer?.files ?? [])); }
+  /** Photos go together as one lecture; any other file keeps the single-file path. */
+  route(files: File[]) {
+    const imgs = files.filter(f => f.type.startsWith('image/')), other = files.filter(f => !f.type.startsWith('image/'));
+    if (imgs.length) { this.sendImages(imgs, imgs.map(f => f.name)); return; }
+    if (other[0]) this.send(other[0], other[0].name);
+  }
+  async sendImages(blobs: Blob[], names: string[]) {
+    if (blobs.length > 10) { this.err.set('أقصى عدد صور في المرة الواحدة 10.'); return; }
+    const fd = new FormData();
+    fd.set('subject_id', String(this.subjects()[0].id)); fd.set('title', this.title || 'صور محاضرة'); fd.set('accept_loss', 'false');
+    blobs.forEach((b, i) => fd.append('files', b, names[i] || `صورة${i + 1}.jpg`));
+    this.err.set(''); this.note.set(''); this.uploading.set(`${blobs.length} صور`);
+    try { const r = await this.api.uploadImages(fd); if (r.duplicate) this.note.set(r.duplicate_ar ?? ''); this.title = ''; await this.load(); await this.api.refresh(); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الرفع فشل. اتأكد من النت وحاول تاني.'); }
+    this.uploading.set('');
+  }
+  async startCam() {
+    try {
+      this.camStream = await requestMedia('camera'); this.shots.set([]); this.cam.set(true);
+      setTimeout(() => { const v = document.getElementById('camv') as HTMLVideoElement | null; if (v) { v.srcObject = this.camStream!; v.play().catch(() => {}); } }, 0);
+    } catch (e) { this.err.set(mediaErrorMessage(e, 'camera')); }
+  }
+  shot() {
+    const v = document.getElementById('camv') as HTMLVideoElement | null;
+    if (!v || !v.videoWidth || this.shots().length >= 10) return;
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d')!.drawImage(v, 0, 0);
+    c.toBlob(b => { if (b) this.shots.update(x => [...x, b]); }, 'image/jpeg', 0.85);
+  }
+  async finishShots() { const b = this.shots(); this.stopCam(); if (b.length) await this.sendImages(b, b.map((_, i) => `صورة${i + 1}.jpg`)); }
+  stopCam() { this.camStream?.getTracks().forEach(t => t.stop()); this.camStream = undefined; this.cam.set(false); this.shots.set([]); }
   async send(file: Blob, name: string, acceptLoss = false) {
     const fd = new FormData();
     fd.set('subject_id', String(this.subjects()[0].id)); fd.set('title', this.title || name.replace(/\.[^.]+$/, ''));

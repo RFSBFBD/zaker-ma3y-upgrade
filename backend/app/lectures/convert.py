@@ -24,7 +24,20 @@ class ConversionError(Exception):
         self.code = code
 
 
+def sniff_image(data: bytes) -> str | None:
+    """MIME type of a JPEG, PNG or WebP photo from its first bytes (never from the file name), else None."""
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
 def sniff_kind(data: bytes) -> str | None:
+    if sniff_image(data):
+        return "image"
     if data[:5] == b"%PDF-":
         return "pdf"
     if b"\x00" not in data[:4096]:

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 import tempfile
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
@@ -70,6 +71,55 @@ def ingest(db: Session, user: User, subject_id: int, title: str, data: bytes, ac
     return lec, True
 
 
+MAX_IMAGES = 10
+
+
+def ingest_images(db: Session, user: User, subject_id: int, title: str, images: list[bytes], accept_loss: bool = False) -> tuple[Lecture, bool]:
+    """Several photos (pages, board, handwriting) become ONE lecture. Each photo is checked by its bytes, an identical photo
+    is never stored or charged twice, and the photos are deleted once their text is extracted."""
+    access = get_access(db, user)
+    if access.state == "locked":
+        raise IngestError("locked")
+    subject = db.get(Subject, subject_id)
+    if not subject or subject.user_id != user.id:
+        raise IngestError("subject_not_found")
+    if not images:
+        raise IngestError("unsupported_type")
+    if len(images) > MAX_IMAGES:
+        raise IngestError("too_many_images")
+    mimes = []
+    for d in images:
+        m = convert.sniff_image(d)
+        if not m:
+            raise IngestError("unsupported_type")
+        mimes.append(m)
+    fresh: list[tuple[Upload, bytes]] = []
+    existing: Lecture | None = None
+    for d, m in zip(images, mimes):
+        try:
+            up, is_new = storage.reserve_upload(db, user, len(d), m, storage.sha256_bytes(d))
+        except storage.QuotaError as e:
+            raise IngestError(e.code) from e
+        if is_new:
+            fresh.append((up, d))
+        elif existing is None and up.lecture_id:
+            existing = db.get(Lecture, up.lecture_id)
+    if not fresh:
+        if existing:
+            return existing, False
+        raise IngestError("unsupported_type")
+    lec = Lecture(user_id=user.id, subject_id=subject.id, title=title.strip()[:120] or "صور محاضرة", source="image", duration_min=0, status="queued")
+    db.add(lec)
+    db.flush()
+    for up, d in fresh:
+        up.lecture_id, up.accept_loss = lec.id, accept_loss
+        up.temp_path = storage.write_temp(up, d)
+        up.status = "stored"
+    enqueue(db, "convert_lecture", {"upload_id": fresh[0][0].id, "lecture_id": lec.id}, f"convert:{fresh[0][0].id}")
+    db.flush()
+    return lec, True
+
+
 def retry_lecture(db: Session, user: User, lecture_id: int, accept_loss: bool = False) -> bool:
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status not in ("failed", "needs_ai"):
@@ -81,6 +131,9 @@ def retry_lecture(db: Session, user: User, lecture_id: int, accept_loss: bool = 
         return True
     if not up or not up.temp_path:
         return False  # the original is gone (retention ended): the student must upload again
+    if lec.source == "image":
+        for u in db.scalars(select(Upload).where(Upload.lecture_id == lec.id, Upload.temp_path.is_not(None))):
+            u.status, u.error, u.retain_until = "stored", None, None
     up.status, up.error, up.retain_until = "stored", None, None
     if accept_loss:
         up.accept_loss = True  # the student agreed that images are not kept
@@ -132,6 +185,10 @@ def convert_job(db: Session, provider: AiProvider | None, payload: dict) -> None
     lec.transcript, lec.md_bytes, lec.status = md, len(md.encode()), "processing"
     up.status = "converted"
     storage.delete_original(db, up)  # verified: the original is removed now
+    if lec.source == "image":
+        for other in db.scalars(select(Upload).where(Upload.lecture_id == lec.id, Upload.id != up.id)):
+            other.status = "converted"
+            storage.delete_original(db, other)
     enqueue(db, "study_pack", {"lecture_id": lec.id}, f"pack:{lec.id}:0")
     db.commit()
 
@@ -143,6 +200,8 @@ def _to_markdown(db: Session, provider: AiProvider | None, user: User, up: Uploa
             return convert.text_to_md(f.read())
     if lec.source == "pdf":
         return convert.pdf_to_md(up.temp_path, up.accept_loss).md
+    if lec.source == "image":
+        return _images_to_markdown(db, provider, user, lec)
     # audio
     if provider is None:
         raise convert.ConversionError("ai_not_connected")
@@ -186,3 +245,40 @@ def study_pack_job(db: Session, provider: AiProvider | None, payload: dict) -> N
     db.refresh(lec)
     if run.status == "failed" and run.error == "provider_error":
         raise RuntimeError("provider_error")  # let the queue retry with backoff
+
+
+def _images_to_markdown(db: Session, provider: AiProvider | None, user: User, lec: Lecture) -> str:
+    """One model call per photo. Text already read by an earlier attempt is kept in up.partial, so a retry never pays twice."""
+    if provider is None:
+        raise convert.ConversionError("ai_not_connected")
+    if not hasattr(provider, "ocr_image"):
+        raise convert.ConversionError("ocr_not_supported")
+    ups = list(db.scalars(select(Upload).where(Upload.lecture_id == lec.id, Upload.temp_path.is_not(None)).order_by(Upload.id)))
+    texts: list[str] = []
+    for i, up in enumerate(ups, 1):
+        if up.partial:
+            texts.append(up.partial[0])
+            continue
+        assert up.temp_path
+        est = provider.estimate_cost(1500, 800)
+        r = budget.reserve(db, user, "process", 1, est, f"img:{up.id}:{int(datetime.now(timezone.utc).timestamp())}")
+        if not r.ok:
+            db.commit()
+            raise convert.ConversionError(r.reason or "budget")
+        db.commit()
+        with open(up.temp_path, "rb") as f:
+            data = f.read()
+        try:
+            res = provider.ocr_image(data, up.mime)  # type: ignore[attr-defined]
+        except (TransientProviderError, ProviderError) as e:
+            budget.release(db, r.id or 0)
+            db.commit()
+            raise convert.ConversionError("provider_error") from e
+        budget.finalize(db, r.id or 0, provider.estimate_cost(res.tokens_in, res.tokens_out), provider.name, provider.model, res.tokens_in, res.tokens_out)
+        up.partial = [res.text or ""]
+        db.commit()
+        texts.append(res.text or "")
+    md = "\n\n".join(f"## صفحة {i}\n\n{convert.clean_text(t)}" for i, t in enumerate(texts, 1) if t.strip())
+    if len(re.sub(r"^## .*$", "", md, flags=re.M).strip()) < 20:
+        raise convert.ConversionError("too_little_text")
+    return md

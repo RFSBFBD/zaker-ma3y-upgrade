@@ -84,6 +84,20 @@ class GeminiProvider:
         return self._call(body)
 
 
+OCR_PROMPT = ("اكتب النص الموجود في الصورة دي بالظبط زي ما هو مكتوب، بالعربي أو الإنجليزي، وبنفس ترتيب السطور. "
+              "ممنوع تضيف شرح أو تلخيص أو كلام من عندك. لو كلمة مش واضحة اكتب [غير واضح] مكانها. لو مفيش نص في الصورة رجّع نص فاضي.")
+
+
+def _ocr_method(self, image: bytes, mime: str) -> GenResult:
+    import base64
+    body = {"contents": [{"role": "user", "parts": [{"text": OCR_PROMPT},
+                                                     {"inlineData": {"mimeType": mime, "data": base64.b64encode(image).decode()}}]}]}
+    return self._call(body)
+
+
+GeminiProvider.ocr_image = _ocr_method  # type: ignore[attr-defined]
+
+
 class RequestCeiling(httpx.BaseTransport):
     """Hard ceiling on TOTAL outgoing HTTP requests (retries included). The request past the cap is never sent."""
     def __init__(self, max_requests: int, inner: httpx.BaseTransport | None = None):

@@ -83,6 +83,7 @@ export class Api {
   chatMessages(id: number, chat: number) { return this.call<{ chat: Msg[] }>('GET', `/api/lectures/${id}/chats/${chat}/messages`); }
   chatExportUrl(id: number, chat: number) { return `/api/lectures/${id}/chats/${chat}/export`; }
   lecture(id: number) { return this.call<Detail>('GET', `/api/lectures/${id}`); }
+  uploadImages(f: FormData) { return this.call<Card & { new: boolean; duplicate?: boolean; duplicate_ar?: string }>('POST', '/api/lectures/images', undefined, f); }
   upload(f: FormData) { return this.call<Card & { new: boolean; duplicate?: boolean; duplicate_ar?: string }>('POST', '/api/lectures', undefined, f); }
   retry(id: number, acceptLoss = false) { return this.call('POST', `/api/lectures/${id}/retry${acceptLoss ? '?accept_loss=true' : ''}`); }
   remove(id: number) { return this.call('DELETE', `/api/lectures/${id}`); }
