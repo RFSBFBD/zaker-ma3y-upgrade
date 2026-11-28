@@ -75,6 +75,13 @@ export class Api {
   subjects() { return this.call<{ id: number; name: string }[]>('GET', '/api/subjects'); }
   addSubject(name: string) { return this.call<{ id: number; name: string }>('POST', '/api/subjects', { name }); }
   lectures() { return this.call<Card[]>('GET', '/api/lectures'); }
+  chats(id: number) { return this.call<ChatList>('GET', `/api/lectures/${id}/chats`); }
+  newChat(id: number, title: string) { return this.call<ChatList>('POST', `/api/lectures/${id}/chats`, { title }); }
+  openChat(id: number, chat: number) { return this.call<ChatList>('PUT', `/api/lectures/${id}/chats/${chat}/activate`); }
+  renameChat(id: number, chat: number, title: string) { return this.call<ChatList>('PATCH', `/api/lectures/${id}/chats/${chat}`, { title }); }
+  deleteChat(id: number, chat: number) { return this.call<ChatList>('DELETE', `/api/lectures/${id}/chats/${chat}`); }
+  chatMessages(id: number, chat: number) { return this.call<{ chat: Msg[] }>('GET', `/api/lectures/${id}/chats/${chat}/messages`); }
+  chatExportUrl(id: number, chat: number) { return `/api/lectures/${id}/chats/${chat}/export`; }
   lecture(id: number) { return this.call<Detail>('GET', `/api/lectures/${id}`); }
   upload(f: FormData) { return this.call<Card & { new: boolean; duplicate?: boolean; duplicate_ar?: string }>('POST', '/api/lectures', undefined, f); }
   retry(id: number, acceptLoss = false) { return this.call('POST', `/api/lectures/${id}/retry${acceptLoss ? '?accept_loss=true' : ''}`); }
@@ -191,6 +198,7 @@ export interface LibItem { id: number; title: string; title_en: string; kind: 'i
 export interface FlashCard { id: number; front: string; back: string; lecture_id: number | null; source: string; reps: number; interval_days: number; due_at: string }
 export interface SceneObj { id: string; type: 'stroke' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'frame' | 'comment' | 'model3d' | 'image'; x: number; y: number; w: number; h: number; color: string; text?: string; points?: number[][]; item_id?: number | null; image_id?: number | null; z?: 'above' | 'below'; replies?: Reply[]; resolved?: boolean }
 export interface Reply { id: string; text: string; at: string }
+export interface ChatList { active: number; chats: { id: number; title: string; count: number }[] }
 export interface NoteCard { scene?: SceneObj[]; id: number; title: string; body: string; tags?: string[]; lecture_id: number | null; updated_at: string; images: NoteImg[] }
 
 export interface ExamCard { id: number; subject_id: number; title: string; lecturer: string; chars: number; questions: number }

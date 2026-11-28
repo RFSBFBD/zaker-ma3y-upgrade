@@ -108,7 +108,7 @@ def lecture(lecture_id: int, db: Session = Depends(get_db), user: User = Depends
     my = {f.message_id: f.rating for f in db.scalars(select(QaFeedback).where(QaFeedback.user_id == user.id))}
     return {**lecture_card(db, lec), "pack": lec.pack, "transcript": lec.transcript,
             "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites or [], "abstained": m.abstained, "source": m.source, "cached": bool(m.served_from_cache), "rating": my.get(m.id)}
-                     for m in db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id).order_by(ChatMessage.id))]}
+                     for m in db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id, ChatMessage.thread_id.is_(None) if not lec.active_thread_id else ChatMessage.thread_id == lec.active_thread_id).order_by(ChatMessage.id))]}
 
 
 @router.post("/lectures/{lecture_id}/retry")

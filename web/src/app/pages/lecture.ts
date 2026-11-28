@@ -145,6 +145,19 @@ import { NotesPopup } from './notes-popup';
           <p class="small muted">{{ 'الامتحانات دي ليك إنت بس ومبتتحسبش على طلاب تانيين.' | t:'These exams are only yours and are never pooled with other students.' }}</p>
         }
         @case ('ask') {
+          <div class="chatbar row small" data-chatbar>
+            <select class="grow" [attr.aria-label]="'المحادثات' | t:'Chats'" data-chat-select (change)="openChat($event)">
+              @for (c of chats(); track c.id) { <option [value]="c.id" [selected]="c.id === chatActive()">{{ c.title }} ({{ c.count }})</option> }
+            </select>
+            <button type="button" class="btn ghost small" data-chat="new" (click)="startName('new')">{{ 'محادثة جديدة' | t:'New chat' }}</button>
+            @if (chatActive()) { <button type="button" class="btn ghost small" data-chat="rename" (click)="startName('rename')">{{ 'تسمية' | t:'Rename' }}</button> }
+            <button type="button" class="btn ghost small" data-chat="delete" (click)="dropChat()">{{ chatActive() ? ('مسح' | t:'Delete') : ('فضّي' | t:'Clear') }}</button>
+            <a class="btn ghost small" data-chat="export" [href]="chatExport()" download>{{ 'تصدير' | t:'Export' }}</a>
+          </div>
+          @if (naming()) {
+            <form class="row" (ngSubmit)="saveName()" data-nameform><input class="grow" name="cn" maxlength="80" dir="auto" [(ngModel)]="nameVal" [attr.aria-label]="'اسم المحادثة' | t:'Chat name'" data-chat-name style="border:1.5px solid var(--line);border-radius:12px;padding:.5rem .7rem;min-height:42px">
+              <button class="btn teal small" type="submit">{{ 'حفظ' | t:'Save' }}</button><button class="btn ghost small" type="button" (click)="naming.set('')">{{ 'إلغاء' | t:'Cancel' }}</button></form> }
+          @if (chatErr()) { <div class="err" role="alert">{{ chatErr() }}</div> }
           <div class="chat">
             @for (m of msgs(); track m.id) { <div class="bub" [class.me]="m.role === 'user'" [class.ai]="m.role !== 'user'">{{ m.content }}@if (m.intent && m.role !== 'user' && !m.abstained) { <span class="small muted"> · {{ 'فهمت إنك عايز:' | t:'I understood you want:' }} {{ intentLabel(m.intent) | t:intentEn(m.intent) }}</span> }
               @if (m.source === 'external') { <div class="note small ext" role="note">{{ 'من خارج المحاضرة: معلومة عامة مش متأكد منها من نص المحاضرة. راجع مرجعك أو دكتورك قبل ما تعتمد عليها.' | t:'From outside the lecture: general knowledge, not checked against the lecture text. Verify with your textbook or doctor before relying on it.' }}</div> }
@@ -257,7 +270,22 @@ export class LecturePage implements OnInit, OnDestroy {
   async ngOnInit() { await this.load(); this.poll(); }
   ngOnDestroy() { clearTimeout(this.t); }
   private poll() { this.t = setTimeout(async () => { if (this.busy()) await this.load(); this.poll(); }, 3000); }
-  async load() { try { const x = await this.api.lecture(+this.id()); this.d.set(x); this.msgs.set(x.chat); if (x.pack) { this.prog.set(await this.api.progress(+this.id())); await this.refreshNext(); } } catch { this.router.navigate(['/']); } }
+  chats = signal<{ id: number; title: string; count: number }[]>([]); chatActive = signal(0); naming = signal<'' | 'new' | 'rename'>(''); nameVal = ''; chatErr = signal('');
+  chatExport() { return this.api.chatExportUrl(+this.id(), this.chatActive()); }
+  private applyChats(c: { active: number; chats: { id: number; title: string; count: number }[] }) { this.chats.set(c.chats); this.chatActive.set(c.active); }
+  async loadChats() { try { this.applyChats(await this.api.chats(+this.id())); } catch { /* the lecture view still works without the chat list */ } }
+  async openChat(e: Event) { const id = +(e.target as HTMLSelectElement).value; this.chatErr.set(''); try { this.applyChats(await this.api.openChat(+this.id(), id)); this.msgs.set((await this.api.chatMessages(+this.id(), id)).chat); } catch { this.chatErr.set('مقدرتش أفتح المحادثة.'); } }
+  startName(k: 'new' | 'rename') { this.naming.set(k); this.nameVal = k === 'rename' ? (this.chats().find(c => c.id === this.chatActive())?.title ?? '') : ''; }
+  async saveName() {
+    const t = this.nameVal.trim(); if (!t) { this.chatErr.set('اكتب اسم للمحادثة.'); return; } this.chatErr.set('');
+    try {
+      if (this.naming() === 'new') { this.applyChats(await this.api.newChat(+this.id(), t)); this.msgs.set([]); }
+      else this.applyChats(await this.api.renameChat(+this.id(), this.chatActive(), t));
+      this.naming.set('');
+    } catch { this.chatErr.set('معرفتش أحفظ الاسم.'); }
+  }
+  async dropChat() { if (!confirm(this.chatActive() ? 'تمسح المحادثة دي بكل رسايلها؟' : 'تفضّي المحادثة الأساسية؟')) return; this.chatErr.set(''); try { this.applyChats(await this.api.deleteChat(+this.id(), this.chatActive())); this.msgs.set((await this.api.chatMessages(+this.id(), this.chatActive())).chat); } catch { this.chatErr.set('معرفتش أمسح المحادثة.'); } }
+  async load() { try { const x = await this.api.lecture(+this.id()); this.d.set(x); this.msgs.set(x.chat); this.loadChats(); if (x.pack) { this.prog.set(await this.api.progress(+this.id())); await this.refreshNext(); } } catch { this.router.navigate(['/']); } }
   async rate(m: Msg, rating: string) { try { await this.api.rate(m.id, rating, rating === 'down' ? 'wrong' : ''); this.msgs.update(a => a.map(x => x.id === m.id ? { ...x, rating } : x)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); } }
   async ask() {
     const text = this.q.trim(); this.q = ''; this.err.set(''); this.asking.set(true);

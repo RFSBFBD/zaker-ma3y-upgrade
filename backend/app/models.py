@@ -72,6 +72,7 @@ class Lecture(Base):
     md_bytes: Mapped[int] = mapped_column(Integer, default=0)  # stored Markdown (counts toward quota)
     pack_bytes: Mapped[int] = mapped_column(Integer, default=0)  # derived study pack (counts toward quota)
     cache_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    active_thread_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # which named chat new questions go to; None = the default chat
     created_at: Mapped[datetime] = _ts()
 
 
@@ -96,6 +97,16 @@ class Upload(Base):
     created_at: Mapped[datetime] = _ts()
 
 
+class ChatThread(Base):
+    """A named chat inside one lecture. Messages with thread_id NULL belong to the default chat. Private to the student."""
+    __tablename__ = "chat_threads"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lecture_id: Mapped[int] = mapped_column(ForeignKey("lectures.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = _ts()
+
+
 class ChatMessage(Base):
     __tablename__ = "chat_messages"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -108,6 +119,7 @@ class ChatMessage(Base):
     source: Mapped[str] = mapped_column(String(10), default="lecture")   # lecture | external (general knowledge, not checked against the lecture)
     served_from_cache: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     cache_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the stored answer this message was saved as, or served from
+    thread_id: Mapped[int | None] = mapped_column(ForeignKey("chat_threads.id", ondelete="CASCADE"), nullable=True, index=True)   # NULL = default chat
     created_at: Mapped[datetime] = _ts()
 
 
@@ -474,3 +486,13 @@ class SharedAnswer(Base):
     status: Mapped[str] = mapped_column(String(10), default="draft", index=True)   # draft | published | retired
     from_cache_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = _ts()
+
+
+from sqlalchemy import event as _event, text as _text  # noqa: E402
+
+
+@_event.listens_for(ChatMessage, "before_insert")
+def _route_to_active_thread(mapper, connection, target):  # noqa: ANN001
+    """Every code path that records a question or answer lands in the lecture's active named chat, without each path knowing about chats."""
+    if target.thread_id is None and target.lecture_id is not None:
+        target.thread_id = connection.execute(_text("SELECT active_thread_id FROM lectures WHERE id = :i"), {"i": target.lecture_id}).scalar()
