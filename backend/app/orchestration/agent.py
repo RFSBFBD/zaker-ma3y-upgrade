@@ -284,6 +284,11 @@ def t_retrieve(c: Ctx) -> dict[str, Any]:
         return {"hits": [x.n for x in c.segs[::step][:8]]}
     broad = is_broad(c.state["question"])
     hits = retrieve(c.segs, c.state["question"], BROAD_K if broad else 5)
+    if not c.seg_map and not broad:     # one lecture, normal question: merge word ranking with embedding ranking (falls back silently)
+        from . import embed
+        hy = embed.hybrid_hits(c.db, c.lecture, c.segs, c.state["question"], hits, 5)
+        if hy:
+            hits = hy
     if not hits and c.provider is not None:
         from ..learning import xcheck
         if xcheck.is_cross(c.state["question"], "\n".join(s.text for s in c.segs[:5])):

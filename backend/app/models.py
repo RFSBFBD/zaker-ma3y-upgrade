@@ -67,6 +67,8 @@ class Lecture(Base):
     # queued | transcribing | needs_ai | processing | awaiting_approval | ready | failed
     status: Mapped[str] = mapped_column(String(20), default="queued")
     transcript: Mapped[str | None] = mapped_column(Text, nullable=True)
+    seg_vecs: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)       # segment embeddings (float32), for hybrid retrieval
+    seg_vecs_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
     pack: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     error: Mapped[str | None] = mapped_column(String(120), nullable=True)
     md_bytes: Mapped[int] = mapped_column(Integer, default=0)  # stored Markdown (counts toward quota)
