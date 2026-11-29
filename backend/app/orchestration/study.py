@@ -43,6 +43,15 @@ def segment_transcript(text: str, target: int = 350, max_segments: int = 400) ->
     return [Segment(i + 1, s) for i, s in enumerate(segs[:max_segments])]
 
 
+_TIME_PREFIX = re.compile(r"^\[?(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\]?\s")
+
+
+def segment_time(text: str) -> int | None:
+    """Start second of a segment when the transcript line begins with a timestamp (m:ss or h:mm:ss); otherwise None (no invented times)."""
+    m = _TIME_PREFIX.match(text)
+    return int(m.group(1) or 0) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) if m else None
+
+
 def numbered(segs: list[Segment]) -> str:
     return "\n".join(f"[{s.n}] {s.text}" for s in segs)
 

@@ -139,7 +139,9 @@ def lecture(lecture_id: int, db: Session = Depends(get_db), user: User = Depends
         raise HTTPException(404, "not_found")
     from ..models import QaFeedback
     my = {f.message_id: f.rating for f in db.scalars(select(QaFeedback).where(QaFeedback.user_id == user.id))}
-    return {**lecture_card(db, lec), "pack": lec.pack, "transcript": lec.transcript,
+    from ..orchestration.study import segment_transcript, segment_time
+    segs = [{"n": x.n, "text": x.text, "t": segment_time(x.text)} for x in segment_transcript(lec.transcript or "")]
+    return {**lecture_card(db, lec), "pack": lec.pack, "transcript": lec.transcript, "segments": segs,
             "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites or [], "abstained": m.abstained, "source": m.source, "cached": bool(m.served_from_cache), "rating": my.get(m.id)}
                      for m in db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id, ChatMessage.thread_id.is_(None) if not lec.active_thread_id else ChatMessage.thread_id == lec.active_thread_id).order_by(ChatMessage.id))]}
 

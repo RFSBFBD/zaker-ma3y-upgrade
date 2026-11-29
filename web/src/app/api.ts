@@ -20,7 +20,7 @@ export interface Pack {
 }
 export interface Msg { id: number; role: string; content: string; cites: number[]; abstained: boolean; source?: string; cached?: boolean; reviewed?: boolean; rating?: string | null; label?: string; intent?: string; action?: string; concept?: string }
 export const INTENT_LABEL: Record<string, string> = { quiz_me: 'اختبار', memorize: 'حفظ', compare: 'مقارنة', simplify: 'تبسيط', example: 'مثال', clinical: 'تطبيق', summarize: 'تلخيص', explain: 'شرح', define: 'تعريف' };
-export interface Detail extends Card { pack: Pack | null; transcript: string; chat: Msg[] }
+export interface Detail extends Card { pack: Pack | null; transcript: string; segments?: { n: number; text: string; t: number | null }[]; chat: Msg[] }
 
 export interface Progress { total: number; mastered: number; items: { concept: string; box: number; seen: boolean; due: boolean; right: number; wrong: number }[] }
 

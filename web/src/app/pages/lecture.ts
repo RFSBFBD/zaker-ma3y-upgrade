@@ -179,7 +179,7 @@ import { NotesPopup } from './notes-popup';
         }
       }
       </section>
-      @if (shown()) { <section class="card" style="margin-top:1rem"><h3>{{ 'المقطع' | t:'Passage' }} {{ shown() }} {{ 'من المحاضرة' | t:'of the lecture' }}</h3><pre class="seg">{{ shownText() }}</pre></section> }
+      @if (shown()) { <section class="card" style="margin-top:1rem"><h3>{{ 'المقطع' | t:'Passage' }} {{ shown() }} {{ 'من المحاضرة' | t:'of the lecture' }}</h3>@if (shownTime() !== null) { <p class="small muted" dir="ltr" data-time>⏱ {{ shownTime() }}</p> }<pre class="seg" id="passage" dir="auto">{{ shownText() }}</pre></section> }
     }
     @if (l.pack) { <nb-notes-popup [lecture]="l.id" /><div style="height:4.5rem" aria-hidden="true"></div> }
     <p class="small muted" style="margin-top:1rem">{{ mbv(l.bytes) }} {{ 'من مساحتك.' | t:'of your storage.' }} <button class="btn ghost small" (click)="del()">{{ 'مسح المحاضرة' | t:'Delete lecture' }}</button></p>
@@ -197,8 +197,14 @@ export class LecturePage implements OnInit, OnDestroy {
   label() { return STATUS[this.d()?.status ?? '']?.label ?? ''; }
   tone() { return STATUS[this.d()?.status ?? '']?.tone ?? ''; }
   shownText() {
-    const t = this.d()?.transcript ?? ''; const parts = t.split(/\n{2,}/);
-    return parts[this.shown() - 1] ?? 'المقطع مش متاح.';
+    const sg = this.d()?.segments?.find(x => x.n === this.shown());
+    return sg?.text ?? 'المقطع مش متاح.';
+  }
+  shownTime() {
+    const t = this.d()?.segments?.find(x => x.n === this.shown())?.t;
+    if (t == null) return null;
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60, p = (n: number) => String(n).padStart(2, '0');
+    return h ? `${h}:${p(m)}:${p(s)}` : `${m}:${p(s)}`;
   }
   prog = signal<Progress | null>(null);
   quiz = signal<Quiz | null>(null); result = signal<{ correct: boolean; answer_idx: number; explanation: string; cites: number[] } | null>(null);
@@ -266,7 +272,7 @@ export class LecturePage implements OnInit, OnDestroy {
     this.asking.set(false);
   }
   async checkNow(c: string) { this.checkConcept.set(null); this.tab.set('prog'); await this.startQuiz(c); }
-  seg(n: number) { this.shown.set(n); }
+  seg(n: number) { this.shown.set(n); setTimeout(() => document.getElementById('passage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); }
   async ngOnInit() { await this.load(); this.poll(); }
   ngOnDestroy() { clearTimeout(this.t); }
   private poll() { this.t = setTimeout(async () => { if (this.busy()) await this.load(); this.poll(); }, 3000); }
