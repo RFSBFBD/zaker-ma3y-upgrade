@@ -64,4 +64,16 @@ describe('AiAdminPage', () => {
     c.limReq = 5; c.limTok = -3; await c.saveLimits();
     expect(calls.find(x => x[1] === '/settings' && (x[2] as any).values.ai_daily_requests_per_student === '5' && (x[2] as any).values.ai_daily_tokens_per_student === '0')).toBeTruthy();
   });
+  it('shows per-provider usage and an early warning before a provider runs out', async () => {
+    const api = TestBed.inject(Api);
+    const U = { ...USAGE, alerts: [{ code: 'provider_warning', provider: 'gem', percent_used: 85 }, { code: 'no_backup_provider', provider: 'gem' }],
+      providers: [{ id: 1, name: 'gem', role: 'primary', enabled: true, requests_today: 85, tokens_today: 900, daily_requests: 100, daily_tokens: 0, percent_used: 85, remaining_requests: 15, cooldown_until: null, status: 'warning' }] };
+    vi.spyOn(api, 'admin').mockImplementation(async (m: string, p: string) => (p === '/ai/providers' && m === 'GET' ? { ...PROV, can_store_keys: true } : p === '/ai/usage' ? U : OV) as any);
+    const f = TestBed.createComponent(AiAdminPage); f.detectChanges(); await f.whenStable(); await new Promise(r => setTimeout(r, 30)); f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-pu="gem"]')?.textContent).toContain('85');
+    expect(el.querySelector('[data-pu="gem"]')?.textContent).toContain('85%');
+    expect(el.querySelector('[data-alert="provider_warning"]')?.textContent).toContain('85%');
+    expect(el.querySelector('[data-alert="no_backup_provider"]')).not.toBeNull();
+  });
 });

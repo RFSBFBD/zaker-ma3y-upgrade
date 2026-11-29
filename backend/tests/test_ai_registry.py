@@ -32,14 +32,14 @@ def test_runtime_uses_db_providers_routing_fallback_and_connection_test(db, monk
     ac.put(f"/api/admin/ai/providers/{c}/role", json={"role": "fallback"}, headers=ah)
     p = registry.resolve(db, "summary")
     r = p.generate("s", "p")
-    assert r.text == "OK" and p.used == "cloudflare"                          # primary failed, fallback answered
+    assert r.text == "OK" and p.used == "cf-r"                          # primary failed, fallback answered
     assert any("generativelanguage" in x for x in calls) and any("cloudflare" in x for x in calls)
     db.add(AiRoute(task="qa", provider_id=c, model="cm2")); db.commit()
     q = registry.resolve(db, "qa")
     from app.models import AiCallLog
     from sqlalchemy import select
     logs = db.scalars(select(AiCallLog).where(AiCallLog.task == "summary")).all()
-    assert {(l.provider, l.ok, l.error) for l in logs} >= {("gemini", False, "TransientProviderError"), ("cloudflare", True, "")}   # latency and error class recorded
+    assert {(l.provider, l.ok, l.error) for l in logs} >= {("gem-r", False, "TransientProviderError"), ("cf-r", True, "")}   # latency and error class recorded
     assert q.primary.name == "cloudflare" and q.primary.model == "cm2"       # per-task route wins, with its model
     t = ac.post(f"/api/admin/ai/providers/{c}/test", headers=ah).json(); assert t == {"ok": True, "reason": ""}
     t = ac.post(f"/api/admin/ai/providers/{g}/test", headers=ah).json(); assert t == {"ok": False, "reason": "provider_error"}

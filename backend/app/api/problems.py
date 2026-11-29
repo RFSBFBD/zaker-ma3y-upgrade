@@ -54,7 +54,7 @@ def errors(status: str = "open", db: Session = Depends(get_db), admin: User = De
         q = q.where(ErrorLog.status == status)
     out = []
     for e, name, phone in db.execute(q.order_by(ErrorLog.last_at.desc()).limit(200)):
-        out.append({"id": e.id, "account": name or "(حساب محذوف)", "phone": phone, "source": e.source, "code": e.code, "detail": e.detail,
+        out.append({"id": e.id, "account": name or ("النظام (مزوّد AI)" if e.user_id is None else "(حساب محذوف)"), "phone": phone, "source": e.source, "code": e.code, "detail": e.detail,
                     "lecture_id": e.lecture_id, "count": e.count, "status": e.status, "last_at": e.last_at.isoformat(),
                     "resolved_at": e.resolved_at.isoformat() if e.resolved_at else None})
     return out

@@ -24,6 +24,9 @@ class ProviderBody(BaseModel):
     account_id: str = Field(default="", max_length=80)
     api_key: str = Field(default="", max_length=400)       # write-only: empty on edit keeps the stored key
     enabled: bool = True
+    priority: int = Field(default=100, ge=1, le=1000)      # among fallbacks: lower is tried first
+    daily_requests: int = Field(default=0, ge=0, le=10000000)   # the provider's own daily limit as the admin knows it (0 = unknown): drives the early warning
+    daily_tokens: int = Field(default=0, ge=0, le=10000000000)
 
 
 class RoleBody(BaseModel):
@@ -37,7 +40,8 @@ class RouteBody(BaseModel):
 
 def _view(p: AiProviderRow) -> dict:
     return {"id": p.id, "name": p.name, "kind": p.kind, "base_url": p.base_url, "model": p.model, "account_id": p.account_id,
-            "enabled": p.enabled, "role": p.role, "key": ("••••" + p.key_last4) if p.key_enc else ""}   # the key itself is never returned
+            "enabled": p.enabled, "role": p.role, "priority": p.priority, "daily_requests": p.daily_requests, "daily_tokens": p.daily_tokens,
+            "key": ("••••" + p.key_last4) if p.key_enc else ""}   # the key itself is never returned
 
 
 def _audit(db: Session, admin: User, action: str, detail: dict) -> None:
@@ -74,7 +78,8 @@ def add(body: ProviderBody, db: Session = Depends(get_db), admin: User = Depends
         raise HTTPException(422, "base_url_required")
     if db.scalar(select(AiProviderRow.id).where(AiProviderRow.name == body.name)):
         raise HTTPException(409, "name_taken")
-    p = AiProviderRow(name=body.name, kind=body.kind, base_url=body.base_url, model=body.model, account_id=body.account_id, enabled=body.enabled)
+    p = AiProviderRow(name=body.name, kind=body.kind, base_url=body.base_url, model=body.model, account_id=body.account_id, enabled=body.enabled,
+                      priority=body.priority, daily_requests=body.daily_requests, daily_tokens=body.daily_tokens)
     if body.api_key:
         try:
             p.key_enc, p.key_last4, p.key_set_at = secrets.encrypt(body.api_key), body.api_key[-4:], datetime.now(timezone.utc)
@@ -98,6 +103,9 @@ def edit(pid: int, body: ProviderBody, db: Session = Depends(get_db), admin: Use
         except secrets.SecretsUnavailable:
             raise HTTPException(503, "secret_key_not_configured")
     p.name, p.kind, p.base_url, p.model, p.account_id, p.enabled = body.name, body.kind, body.base_url, body.model, body.account_id, body.enabled
+    p.priority, p.daily_requests, p.daily_tokens = body.priority, body.daily_requests, body.daily_tokens
+    if rotated:
+        p.cooldown_until = None   # a new key: try it again right away
     if not p.enabled and p.role != "none":
         p.role = "none"
     _audit(db, admin, "ai_provider_edited", {"id": p.id, "key_rotated": rotated})
@@ -116,8 +124,8 @@ def set_role(pid: int, body: RoleBody, db: Session = Depends(get_db), admin: Use
     p = _get(db, pid)
     if body.role != "none" and not p.enabled:
         raise HTTPException(422, "provider_disabled")
-    if body.role != "none":
-        db.execute(update(AiProviderRow).where(AiProviderRow.role == body.role, AiProviderRow.id != pid).values(role="none"))   # one primary, one fallback
+    if body.role == "primary":
+        db.execute(update(AiProviderRow).where(AiProviderRow.role == "primary", AiProviderRow.id != pid).values(role="none"))   # one primary; any number of fallbacks, tried by priority
     p.role = body.role
     _audit(db, admin, "ai_provider_role", {"id": p.id, "role": body.role})
     return _view(p)
@@ -186,11 +194,32 @@ def usage(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> d
     alerts = []
     if get_num(db, "daily_global_budget_usd") and tot(day)["cost_usd"] >= 0.8 * get_num(db, "daily_global_budget_usd"):
         alerts.append({"code": "daily_budget_80", "cost_usd": tot(day)["cost_usd"], "budget_usd": get_num(db, "daily_global_budget_usd")})
+    from ..orchestration.registry import today_usage, WARN_AT
+    prov_rows = []
+    chain = [pr for pr in db.scalars(select(AiProviderRow).where(AiProviderRow.enabled.is_(True), AiProviderRow.role != "none").order_by(AiProviderRow.priority, AiProviderRow.id))]
+    for pr in db.scalars(select(AiProviderRow).order_by(AiProviderRow.id)):
+        n, tok = today_usage(db, pr.name[:30])
+        cooling = bool(pr.cooldown_until and pr.cooldown_until > now)
+        pct_r = round(100 * n / pr.daily_requests) if pr.daily_requests else None
+        pct_t = round(100 * tok / pr.daily_tokens) if pr.daily_tokens else None
+        worst = max([x for x in (pct_r, pct_t) if x is not None], default=None)
+        status = "cooling_down" if cooling else "out" if worst is not None and worst >= 100 else "warning" if worst is not None and worst >= 100 * WARN_AT else "ok"
+        prov_rows.append({"id": pr.id, "name": pr.name, "role": pr.role, "enabled": pr.enabled, "requests_today": n, "tokens_today": tok,
+                          "daily_requests": pr.daily_requests, "daily_tokens": pr.daily_tokens, "percent_used": worst,
+                          "remaining_requests": max(0, pr.daily_requests - n) if pr.daily_requests else None,
+                          "cooldown_until": pr.cooldown_until.isoformat() if cooling and pr.cooldown_until else None, "status": status})
+        if pr.enabled and pr.role != "none" and status != "ok":
+            alerts.append({"code": "provider_" + status, "provider": pr.name, "percent_used": worst})
+    live = [p for p in prov_rows if p["enabled"] and p["role"] != "none"]
+    if live and all(p["status"] in ("out", "cooling_down") for p in live):
+        alerts.append({"code": "all_providers_exhausted"})
+    elif len(live) == 1:
+        alerts.append({"code": "no_backup_provider", "provider": live[0]["name"]})
     for pr in db.scalars(select(AiProviderRow).where(AiProviderRow.key_enc != "")):
         age = (now - (pr.key_set_at or pr.created_at)).days
         if age >= 90:
             alerts.append({"code": "rotate_key", "provider": pr.name, "age_days": age})
-    return {"alerts": alerts, "latency": latency, "errors": [{"error": e, "count": n} for e, n in errs],
+    return {"alerts": alerts, "providers": prov_rows, "latency": latency, "errors": [{"error": e, "count": n} for e, n in errs],
             "recent_errors": [{"at": r[0].isoformat(), "task": r[1], "provider": r[2], "model": r[3], "ms": r[4], "error": r[5]} for r in recent],
             "today": tot(day), "month": tot(month), "by_service": group(L.kind), "by_model": group(L.model), "by_student": [{**r, "name": (db.get(User, r["key"]).name if r["key"] and db.get(User, r["key"]) else "")} for r in group(L.user_id)]}
 

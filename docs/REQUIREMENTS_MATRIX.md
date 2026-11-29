@@ -184,3 +184,11 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 | Requirement | Status | Evidence |
 |---|---|---|
 | Broad/list questions on long lectures | Built: list intent (اذكر/عدد/اسرد/كل ال.../list/name all...) retrieves 16 segments instead of 5; normal questions keep k=5. Measured with real Gemini on the fictional long set: 8 answerable + 2 broad, before 6/8 correct + 2 broad abstained (8898 tokens); after 10/10 correct (17873 tokens). Unanswerable set unchanged (1 of 6 answered, 0 unsupported). Cost: a broad question is about 4.4k tokens vs about 1.2k for a normal one | tests/test_problems.py (detector + retrieval), /tmp eval run p2k16 |
+
+## Phase 13: several AI providers with automatic failover (P2b)
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| Automatic failover across any number of providers | Built: chain = task route, then primary, then fallbacks by priority. A provider error moves the SAME prompt to the next one; all answers pass the same format and grounding checks. Tested with fake HTTP providers only; no real second vendor key tried | tests/test_failover.py |
+| Quota/limit hit skips the provider for a while | 429 puts it on a 15 min cooldown (401/403: 30 min), a new key clears it; a provider over the daily limit the admin entered is skipped before it fails | tests/test_failover.py |
+| Admin early warning | Per-provider usage today (requests, tokens, % of the admin-entered daily limit, cooling down/out), warnings at 80%, "all exhausted", "no backup provider", also written to the problem log. Remaining quota is NOT read from the vendor (free tiers do not expose it): it is calculated from our own call log against the limit the admin types | tests/test_failover.py, ai-admin.spec.ts, screenshot p2b-admin-providers-390 |

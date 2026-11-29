@@ -343,7 +343,11 @@ class AiProviderRow(Base):
     key_last4: Mapped[str] = mapped_column(String(8), default="")
     key_set_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)   # for the rotation reminder
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    role: Mapped[str] = mapped_column(String(10), default="none")      # primary | fallback | none
+    role: Mapped[str] = mapped_column(String(10), default="none")      # primary | fallback | none (several fallbacks allowed: tried by priority)
+    priority: Mapped[int] = mapped_column(Integer, default=100)        # lower = tried first among fallbacks
+    daily_requests: Mapped[int] = mapped_column(Integer, default=0)    # the provider's own free-tier daily limit as the admin knows it; 0 = unknown
+    daily_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cooldown_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)   # set after a quota/auth failure: skipped until then
     created_at: Mapped[datetime] = _ts()
 
 
@@ -365,6 +369,7 @@ class AiCallLog(Base):
     ms: Mapped[int] = mapped_column(Integer, default=0)
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
     error: Mapped[str] = mapped_column(String(40), default="")
+    tokens: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = _ts()
 
 

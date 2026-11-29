@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Api, ApiError } from '../api';
 import { T } from '../i18n';
 
-export interface Prov { id: number; name: string; kind: string; base_url: string; model: string; account_id: string; enabled: boolean; role: string; key: string }
+export interface Prov { id: number; name: string; kind: string; base_url: string; model: string; account_id: string; enabled: boolean; role: string; key: string; priority?: number; daily_requests?: number; daily_tokens?: number }
 export interface Route { provider_id: number | null; model: string }
 const TASKS: [string, string, string][] = [
   ['summary', 'تلخيص المحاضرات', 'Lecture summaries'], ['explain', 'الشرح', 'Explanations'], ['qa', 'أسئلة وأجوبة', 'Q&A'], ['quiz', 'توليد الاختبارات', 'Quiz generator'],
@@ -31,8 +31,18 @@ const TASKS: [string, string, string][] = [
   @if (msg()) { <p role="status" id="msg">{{ msg() }}</p> }
 
   @for (a of alerts(); track $index) {
-    <p class="warn" role="status">{{ a.code === 'rotate_key' ? (('غيّر مفتاح ' | t:'Rotate the key of ') + a.provider + ' (' + a.age_days + ' ' + ('يوم' | t:'days') + ')') : ('الصرف اليومي عدى 80% من السقف' | t:'Daily spend passed 80% of the cap') }}</p>
+    <p class="warn" role="status" [attr.data-alert]="a.code">{{ alertText(a) }}</p>
   }
+
+  <section class="card" id="provider-usage"><h2>{{ 'استهلاك كل مزود النهارده' | t:'Per-provider usage today' }}</h2>
+    @for (q of provUsage(); track q.id) {
+      <div class="row" [attr.data-pu]="q.name"><b dir="ltr">{{ q.name }}</b>
+        <span class="small" dir="ltr">{{ q.requests_today }}{{ q.daily_requests ? ' / ' + q.daily_requests : '' }} req · {{ q.tokens_today }}{{ q.daily_tokens ? ' / ' + q.daily_tokens : '' }} tok</span>
+        @if (q.percent_used !== null) { <span class="pill2">{{ q.percent_used }}%</span> }
+        <span class="pill2" [class.warn]="q.status !== 'ok'">{{ statusText(q.status) }}</span>
+      </div>
+    }
+  </section>
 
   <section class="card" id="providers"><h2>{{ 'المزودين' | t:'Providers' }}</h2>
     @for (p of provs(); track p.id) {
@@ -52,10 +62,13 @@ const TASKS: [string, string, string][] = [
     <h3>{{ form.id ? ('تعديل مزود' | t:'Edit provider') : ('إضافة مزود' | t:'Add provider') }}</h3>
     <div class="grid">
       <label>{{ 'الاسم' | t:'Name' }}<input id="pn" [(ngModel)]="form.name" maxlength="60" dir="ltr"></label>
-      <label>{{ 'النوع' | t:'Type' }}<select id="pk" [(ngModel)]="form.kind"><option value="gemini">Gemini</option><option value="cloudflare">Cloudflare Workers AI</option><option value="openai_compat">OpenAI-compatible (not usable yet)</option></select></label>
+      <label>{{ 'النوع' | t:'Type' }}<select id="pk" [(ngModel)]="form.kind"><option value="gemini">Gemini</option><option value="cloudflare">Cloudflare Workers AI</option><option value="openai_compat">OpenAI-compatible</option></select></label>
       <label>{{ 'الموديل' | t:'Model' }}<input id="pm" [(ngModel)]="form.model" maxlength="100" dir="ltr"></label>
       <label>Base URL<input id="pu" [(ngModel)]="form.base_url" maxlength="200" dir="ltr" placeholder="https://"></label>
       @if (form.kind === 'cloudflare') { <label>Account ID<input id="pa" [(ngModel)]="form.account_id" maxlength="80" dir="ltr"></label> }
+      <label>{{ 'الأولوية (الأقل الأول)' | t:'Priority (lower first)' }}<input id="pp" type="number" min="1" [(ngModel)]="form.priority"></label>
+      <label>{{ 'حد الطلبات اليومي عند المزود (0 = مجهول)' | t:'Provider daily request limit (0 = unknown)' }}<input id="pdr" type="number" min="0" [(ngModel)]="form.daily_requests"></label>
+      <label>{{ 'حد التوكنز اليومي عند المزود (0 = مجهول)' | t:'Provider daily token limit (0 = unknown)' }}<input id="pdt" type="number" min="0" [(ngModel)]="form.daily_tokens"></label>
       <label>{{ 'مفتاح الـAPI' | t:'API key' }}<input id="pkey" type="password" autocomplete="new-password" [(ngModel)]="form.api_key" maxlength="400" dir="ltr" [placeholder]="form.id ? ('سيبه فاضي عشان يفضل القديم' | t:'Leave empty to keep the stored key') : ''"></label>
     </div>
     <div class="row"><button class="btn teal" id="psave" (click)="save()" [disabled]="busy()">{{ 'حفظ' | t:'Save' }}</button>
@@ -101,11 +114,11 @@ export class AiAdminPage implements OnInit {
   private api = inject(Api);
   tasks = TASKS;
   provs = signal<Prov[]>([]); routes = signal<Record<string, Route>>({}); canStore = signal(true);
-  usage = signal<any>(null); alerts = signal<{ code: string; provider?: string; age_days?: number }[]>([]);
+  usage = signal<any>(null); alerts = signal<{ code: string; provider?: string; age_days?: number; percent_used?: number | null }[]>([]); provUsage = signal<any[]>([]);
   err = signal(''); msg = signal(''); busy = signal(false);
   settings: Record<string, string> = {}; limReq = 0; limTok = 0;
-  form: { id: number | null; name: string; kind: string; model: string; base_url: string; account_id: string; api_key: string; enabled: boolean } = this.blank();
-  private blank() { return { id: null, name: '', kind: 'gemini', model: '', base_url: '', account_id: '', api_key: '', enabled: true }; }
+  form: { id: number | null; name: string; kind: string; model: string; base_url: string; account_id: string; api_key: string; enabled: boolean; priority: number; daily_requests: number; daily_tokens: number } = this.blank();
+  private blank() { return { id: null, name: '', kind: 'gemini', model: '', base_url: '', account_id: '', api_key: '', enabled: true, priority: 100, daily_requests: 0, daily_tokens: 0 }; }
   reset() { this.form = this.blank(); }
   async ngOnInit() { await this.load(); }
   async load() {
@@ -116,18 +129,31 @@ export class AiAdminPage implements OnInit {
       const d = o.setting_defaults ?? {}; this.limReq = +(this.settings['ai_daily_requests_per_student'] ?? d['ai_daily_requests_per_student'] ?? 0); this.limTok = +(this.settings['ai_daily_tokens_per_student'] ?? d['ai_daily_tokens_per_student'] ?? 0);
       this.offs = Object.fromEntries(TASKS.map(t => [t[0], (this.settings['ai_off_' + t[0]] ?? d['ai_off_' + t[0]] ?? '0') === '1']));
       // plain fields are assigned first; the signals last, because setting a signal is what re-renders the page
-      this.usage.set(u); this.alerts.set(u.alerts); this.canStore.set(r.can_store_keys); this.routes.set(r.routes); this.provs.set(r.providers);
+      this.usage.set(u); this.provUsage.set(u.providers ?? []); this.alerts.set(u.alerts); this.canStore.set(r.can_store_keys); this.routes.set(r.routes); this.provs.set(r.providers);
     } catch (e) { this.fail(e); }
   }
+  alertText(a: { code: string; provider?: string; age_days?: number; percent_used?: number | null }): string {
+    const n = a.provider ?? '';
+    switch (a.code) {
+      case 'rotate_key': return 'غيّر مفتاح ' + n + ' (' + a.age_days + ' يوم)';
+      case 'provider_warning': return 'المزود ' + n + ' وصل ' + a.percent_used + '% من حده اليومي. جهّز مفتاح تاني قبل ما يخلص.';
+      case 'provider_out': return 'المزود ' + n + ' خلص حده اليومي. الطلبات بتروح للمزود اللي بعده.';
+      case 'provider_cooling_down': return 'المزود ' + n + ' واقف مؤقتاً (حد أو مفتاح مرفوض). الطلبات بتروح للمزود اللي بعده.';
+      case 'all_providers_exhausted': return 'كل المزودين خلصوا أو واقفين. الطلاب هيشوفوا رسالة "جرّب كمان شوية". أضف مفتاح جديد.';
+      case 'no_backup_provider': return 'عندك مزود واحد بس (' + n + '). ضيف مزود احتياطي عشان التبديل التلقائي يشتغل.';
+      default: return 'الصرف اليومي عدى 80% من السقف';
+    }
+  }
+  statusText(s: string) { return ({ ok: 'تمام', warning: 'قرّب يخلص', out: 'خلص', cooling_down: 'واقف مؤقتاً' } as Record<string, string>)[s] ?? s; }
   offs: Record<string, boolean> = {};
   off(t: string) { return !!this.offs[t]; }
   private fail(e: unknown) { this.err.set(e instanceof ApiError ? this.map(e.code) : 'حصل خطأ. جرب تاني.'); }
   private map(c: string) { return ({ name_taken: 'الاسم ده مستخدم.', base_url_must_be_https: 'الرابط لازم يبدأ بـ https.', base_url_required: 'الرابط مطلوب للنوع ده.', secret_key_not_configured: 'مفتاح التشفير الرئيسي مش متظبط على السيرفر.', provider_disabled: 'المزود موقوف.' } as Record<string, string>)[c] ?? 'حصل خطأ: ' + c; }
-  edit(p: Prov) { this.form = { id: p.id, name: p.name, kind: p.kind, model: p.model, base_url: p.base_url, account_id: p.account_id, api_key: '', enabled: p.enabled }; }
+  edit(p: Prov) { this.form = { id: p.id, name: p.name, kind: p.kind, model: p.model, base_url: p.base_url, account_id: p.account_id, api_key: '', enabled: p.enabled, priority: p.priority ?? 100, daily_requests: p.daily_requests ?? 0, daily_tokens: p.daily_tokens ?? 0 }; }
   async save() {
     this.err.set(''); this.msg.set(''); this.busy.set(true);
     try {
-      const f = this.form; const body = { name: f.name, kind: f.kind, model: f.model, base_url: f.base_url, account_id: f.account_id, api_key: f.api_key, enabled: f.enabled };
+      const f = this.form; const body = { name: f.name, kind: f.kind, model: f.model, base_url: f.base_url, account_id: f.account_id, api_key: f.api_key, enabled: f.enabled, priority: +f.priority || 100, daily_requests: +f.daily_requests || 0, daily_tokens: +f.daily_tokens || 0 };
       if (f.id) await this.api.admin('PUT', `/ai/providers/${f.id}`, body); else await this.api.admin('POST', '/ai/providers', body);
       this.reset(); this.msg.set('اتحفظ.'); await this.load();
     } catch (e) { this.fail(e); } finally { this.busy.set(false); }   // the typed key is dropped from the form either way

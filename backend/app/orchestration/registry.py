@@ -1,6 +1,7 @@
 """Builds the provider for a task from the admin's DB configuration (encrypted keys), with primary -> fallback."""
 from __future__ import annotations
 import time
+from datetime import datetime, timedelta, timezone
 import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -25,52 +26,147 @@ def build(row: AiProviderRow, model: str = "") -> AiProvider:
     m = model or row.model
     c = client_factory()
     if row.kind == "gemini":
-        return GeminiProvider(key, m or "gemini-3.1-flash-lite", c)
-    if row.kind == "cloudflare":
-        return CloudflareProvider(key, row.account_id, m or "@cf/openai/gpt-oss-120b", c)
-    if row.kind == "openai_compat":
+        p: AiProvider = GeminiProvider(key, m or "gemini-3.1-flash-lite", c)
+    elif row.kind == "cloudflare":
+        p = CloudflareProvider(key, row.account_id, m or "@cf/openai/gpt-oss-120b", c)
+    elif row.kind == "openai_compat":
         try:
-            return OpenAICompatProvider(key, row.base_url, m, c)
+            p = OpenAICompatProvider(key, row.base_url, m, c)
         except ValueError as e:
             raise ProviderError(str(e)) from e
-    raise UnsupportedKind(row.kind)
+    else:
+        raise UnsupportedKind(row.kind)
+    p.label, p.row_id = row.name[:30], row.id          # type: ignore[attr-defined]  # the admin's name for this key, so two Gemini keys are told apart
+    p.limits = (row.daily_requests or 0, row.daily_tokens or 0)   # type: ignore[attr-defined]
+    return p
 
 
-def _log(task: str, p: AiProvider, ms: int, err: str) -> None:
+COOLDOWN_QUOTA = timedelta(minutes=15)   # a 429 (quota/rate limit): skip this provider for a while instead of failing every request first
+COOLDOWN_AUTH = timedelta(minutes=30)    # 401/403: a wrong or revoked key will not fix itself in a minute
+WARN_AT = 0.8
+
+
+def _label(p: AiProvider) -> str:
+    return getattr(p, "label", None) or p.name
+
+
+def _day_start() -> datetime:
+    return datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def today_usage(db: Session, label: str) -> tuple[int, int]:
+    from sqlalchemy import func
+    from ..models import AiCallLog
+    r = db.execute(select(func.count(), func.coalesce(func.sum(AiCallLog.tokens), 0)).where(
+        AiCallLog.provider == label, AiCallLog.ok.is_(True), AiCallLog.created_at >= _day_start())).one()
+    return int(r[0]), int(r[1])
+
+
+def _log(task: str, p: AiProvider, ms: int, err: str, tokens: int = 0) -> None:
     from ..core.db import new_session
     from ..models import AiCallLog
     s = new_session()   # own session: the record survives even when the caller's transaction is rolled back
     try:
-        s.add(AiCallLog(task=task, provider=p.name, model=p.model, ms=ms, ok=not err, error=err)); s.commit()
+        s.add(AiCallLog(task=task, provider=_label(p), model=p.model, ms=ms, ok=not err, error=err, tokens=tokens)); s.commit()
     except Exception:  # noqa: BLE001 - logging must never break a student request
         s.rollback()
     finally:
         s.close()
 
 
+def _admin_note(code: str, label: str, detail: str) -> None:
+    """A system-level problem for the admin's problem log (no student attached): one open row per provider+code."""
+    from ..core.db import new_session
+    from ..core.errorlog import log_error
+    s = new_session()
+    try:
+        log_error(s, None, "provider", f"{code}:{label}"[:60], detail); s.commit()
+    except Exception:  # noqa: BLE001
+        s.rollback()
+    finally:
+        s.close()
+
+
+def _cooldown(p: AiProvider, delta: timedelta) -> None:
+    from ..core.db import new_session
+    from ..models import AiProviderRow as R
+    rid = getattr(p, "row_id", None)
+    if not rid:
+        return
+    s = new_session()
+    try:
+        row = s.get(R, rid)
+        if row:
+            row.cooldown_until = datetime.now(timezone.utc) + delta; s.commit()
+    except Exception:  # noqa: BLE001
+        s.rollback()
+    finally:
+        s.close()
+
+
+def _check_quota(p: AiProvider) -> None:
+    """After a good call: warn the admin when this provider is at 80% of the daily limit the admin entered."""
+    lim_r, lim_t = getattr(p, "limits", (0, 0))
+    if not (lim_r or lim_t):
+        return
+    from ..core.db import new_session
+    s = new_session()
+    try:
+        n, tok = today_usage(s, _label(p))
+    finally:
+        s.close()
+    if (lim_r and n >= WARN_AT * lim_r) or (lim_t and tok >= WARN_AT * lim_t):
+        _admin_note("quota_80", _label(p), f"provider {_label(p)} is at {n}/{lim_r or '-'} requests and {tok}/{lim_t or '-'} tokens today (80% warning)")
+
+
 class FallbackProvider:
-    """Tries the primary; on a provider failure tries the fallback once. Reports which one answered."""
-    def __init__(self, primary: AiProvider, fallback: AiProvider | None, task: str = ""):
+    """An ordered chain of providers. A request goes to the first one that is available (not cooling down, not over the daily limit the admin set);
+    when it fails with a provider error the next one is tried, with the same prompt and the same answer checks afterwards. Reports which answered."""
+    def __init__(self, primary: AiProvider, fallback: AiProvider | None = None, task: str = "", more: list[AiProvider] | None = None,
+                 skip: set[str] | None = None):
+        self.chain = [primary] + ([fallback] if fallback else []) + list(more or [])
         self.primary, self.fallback, self.task = primary, fallback, task
+        self.skip = skip or set()
         self.name, self.model, self.used = primary.name, primary.model, primary.name
 
     def _call(self, p: AiProvider, fn: str, *a, **k) -> GenResult:
-        t0, err = time.monotonic(), ""
+        t0, err, tok = time.monotonic(), "", 0
         try:
-            return getattr(p, fn)(*a, **k)
+            r = getattr(p, fn)(*a, **k)
+            tok = int(getattr(r, "tokens_in", 0) or 0) + int(getattr(r, "tokens_out", 0) or 0)
+            return r
         except Exception as e:  # noqa: BLE001 - logged by class name only, then re-raised
             err = type(e).__name__[:40]
             raise
         finally:
-            _log(self.task, p, int((time.monotonic() - t0) * 1000), err)
+            _log(self.task, p, int((time.monotonic() - t0) * 1000), err, tok)
 
     def _go(self, fn: str, *a, **k) -> GenResult:
-        try:
-            r = self._call(self.primary, fn, *a, **k); self.used = self.primary.name; return r
-        except (ProviderError, TransientProviderError):
-            if not self.fallback:
-                raise
-            r = self._call(self.fallback, fn, *a, **k); self.used = self.fallback.name; return r
+        ready = [p for p in self.chain if _label(p) not in self.skip]
+        order = ready + [p for p in self.chain if p not in ready]   # when everything is cooling down, still try all (last resort) rather than fail blind
+        last: Exception | None = None
+        for i, p in enumerate(order):
+            try:
+                r = self._call(p, fn, *a, **k)
+            except (ProviderError, TransientProviderError) as e:
+                last = e
+                msg = str(e)
+                if msg == "http_429":
+                    _cooldown(p, COOLDOWN_QUOTA); _admin_note("quota_out", _label(p), f"{_label(p)} returned http_429 (limit reached); skipped for 15 minutes, requests moved to the next provider")
+                elif msg in ("http_401", "http_403"):
+                    _cooldown(p, COOLDOWN_AUTH); _admin_note("key_rejected", _label(p), f"{_label(p)} rejected the key ({msg}); skipped for 30 minutes")
+                continue
+            self.used = _label(p)
+            if fn == "generate":
+                try:
+                    _check_quota(p)
+                except Exception:  # noqa: BLE001 - a warning must never break an answer
+                    pass
+            return r
+        if len(order) > 1:
+            _admin_note("all_providers_failed", self.task or "ai", f"every configured provider failed for task {self.task or '-'}; last error {type(last).__name__}: {last}")
+        assert last is not None
+        raise last
 
     def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
         return self._go("generate", system, prompt, json_mode)
@@ -83,26 +179,33 @@ class FallbackProvider:
 
 
 def resolve(db: Session, task: str, env=None) -> AiProvider | None:
-    """DB-configured providers win. With none configured the old environment provider is used. None = 'AI not connected'."""
+    """DB-configured providers win. With none configured the old environment provider is used. None = 'AI not connected'.
+    The chain is: the route's provider (if set), then the primary, then the fallbacks by priority."""
     from ..core.settings_store import get_setting
     if f"ai_off_{task}" in DEFAULT_SETTINGS and get_setting(db, f"ai_off_{task}") == "1":
         return None   # this service is switched off by the admin: the student sees the normal "AI not connected" state
-    rows = {r.role: r for r in db.scalars(select(AiProviderRow).where(AiProviderRow.enabled.is_(True), AiProviderRow.role != "none"))}
+    rows = list(db.scalars(select(AiProviderRow).where(AiProviderRow.enabled.is_(True), AiProviderRow.role != "none")
+                           .order_by(AiProviderRow.priority, AiProviderRow.id)))
     if not rows:
         return (env or get_provider)()
     route = db.get(AiRoute, task)
     routed = db.get(AiProviderRow, route.provider_id) if route and route.provider_id else None
-    first = routed if routed and routed.enabled else rows.get("primary") or rows.get("fallback")
-    if not first:
-        return None
+    prim_rows = [r for r in rows if r.role == "primary"]
+    first = routed if routed and routed.enabled else (prim_rows[0] if prim_rows else rows[0])
     model = route.model if route and routed and routed.id == first.id else ""
-    try:
-        prim = build(first, model)
-    except (ProviderError, UnsupportedKind, secrets.SecretsUnavailable):
+    ordered = [first] + [r for r in prim_rows if r.id != first.id] + [r for r in rows if r.role != "primary" and r.id != first.id]
+    now = datetime.now(timezone.utc)
+    built: list[AiProvider] = []
+    skip: set[str] = set()
+    for i, r in enumerate(ordered):
+        try:
+            p = build(r, model if r.id == first.id else "")
+        except (ProviderError, UnsupportedKind, secrets.SecretsUnavailable):
+            continue
+        built.append(p)
+        n, tok = today_usage(db, r.name[:30])
+        if (r.cooldown_until and r.cooldown_until > now) or (r.daily_requests and n >= r.daily_requests) or (r.daily_tokens and tok >= r.daily_tokens):
+            skip.add(p.label)   # type: ignore[attr-defined]
+    if not built:
         return None
-    other = rows.get("fallback") if first.role != "fallback" else None
-    try:
-        fb = build(other) if other and other.id != first.id else None
-    except (ProviderError, UnsupportedKind, secrets.SecretsUnavailable):
-        fb = None
-    return FallbackProvider(prim, fb, task)
+    return FallbackProvider(built[0], built[1] if len(built) > 1 else None, task, built[2:], skip)
