@@ -95,7 +95,10 @@ def delete(cid: int, db: Session = Depends(get_db), user: User = Depends(current
 def review(cid: int, body: ReviewBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
     c = _mine(db, user, cid)
     now = datetime.now(timezone.utc)
-    c.ease, c.interval_days, c.reps, c.due_at = srs.next_state(c.ease, c.interval_days, c.reps, body.grade, now)
+    r = srs.review(dict(ease=c.ease, interval_days=c.interval_days, reps=c.reps, due_at=c.due_at, fsrs_state=c.fsrs_state, fsrs_step=c.fsrs_step,
+                        stability=c.stability, difficulty=c.difficulty, last_review_at=c.last_review_at), body.grade, now)
+    c.ease, c.interval_days, c.reps, c.due_at = r["ease"], r["interval_days"], r["reps"], r["due_at"]
+    c.fsrs_state, c.fsrs_step, c.stability, c.difficulty = r["fsrs_state"], r["fsrs_step"], r["stability"], r["difficulty"]
     c.last_review_at = now
     db.add(FlashcardReview(user_id=user.id, card_id=c.id, grade=body.grade))
     db.add(StudyEvent(user_id=user.id, kind="card", lecture_id=c.lecture_id, correct=body.grade >= 2, created_at=now))

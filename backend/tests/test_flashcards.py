@@ -41,7 +41,7 @@ def test_flashcard_api_privacy_validation_review_and_stats(db):
     assert bc.get("/api/flashcards").json() == [] and bc.put(f"/api/flashcards/{c['id']}", json={"front": "x", "back": "y"}, headers=bh).status_code == 404
     assert bc.post(f"/api/flashcards/{c['id']}/review", json={"grade": 2}, headers=bh).status_code == 404 and bc.delete(f"/api/flashcards/{c['id']}", headers=bh).status_code == 404
     assert ac.post(f"/api/flashcards/{c['id']}/review", json={"grade": 7}, headers=ah).status_code == 422
-    r = ac.post(f"/api/flashcards/{c['id']}/review", json={"grade": 2}, headers=ah).json(); assert r["reps"] == 1 and r["interval_days"] == 1
+    r = ac.post(f"/api/flashcards/{c['id']}/review", json={"grade": 2}, headers=ah).json(); assert r["reps"] == 1 and r["interval_days"] == 0   # FSRS: first Good = a learning step (10 min), not a day
     assert ac.get("/api/flashcards/due").json() == []                                                            # scheduled for tomorrow
     assert ac.get("/api/flashcards/stats").json() == {"total": 1, "due": 0, "reviewed_today": 1}
     r = ac.post(f"/api/flashcards/{c['id']}/review", json={"grade": 0}, headers=ah).json(); assert r["reps"] == 0
