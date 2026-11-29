@@ -111,6 +111,21 @@ def shared_status(aid: int, action: str, db: Session = Depends(get_db), admin: U
     return {"id": a.id, "status": a.status}
 
 
+@router.get("/admin/export/qa.jsonl")
+def export_qa(db: Session = Depends(get_db), admin: User = Depends(admin_user)):
+    """Admin-triggered export for training or evaluating a local model: ONLY published shared answers (admin-reviewed, open licence, with
+    credit). One JSON object per line. No student identity, no student lecture or chat text, no ids of users or lectures."""
+    import json
+    from fastapi.responses import Response
+    rows = db.scalars(select(SharedAnswer).where(SharedAnswer.status == "published").order_by(SharedAnswer.id)).all()
+    lines = [json.dumps({"question": r.question, "answer": r.answer, "faculties": r.faculties, "license": r.license,
+                         "attribution": r.attribution, "source_url": r.source_url}, ensure_ascii=False) for r in rows]
+    db.add(AuditLog(actor_id=admin.id, action="export_qa", detail={"count": len(rows)}))
+    db.commit()
+    return Response("\n".join(lines) + ("\n" if lines else ""), media_type="application/x-ndjson; charset=utf-8",
+                    headers={"content-disposition": "attachment; filename=nibras-qa-export.jsonl", "cache-control": "no-store"})
+
+
 @router.get("/shared-answers")
 def shared_for_students(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict]:
     """Published reviewed answers for the student's faculty, with their licence and credit."""

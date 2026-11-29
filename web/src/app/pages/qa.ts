@@ -16,6 +16,7 @@ const LICENSES = ['CC0-1.0', 'PD', 'CC-BY-4.0', 'CC-BY-3.0', 'CC-BY-SA-4.0', 'CC
   <p><a routerLink="/الإدارة" class="btn ghost small">{{ 'رجوع' | t:'Back' }}</a></p>
   <h1>{{ 'مراجعة الأجوبة' | t:'Answer review' }}</h1>
   <p class="small muted">{{ 'هنا بس الأجوبة على محاضرات الأدمن نفسه (مصادر مفتوحة الترخيص). محاضرات وأسئلة الطلبة مش بتظهر هنا ومش بتتشارك.' | t:'Only answers on lectures owned by an admin (open-licence sources) appear here. Students lectures and questions are never shown or shared.' }}</p>
+  <p class="small"><a class="btn ghost small" id="export-qa" href="/api/admin/export/qa.jsonl" download>{{ 'تصدير الأسئلة والأجوبة المنشورة (JSONL) لتدريب موديل محلي' | t:'Export published Q&A (JSONL) for local model training' }}</a> <span class="muted">{{ 'بس المنشور المراجَع بترخيص ومصدر. من غير أي بيانات طلبة.' | t:'Published, reviewed, licensed items only. No student data.' }}</span></p>
   @if (own(); as o) { <div class="note" id="ownshare">{{ 'اتجاوب من نظامنا من غير ذكاء اصطناعي:' | t:'Answered by our own stored answers (no AI):' }} <b>{{ o.own }}</b> · {{ 'من الموديل:' | t:'by the model:' }} <b>{{ o.model }}</b> · <b dir="ltr">{{ (o.share * 100).toFixed(0) }}%</b></div> }
   @if (msg()) { <div class="note" role="status">{{ msg() }}</div> } @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
   <section class="card"><h2>{{ 'الطابور' | t:'Queue' }}</h2>
