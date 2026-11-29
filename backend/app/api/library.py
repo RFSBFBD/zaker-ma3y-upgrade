@@ -89,6 +89,42 @@ async def create_item(faculties: str = Form(...), subjects: str = Form(""), topi
     return _meta(it, True)
 
 
+class CommonsBody(BaseModel):
+    title: str                 # "File:Name.jpg" or the commons.wikimedia.org/wiki/File:... URL
+    faculties: str = "*"
+    subjects: str = ""
+    topic: str = ""
+    title_ar: str = ""
+
+
+@router.post("/admin/library/commons", status_code=201)
+def import_commons(body: CommonsBody, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    """Import one open-licence image from Wikimedia Commons as a DRAFT. Licence, author, credit line and source URL come from Commons itself;
+    non-open licences are refused. Nothing is visible to students until the admin publishes it."""
+    from ..core import commons
+    facs = list(dict.fromkeys(x.strip() for x in body.faculties.split(",") if x.strip()))
+    if not facs or (facs != ["*"] and (any(f not in FACULTIES for f in facs) or "*" in facs)):
+        raise HTTPException(422, "bad_faculty")
+    subs = list(dict.fromkeys(x.strip().lower() for x in body.subjects.split(",") if x.strip()))
+    if len(subs) > 8 or any(not re.fullmatch(r"[a-z0-9\-]{2,30}", x) for x in subs):
+        raise HTTPException(422, "bad_subjects")
+    try:
+        f = commons.fetch(body.title)
+    except commons.CommonsError as e:
+        raise HTTPException(422, e.code)
+    pmime = sniff(f["image"])
+    if not pmime:
+        raise HTTPException(415, "unsupported_image")
+    name_en = re.sub(r"^File:|\.[A-Za-z0-9]{2,4}$", "", f["title"])[:120]
+    it = LibraryItem(faculties=facs, subjects=subs, topic=body.topic.strip()[:60], title=(body.title_ar.strip() or name_en)[:120], title_en=name_en,
+                     kind="image", preview_mime=pmime, preview=f["image"], source_url=f["source_url"], author=f["author"], license=f["license"],
+                     attribution=f["attribution"], status="draft")
+    db.add(it)
+    db.flush()
+    db.add(AuditLog(actor_id=admin.id, action="library_commons_import", detail={"id": it.id, "license": f["license"]}))
+    return _meta(it, True)
+
+
 @router.get("/admin/library")
 def admin_list(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> list[dict]:
     return [_meta(i, True) for i in db.scalars(select(LibraryItem).order_by(LibraryItem.id.desc()))]
