@@ -14,6 +14,7 @@ from ..lectures import storage
 from ..models import AuditLog, LibraryItem, Note, NoteImage, User
 from .deps import admin_user, current_user, get_db
 from .notes import MAX_IMAGES_PER_NOTE, sniff
+from ..core.aiimage import AI_LABEL, AI_LICENSE
 
 router = APIRouter(prefix="/api")
 
@@ -31,9 +32,12 @@ def is_glb(b: bytes) -> bool:
     return len(b) > 20 and b[:4] == b"glTF" and int.from_bytes(b[4:8], "little") == 2 and int.from_bytes(b[8:12], "little") == len(b)
 
 
+AI_DAILY_CAP = 5      # AI-drawn drafts per day: keeps well inside Cloudflare's free allowance (10,000 neurons/day)
+
+
 def _meta(it: LibraryItem, admin: bool = False) -> dict:
     d = {"id": it.id, "faculties": it.faculties, "subjects": it.subjects, "topic": it.topic, "title": it.title, "title_en": it.title_en, "kind": it.kind,
-         "license": it.license, "license_name": LICENSES.get(it.license, it.license), "author": it.author, "source_url": it.source_url,
+         "license": it.license, "license_name": AI_LABEL if it.license == AI_LICENSE else LICENSES.get(it.license, it.license), "ai_generated": it.license == AI_LICENSE, "author": it.author, "source_url": it.source_url,
          "attribution": it.attribution, "preview_url": f"/api/library/{it.id}/preview",
          "model_url": f"/api/library/{it.id}/model" if it.model else None,
          "preview_bytes": len(it.preview), "model_bytes": len(it.model) if it.model else 0}
@@ -123,6 +127,60 @@ def import_commons(body: CommonsBody, db: Session = Depends(get_db), admin: User
     db.flush()
     db.add(AuditLog(actor_id=admin.id, action="library_commons_import", detail={"id": it.id, "license": f["license"]}))
     return _meta(it, True)
+
+
+class AiImageBody(BaseModel):
+    prompt: str
+    title: str
+    faculties: str = "*"
+    subjects: str = ""
+    topic: str = ""
+
+
+@router.post("/admin/library/ai-image", status_code=201)
+def ai_image(body: AiImageBody, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    """Draw one illustration with the free Workers AI allowance. Saved as a DRAFT labelled as AI-generated; the admin approves it per image.
+    Capped per day. A fictional or generic subject only: the admin writes the prompt, no student content goes in."""
+    from sqlalchemy import func
+    from ..core import aiimage, secrets
+    from ..core.config import get_settings
+    from ..models import AiProviderRow
+    prompt, title = body.prompt.strip(), body.title.strip()
+    if not (8 <= len(prompt) <= 300) or not (2 <= len(title) <= 120):
+        raise HTTPException(422, "bad_prompt")
+    facs = list(dict.fromkeys(x.strip() for x in body.faculties.split(",") if x.strip()))
+    if not facs or (facs != ["*"] and (any(f not in FACULTIES for f in facs) or "*" in facs)):
+        raise HTTPException(422, "bad_faculty")
+    subs = list(dict.fromkeys(x.strip().lower() for x in body.subjects.split(",") if x.strip()))
+    if len(subs) > 8 or any(not re.fullmatch(r"[a-z0-9\-]{2,30}", x) for x in subs):
+        raise HTTPException(422, "bad_subjects")
+    day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    if db.scalar(select(func.count()).select_from(LibraryItem).where(LibraryItem.license == AI_LICENSE, LibraryItem.created_at >= day)) >= AI_DAILY_CAP:
+        raise HTTPException(429, "ai_image_daily_cap")
+    row = db.scalar(select(AiProviderRow).where(AiProviderRow.kind == "cloudflare", AiProviderRow.enabled.is_(True), AiProviderRow.key_enc != "").order_by(AiProviderRow.id))
+    if row and row.account_id:
+        acct, token = row.account_id, secrets.decrypt(row.key_enc)
+    else:
+        st = get_settings(); acct, token = st.cloudflare_account_id or "", st.cloudflare_api_token or ""
+    if not token:
+        raise HTTPException(409, "no_cloudflare_key")
+    try:
+        img = aiimage.shrink(aiimage.generate(prompt, acct, token, aiimage_client()))
+    except aiimage.AiImageError as e:
+        raise HTTPException(502 if e.code != "quota" else 429, f"ai_image_{e.code}")
+    pmime = sniff(img)
+    if not pmime:
+        raise HTTPException(502, "ai_image_bad_response")
+    it = LibraryItem(faculties=facs, subjects=subs, topic=body.topic.strip()[:60], title=title, title_en=title if title.isascii() else "", kind="image", preview_mime=pmime,
+                     preview=img, source_url="https://developers.cloudflare.com/workers-ai/models/flux-1-schnell/", author="Cloudflare Workers AI (FLUX.1 schnell)",
+                     license=AI_LICENSE, attribution=f"{AI_LABEL}. Generated for Nibras; check it before relying on it.", status="draft")
+    db.add(it)
+    db.flush()
+    db.add(AuditLog(actor_id=admin.id, action="library_ai_image", detail={"id": it.id}))
+    return _meta(it, True)
+
+
+aiimage_client = lambda: None     # tests replace this with a mocked httpx.Client
 
 
 @router.get("/admin/library")

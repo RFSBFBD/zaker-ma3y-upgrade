@@ -123,6 +123,13 @@ const LABELS: Record<string, string> = {
       <button class="btn teal small" type="submit" [disabled]="commonsTitle.trim().length < 6">{{ 'استورد كمسودة' | t:'Import as draft' }}</button>
       <span class="small muted">{{ 'الترخيص والمؤلف والرابط بيتسحبوا من Commons. التراخيص غير التجارية بتترفض. بتتنشر بعد مراجعتك بس.' | t:'Licence, author and link come from Commons. Non-commercial licences are refused. Published only after your review.' }}</span>
     </form>
+    <form class="set" id="aiimg-form" (submit)="$event.preventDefault(); drawAi()" style="grid-template-columns:minmax(0,1fr)">
+      <label for="ai1">{{ 'ارسم صورة بالذكاء الاصطناعي (مسودة، بتتراجع قبل النشر)' | t:'Draw an image with AI (draft, you review before publishing)' }}</label>
+      <input id="ai1" name="ai1" [(ngModel)]="aiTitle" placeholder="{{ 'العنوان' | t:'Title' }}">
+      <input id="ai2" name="ai2" dir="ltr" [(ngModel)]="aiPrompt" placeholder="a stylised four-chamber heart">
+      <button class="btn teal small" type="submit" [disabled]="aiTitle.trim().length < 2 || aiPrompt.trim().length < 8">{{ 'ارسم كمسودة' | t:'Draw as draft' }}</button>
+      <span class="small muted">{{ 'بيتكتب عليها "مرسومة بالذكاء الاصطناعي، مش دقيقة طبيًا". حد أقصى 5 في اليوم. وصف عام بس، من غير بيانات مرضى.' | t:'Labelled "AI-generated, not medically accurate". Up to 5 a day. Generic subjects only, no patient data.' }}</span>
+    </form>
     <form class="set" (submit)="$event.preventDefault(); addItem()" style="grid-template-columns:minmax(0,1fr)">
       <label for="lt">{{ 'العنوان' | t:'Title' }}</label><input id="lt" name="lt" [(ngModel)]="lib.title">
       <fieldset style="border:0;padding:0;margin:0"><legend class="small">{{ 'الكليات (فاضي = اختار)' | t:'Faculties' }}</legend>
@@ -157,7 +164,7 @@ export class AdminPage implements OnInit {
   private api = inject(Api);
   private prefs = inject(Prefs);
   ov = signal<any>(null); runs = signal<any[]>([]); steps = signal<any>(null); users = signal<any[]>([]);
-  items = signal<any[]>([]); facs = signal<{ id: string; name: string }[]>([]); libMsg = signal(''); commonsTitle = '';
+  items = signal<any[]>([]); facs = signal<{ id: string; name: string }[]>([]); libMsg = signal(''); commonsTitle = ''; aiTitle = ''; aiPrompt = '';
   licences: [string, string][] = [['CC0-1.0', 'CC0 1.0'], ['PD', 'Public domain'], ['CC-BY-4.0', 'CC BY 4.0'], ['CC-BY-3.0', 'CC BY 3.0'], ['CC-BY-SA-4.0', 'CC BY-SA 4.0'], ['CC-BY-SA-3.0', 'CC BY-SA 3.0'], ['CC-BY-SA-2.1-JP', 'CC BY-SA 2.1 Japan']];
   lib: any = { title: '', all: false, facs: {}, subjects: '', author: '', source_url: '', license: 'CC-BY-SA-4.0', attribution: '' }; files: { preview?: File; model?: File } = {};
   err = signal(''); msg = signal(''); vals: Record<string, string> = {}; quota: Record<number, number | null> = {}; codes: Record<number, string> = {}; vcodes: Record<number, string> = {}; lim: Record<number, { requests: number | null; tokens: number | null; blocked: boolean }> = {}; aiOn = true; mbv = mb;
@@ -209,6 +216,11 @@ export class AdminPage implements OnInit {
     this.err.set('');
     try { await this.api.admin('POST', '/library/commons', { title: this.commonsTitle.trim(), faculties: '*', subjects: '', topic: '' }); this.commonsTitle = ''; this.libMsg.set(this.prefs.lang() === 'en' ? 'Imported as a draft' : 'اتستورد كمسودة'); await this.load(); }
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+  }
+  async drawAi() {
+    this.err.set(''); this.libMsg.set(this.prefs.lang() === 'en' ? 'Drawing…' : 'بترسم…');
+    try { await this.api.admin('POST', '/library/ai-image', { prompt: this.aiPrompt.trim(), title: this.aiTitle.trim(), faculties: '*', subjects: '', topic: '' }); this.aiTitle = ''; this.aiPrompt = ''; this.libMsg.set(this.prefs.lang() === 'en' ? 'Drawn as a draft' : 'اتحفظت كمسودة'); await this.load(); }
+    catch (e) { this.libMsg.set(''); this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
   }
   async libAct(id: number, a: 'publish' | 'retire') { this.err.set(''); try { await this.api.admin('POST', `/library/${id}/${a}`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
   async libDel(id: number) { this.err.set(''); try { await this.api.admin('DELETE', `/library/${id}`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
