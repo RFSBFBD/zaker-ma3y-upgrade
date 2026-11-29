@@ -70,6 +70,23 @@ def tokenize(s: str) -> list[str]:
     return out
 
 
+BROAD_K = 16   # a "list everything" question needs many parts of the lecture; normal questions keep k=5
+
+_BROAD = re.compile(
+    r"(?:^|\s)(?:اذكر|اذكري|عدد|عدد لي|اسرد|سرد)(?:\s|$)"            # enumerate verbs
+    r"|(?:^|\s)(?:كل|جميع|كافه|كافة)\s+(?:ال|ما\s|اللي|الي\s)"          # "all the ...", "everything that ..."
+    r"|(?:^|\s)(?:لخص|اشرح|هات|اعرض|اكتب)\s+(?:لي\s+)?(?:كل|جميع)(?:\s|$)"
+    r"|\b(?:list|enumerate)\b|\b(?:name|give me|tell me)\s+(?:all|every)\b|\ball\s+the\b|\bevery\b",
+    re.IGNORECASE)
+
+
+def is_broad(question: str) -> bool:
+    """True for "list/enumerate everything" questions. Only those get the wider (more costly) retrieval."""
+    q = _DIACRITICS.sub("", question or "").replace("أ", "ا").replace("إ", "ا")
+    q = re.sub("ة", "ه", q)
+    return bool(_BROAD.search(q))
+
+
 def retrieve(segs: list[Segment], query: str, k: int = 5) -> list[Segment]:
     q = set(tokenize(query))
     if not q:

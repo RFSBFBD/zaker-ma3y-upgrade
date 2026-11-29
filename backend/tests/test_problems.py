@@ -122,3 +122,15 @@ def test_usage_caps_are_open_by_default_and_can_be_switched_back_on(db):
     r2 = budget.reserve(db, u, "question", 1, 50.0, "open-2")
     assert not r2.ok and r2.reason == "daily_user"
     set_setting(db, "user_daily_budget_usd", "0"); db.commit()
+
+
+def test_broad_questions_are_detected_and_get_wider_retrieval():
+    from app.orchestration.study import is_broad, retrieve, segment_transcript, BROAD_K
+    for q in ["اذكر كل أنواع الخلايا في المحاضرة", "اذكر الوحدات من الخامسة للثامنة", "عدد مراحل الانقسام", "كل الأعراض اللي اتذكرت",
+              "List all the stages of mitosis", "name every enzyme mentioned"]:
+        assert is_broad(q), q
+    for q in ["إيه وظيفة وحدة الكراتو؟", "كام ألف خلية في وحدة الدرومال؟", "what is the function of the kidney", "إيه الفرق بين الشريان والوريد؟"]:
+        assert not is_broad(q), q
+    text = "\n\n".join(f"الفقرة {i}: الخلية رقم {i} تحتوي على مادة الكلية الخاصة بالنوع {i} وتعمل بشكل مستقل جدا في الجسم." * 3 for i in range(1, 40))
+    segs = segment_transcript(text)
+    assert len(retrieve(segs, "الخلية مادة", 5)) == 5 and len(retrieve(segs, "الخلية مادة", BROAD_K)) == min(BROAD_K, len(segs))

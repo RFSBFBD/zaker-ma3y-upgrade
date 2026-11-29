@@ -178,3 +178,9 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 | Admin problem log with "تم الحل" and student notification | Built (/الإدارة/سجل-المشاكل). Resolving notifies the account owner; shown as a banner on Home | tests/test_problems.py, p1 Chrome journey |
 | Crashes (500) never show technical text | Global handler returns a friendly message and logs the real error | tests/test_problems.py |
 | AI usage caps open for all students | Default daily spend caps and trial question cap are 0 = no cap; ledger, admin limit controls and usage page stay. Provider-side rate limits still give the friendly message. Free-tier risk: many students can exhaust the provider's free quota | tests/test_problems.py, migration 0027 |
+
+## Phase 12: broad "list everything" questions
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| Broad/list questions on long lectures | Built: list intent (اذكر/عدد/اسرد/كل ال.../list/name all...) retrieves 16 segments instead of 5; normal questions keep k=5. Measured with real Gemini on the fictional long set: 8 answerable + 2 broad, before 6/8 correct + 2 broad abstained (8898 tokens); after 10/10 correct (17873 tokens). Unanswerable set unchanged (1 of 6 answered, 0 unsupported). Cost: a broad question is about 4.4k tokens vs about 1.2k for a normal one | tests/test_problems.py (detector + retrieval), /tmp eval run p2k16 |

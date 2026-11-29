@@ -27,7 +27,7 @@ from ..models import AgentRun, AgentStep, AiCache, ChatMessage, Lecture, User
 from . import budget
 from .state_schema import validate_output
 from .provider import AiProvider, ProviderError, TransientProviderError
-from .study import (MAX_WINDOWS, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, parse_cards, parse_external, Segment, cache_key, estimate_tokens, numbered, parse_answer, parse_pack, retrieve,
+from .study import (MAX_WINDOWS, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, parse_cards, parse_external, Segment, cache_key, estimate_tokens, numbered, parse_answer, parse_pack, retrieve, is_broad, BROAD_K,
                     segment_transcript, support_ratio)
 
 ABSTAIN_TEXT = "مش لاقي الإجابة دي في المحاضرة دي، فمش هخمّن. جرّب تسأل بصيغة تانية أو راجع مصدرك."
@@ -278,7 +278,8 @@ def t_retrieve(c: Ctx) -> dict[str, Any]:
     if c.state.get("whole"):  # summaries cover the lecture: evenly spaced segments, no keyword search
         step = max(1, len(c.segs) // 8)
         return {"hits": [x.n for x in c.segs[::step][:8]]}
-    hits = retrieve(c.segs, c.state["question"], 5)
+    broad = is_broad(c.state["question"])
+    hits = retrieve(c.segs, c.state["question"], BROAD_K if broad else 5)
     if not hits and c.provider is not None:
         from ..learning import xcheck
         if xcheck.is_cross(c.state["question"], "\n".join(s.text for s in c.segs[:5])):
