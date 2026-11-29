@@ -70,6 +70,7 @@ class Ctx:
     args: dict[str, Any]
     state: dict[str, Any]
     segs: list[Segment] = field(default_factory=list)
+    seg_map: dict[int, dict[str, Any]] = field(default_factory=dict)   # multi-lecture question: global segment number -> {lecture_id, n, title}
     sleep: Callable[[float], None] = time.sleep
     step_cost: float = 0.0
 
@@ -366,6 +367,10 @@ def t_persist_answer(c: Ctx) -> dict[str, Any]:
     ans = c.state["answer"]
     assert c.lecture
     c.db.add(ChatMessage(lecture_id=c.lecture.id, user_id=c.user.id, role="user", content=c.state["question"]))
+    if c.seg_map:      # several lectures: no shared cache (the answer depends on the selection); keep where each cite points
+        refs = [{"g": n, **c.seg_map[n]} for n in ans["cites"] if n in c.seg_map]
+        c.db.add(ChatMessage(lecture_id=c.lecture.id, user_id=c.user.id, role="assistant", content=ans["answer"], cites=ans["cites"], cite_refs=refs))
+        return {}
     from ..learning import qa_cache
     cid = qa_cache.store(c.db, c.lecture.id, qa_cache.key_for(c.state["question"], c.state.get("intent", "ask"), c.state.get("lang"), f"{c.state.get('mode', '')}{c.state.get('depth', '')}"),
                          c.state["question"], ans["answer"], ans["cites"])
@@ -620,6 +625,17 @@ def run_goal(db: Session, provider: AiProvider | None, user: User, goal: str, id
     ctx = Ctx(db, provider, user, run, lecture, args or {}, state, sleep=sleep)
     if lecture and lecture.transcript:
         ctx.segs = segment_transcript(lecture.transcript)
+    if goal == "answer" and lecture and state.get("extra_lectures"):
+        # question over several of the student's OWN lectures: one numbered list, and a map back to (lecture, local number)
+        ctx.segs, ctx.seg_map = [], {}
+        for lid in [lecture.id, *state["extra_lectures"]]:
+            lec_i = db.get(Lecture, lid)
+            if not lec_i or lec_i.user_id != user.id or not lec_i.transcript:
+                continue
+            for sg in segment_transcript(lec_i.transcript):
+                g = len(ctx.segs) + 1
+                ctx.segs.append(Segment(g, sg.text))
+                ctx.seg_map[g] = {"lecture_id": lec_i.id, "n": sg.n, "title": (lec_i.title or "")[:80]}
     done = {s.idx: s for s in db.scalars(select(AgentStep).where(AgentStep.run_id == run.id, AgentStep.status.in_(("ok", "skipped"))))}
     max_steps = int(get_num(db, "max_steps_per_run"))
 

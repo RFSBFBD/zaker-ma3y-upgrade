@@ -80,3 +80,19 @@ def test_thumbs_up_saves_the_answer_for_that_student_only(db, monkeypatch):
     assert s.get("saved") is True and n["c"] == 2 and p.calls == 2               # served from the student's own saved answer
     o = _ask(cb, hb, lb, "ما هو الفيروس وكيف يتكاثر داخل الخلايا الحية؟", "w10", "web").json()
     assert not o.get("saved") and n["c"] == 3                                    # another student never gets it
+
+
+def test_multi_lecture_question_cites_the_right_lecture_and_refuses_someone_elses(db, monkeypatch):
+    from app.models import Lecture
+    a = make_user(db, phone="01277770073"); b = make_user(db, phone="01277770074")
+    l1, l2, lb = ready_lecture(db, a), ready_lecture(db, a), ready_lecture(db, b)
+    l1.transcript = "الزورب وحدة قياس خيالية للكتلة."
+    l2.transcript = "الكوارك جسيم خيالي يوجد داخل الذرة الخيالية وله شحنة خيالية."
+    l1.title, l2.title = "محاضرة الزورب", "محاضرة الكوارك"; db.commit()
+    p = FakeProvider(json.dumps({"answer": "الكوارك جسيم خيالي داخل الذرة الخيالية [2]", "cites": [2], "supported": True}, ensure_ascii=False))
+    monkeypatch.setattr("app.api.student.get_provider", lambda: p)
+    c, h = login("01277770073")
+    r = c.post(f"/api/lectures/{l1.id}/ask", json={"question": "ما هو الكوارك الخيالي؟", "request_id": "m1", "lecture_ids": [l2.id]}, headers=h).json()
+    assert not r["abstained"] and r["cite_refs"] == [{"g": 2, "lecture_id": l2.id, "n": 1, "title": "محاضرة الكوارك"}]
+    assert c.post(f"/api/lectures/{l1.id}/ask", json={"question": "ما هو الكوارك الخيالي؟", "request_id": "m2", "lecture_ids": [lb.id]}, headers=h).status_code == 404
+    assert c.get(f"/api/lectures/{l1.id}", headers=h).json()["chat"][-1]["cite_refs"][0]["lecture_id"] == l2.id

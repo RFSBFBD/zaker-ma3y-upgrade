@@ -164,7 +164,8 @@ import { NotesPopup } from './notes-popup';
               @if (m.source === 'external') { <div class="note small ext" role="note">{{ 'من خارج المحاضرة: معلومة عامة مش متأكد منها من نص المحاضرة. راجع مرجعك أو دكتورك قبل ما تعتمد عليها.' | t:'From outside the lecture: general knowledge, not checked against the lecture text. Verify with your textbook or doctor before relying on it.' }}</div> }
               @if (m.source === 'web') { <div class="note small ext webnote" role="note">{{ 'من خارج المحاضرة: المعلومة دي من ويكيبيديا (CC BY-SA 4.0) مش من نص محاضرتك. راجع مرجعك أو دكتورك قبل ما تعتمد عليها.' | t:'From outside the lecture: from Wikipedia (CC BY-SA 4.0), not your lecture text. Verify with your textbook or doctor before relying on it.' }}
                 @for (w of m.web_sources ?? []; track w.url) { <div dir="ltr"><a [href]="w.url" target="_blank" rel="noopener noreferrer">{{ w.title }}</a> · {{ w.licence }}</div> } </div> }
-              @if (m.cites.length) { <div style="margin-top:.3rem">@for (c of m.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button>}</div> }
+              @if (m.cite_refs?.length) { <div style="margin-top:.3rem" class="refs">@for (r of m.cite_refs; track r.g) { <button class="cite refbtn" (click)="segRef(r)">{{ r.title }} · {{ r.n }}</button> }</div> }
+              @else if (m.cites.length) { <div style="margin-top:.3rem">@for (c of m.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button>}</div> }
               @if (m.role !== 'user' && !m.abstained && m.id > 0 && m.source !== 'external') { <div class="small muted fb" style="margin-top:.3rem">
                 @if (m.cached) { <span class="pill ok cachedtag">{{ m.reviewed ? ('إجابة مراجَعة من الإدارة' | t:'Reviewed answer') : ('إجابة محفوظة عندنا (من غير استدعاء ذكاء اصطناعي)' | t:'Stored answer (no AI call)') }}</span> }
                 <button class="btn ghost small fbup" [attr.aria-pressed]="m.rating === 'up'" [class.on]="m.rating === 'up'" (click)="rate(m, 'up')" [attr.aria-label]="'الإجابة مفيدة' | t:'Helpful'">👍</button>
@@ -175,6 +176,11 @@ import { NotesPopup } from './notes-popup';
             @if (asking()) { <div class="bub ai pulse">{{ 'بيفكر…' | t:'Thinking…' }}</div> }
           </div>
           @for (b of p.brainstorm; track $index) { <div class="idea"><i>؟</i><button class="btn ghost small" (click)="q = b">{{ b }}</button></div> }
+          <details class="srcpick small" [open]="srcOpen()" (toggle)="srcOpen.set($any($event.target).open); loadSources()">
+            <summary>{{ 'مصادر السؤال: ' | t:'Sources for the question: ' }}{{ srcs().length ? (srcs().length + 1) + ' ' + ('محاضرات' | t:'lectures') : ('المحاضرة دي بس' | t:'this lecture only') }}</summary>
+            @for (x of others(); track x.id) { <label class="row" style="gap:.4rem"><input type="checkbox" [checked]="srcs().includes(x.id)" (change)="toggleSrc(x.id)" [attr.data-src]="x.id"> {{ x.title }}</label> }
+            @if (!others().length) { <span class="muted">{{ 'مفيش محاضرات تانية جاهزة.' | t:'No other ready lectures.' }}</span> }
+          </details>
           <div class="row modes" role="group" [attr.aria-label]="'مصدر الإجابة' | t:'Answer source'" style="gap:.4rem;margin:.4rem 0;flex-wrap:wrap">
             <button type="button" class="btn small" [class.teal]="mode() === 'sources'" [class.ghost]="mode() !== 'sources'" [attr.aria-pressed]="mode() === 'sources'" id="m-sources" (click)="setMode('sources')">{{ 'من مصادري بس' | t:'My sources only' }}</button>
                         <button type="button" class="btn small" [class.teal]="mode() === 'web'" [class.ghost]="mode() !== 'web'" [attr.aria-pressed]="mode() === 'web'" id="m-web" (click)="setMode('web')">{{ 'من النت (بحث عميق)' | t:'From the web (deep search)' }}</button>
@@ -188,7 +194,8 @@ import { NotesPopup } from './notes-popup';
         }
       }
       </section>
-      @if (shown()) { <section class="card" style="margin-top:1rem"><h3>{{ 'المقطع' | t:'Passage' }} {{ shown() }} {{ 'من المحاضرة' | t:'of the lecture' }}</h3>@if (shownTime() !== null) { <p class="small muted" dir="ltr" data-time>⏱ {{ shownTime() }}</p> }<pre class="seg" id="passage" dir="auto">{{ shownText() }}</pre></section> }
+      @if (ref(); as rf) { <section class="card" style="margin-top:1rem" id="refcard"><h3>{{ rf.title }} · {{ 'المقطع' | t:'Passage' }} {{ rf.n }}</h3>@if (rf.time) { <p class="small muted" dir="ltr">⏱ {{ rf.time }}</p> }<pre class="seg" id="passage" dir="auto">{{ rf.text }}</pre></section> }
+      @else if (shown()) { <section class="card" style="margin-top:1rem"><h3>{{ 'المقطع' | t:'Passage' }} {{ shown() }} {{ 'من المحاضرة' | t:'of the lecture' }}</h3>@if (shownTime() !== null) { <p class="small muted" dir="ltr" data-time>⏱ {{ shownTime() }}</p> }<pre class="seg" id="passage" dir="auto">{{ shownText() }}</pre></section> }
     }
     @if (l.pack) { <nb-notes-popup [lecture]="l.id" /><div style="height:4.5rem" aria-hidden="true"></div> }
     <p class="small muted" style="margin-top:1rem">{{ mbv(l.bytes) }} {{ 'من مساحتك.' | t:'of your storage.' }} <button class="btn ghost small" (click)="del()">{{ 'مسح المحاضرة' | t:'Delete lecture' }}</button></p>
@@ -197,7 +204,7 @@ import { NotesPopup } from './notes-popup';
 export class LecturePage implements OnInit, OnDestroy {
   id = input.required<string>();
   private api = inject(Api); private router = inject(Router); private prefs = inject(Prefs);
-  d = signal<Detail | null>(null); msgs = signal<Msg[]>([]); tab = signal('sum'); asking = signal(false); err = signal(''); shown = signal(0); mode = signal<'auto' | 'sources' | 'web'>('sources');
+  d = signal<Detail | null>(null); msgs = signal<Msg[]>([]); tab = signal('sum'); asking = signal(false); err = signal(''); shown = signal(0); mode = signal<'auto' | 'sources' | 'web'>('sources'); srcs = signal<number[]>([]); srcOpen = signal(false); others = signal<{ id: number; title: string }[]>([]); ref = signal<{ title: string; text: string; time: string | null; n: number } | null>(null);
   q = ''; mbv = mb; private t: any;
   tabs = [{ id: 'sum', name: 'الملخص', en: 'Summary' }, { id: 'exp', name: 'الشرح', en: 'Explanation' }, { id: 'map', name: 'خريطة المحتوى', en: 'Content map' }, { id: 'ask', name: 'اسأل وفكّر', en: 'Ask and think' }, { id: 'prog', name: 'راجع تقدمك', en: 'Review progress' }, { id: 'exams', name: 'امتحانات سابقة', en: 'Past exams' }];
   busy() { return STATUS[this.d()?.status ?? '']?.busy ?? false; }
@@ -281,15 +288,24 @@ export class LecturePage implements OnInit, OnDestroy {
     this.asking.set(false);
   }
   async checkNow(c: string) { this.checkConcept.set(null); this.tab.set('prog'); await this.startQuiz(c); }
-  seg(n: number) { this.shown.set(n); setTimeout(() => document.getElementById('passage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); }
+  seg(n: number) { this.ref.set(null); this.shown.set(n); setTimeout(() => document.getElementById('passage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); }
   async ngOnInit() { await this.load(); this.poll(); }
   ngOnDestroy() { clearTimeout(this.t); }
   private poll() { this.t = setTimeout(async () => { if (this.busy()) await this.load(); this.poll(); }, 3000); }
   chats = signal<{ id: number; title: string; count: number }[]>([]); chatActive = signal(0); naming = signal<'' | 'new' | 'rename'>(''); nameVal = ''; chatErr = signal('');
   chatExport() { return this.api.chatExportUrl(+this.id(), this.chatActive()); }
-  private applyChats(c: { active: number; chats: { id: number; title: string; count: number }[] }) { this.chats.set(c.chats); this.chatActive.set(c.active); this.mode.set(this.savedMode()); }
+  private applyChats(c: { active: number; chats: { id: number; title: string; count: number }[] }) { this.chats.set(c.chats); this.chatActive.set(c.active); this.mode.set(this.savedMode()); this.srcs.set(this.savedSrcs()); }
   private modeKey() { return `nb-mode-${this.id()}-${this.chatActive()}`; }
   private savedMode(): 'sources' | 'web' { try { return localStorage.getItem(this.modeKey()) === 'web' ? 'web' : 'sources'; } catch { return 'sources'; } }
+  private srcKey() { return `nb-srcs-${this.id()}-${this.chatActive()}`; }
+  private savedSrcs(): number[] { try { const v = JSON.parse(localStorage.getItem(this.srcKey()) ?? '[]'); return Array.isArray(v) ? v.filter((x: unknown) => typeof x === 'number') : []; } catch { return []; } }
+  toggleSrc(id: number) { const cur = this.srcs(); const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id].slice(0, 4); this.srcs.set(next); try { localStorage.setItem(this.srcKey(), JSON.stringify(next)); } catch { /* not remembered */ } }
+  async loadSources() { if (this.others().length) return; try { this.others.set((await this.api.lectures()).filter(x => x.id !== +this.id() && x.status === 'ready').map(x => ({ id: x.id, title: x.title }))); } catch { /* picker stays empty */ } }
+  async segRef(r: { lecture_id: number; n: number; title: string }) {
+    if (r.lecture_id === +this.id()) { this.ref.set(null); this.seg(r.n); return; }
+    try { const d = await this.api.lecture(r.lecture_id); const sg = d.segments?.find(x => x.n === r.n); this.shown.set(0);
+      this.ref.set({ title: r.title, text: sg?.text ?? 'المقطع مش متاح.', n: r.n, time: sg?.t == null ? null : `${Math.floor(sg.t / 60)}:${String(sg.t % 60).padStart(2, '0')}` });
+      setTimeout(() => document.getElementById('passage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); } catch { this.err.set('مقدرتش أفتح المقطع دلوقتي.'); } }
   setMode(m: 'sources' | 'web') { this.mode.set(m); try { localStorage.setItem(this.modeKey(), m); } catch { /* private mode: the choice just is not remembered */ } }
   async loadChats() { try { this.applyChats(await this.api.chats(+this.id())); } catch { /* the lecture view still works without the chat list */ } }
   async openChat(e: Event) { const id = +(e.target as HTMLSelectElement).value; this.chatErr.set(''); try { this.applyChats(await this.api.openChat(+this.id(), id)); this.msgs.set((await this.api.chatMessages(+this.id(), id)).chat); } catch { this.chatErr.set('مقدرتش أفتح المحادثة.'); } }
@@ -309,7 +325,7 @@ export class LecturePage implements OnInit, OnDestroy {
     const text = this.q.trim(); this.q = ''; this.err.set(''); this.asking.set(true);
     this.msgs.update(m => [...m, { id: -Date.now(), role: 'user', content: text, cites: [], abstained: false }]);
     try {
-      const a = await this.api.ask(+this.id(), text, this.xlang(), this.mode()); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]);
+      const a = await this.api.ask(+this.id(), text, this.xlang(), this.mode(), this.mode() === 'sources' ? this.srcs() : []); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]);
       if (a.action === 'quiz' && a.concept) { this.tab.set('prog'); this.asking.set(false); await this.startQuiz(a.concept); return; }
     }
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }

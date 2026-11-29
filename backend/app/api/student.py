@@ -71,6 +71,7 @@ class AskBody(BaseModel):
     question: str
     request_id: str
     lang: str | None = None
+    lecture_ids: list[int] = []     # extra lectures (the student's own, ready) to ask over together with this one
     mode: str = "sources"      # sources = lecture only (abstain if not found) | auto = lecture first, then the open web | web = the open web only
 
 
@@ -180,7 +181,7 @@ def lecture(lecture_id: int, db: Session = Depends(get_db), user: User = Depends
     from ..orchestration.study import segment_transcript, segment_time, keywords
     segs = [{"n": x.n, "text": x.text, "t": segment_time(x.text)} for x in segment_transcript(lec.transcript or "")]
     return {**lecture_card(db, lec), "pack": lec.pack, "transcript": lec.transcript, "segments": segs, "keywords": keywords(lec.transcript or ""),
-            "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites or [], "abstained": m.abstained, "source": m.source, "web_sources": m.web_sources or [], "cached": bool(m.served_from_cache), "rating": my.get(m.id)}
+            "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites or [], "abstained": m.abstained, "source": m.source, "web_sources": m.web_sources or [], "cite_refs": m.cite_refs or [], "cached": bool(m.served_from_cache), "rating": my.get(m.id)}
                      for m in db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id, ChatMessage.thread_id.is_(None) if not lec.active_thread_id else ChatMessage.thread_id == lec.active_thread_id).order_by(ChatMessage.id))]}
 
 
@@ -241,6 +242,17 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
         return {"id": 0, "content": "تمام، هنختبرك على المفهوم ده.", "cites": [], "abstained": False, "intent": "quiz_me", "action": "quiz", "concept": nxt["concept"]}
     if body.mode == "web":
         return _ask_web(db, user, lec, q, body.request_id)
+    extra = list(dict.fromkeys(i for i in body.lecture_ids if i != lecture_id))[:4]
+    if extra:       # only the student's own ready lectures; anything else is refused, never silently dropped
+        owned = {x.id for x in db.scalars(select(Lecture).where(Lecture.id.in_(extra), Lecture.user_id == user.id, Lecture.status == "ready"))}
+        if owned != set(extra):
+            raise HTTPException(404, "not_found")
+        run = run_goal(db, registry.resolve(db, "qa", get_provider), user, "answer", f"askm:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id,
+                       {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang), "extra_lectures": extra})
+        if run.status == "failed":
+            _run_failed(db, user, run)
+        last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
+        return {"id": last.id, "content": last.content, "cites": last.cites or [], "cite_refs": last.cite_refs or [], "abstained": last.abstained, "intent": intent}
     from ..learning import qa_cache
     hit = qa_cache.lookup(db, lecture_id, qa_cache.key_for(q, intent, lang_mod.clean(body.lang)))
     if hit:     # answered by the platform's own stored, gate-checked answer: no model call, no question charged
