@@ -41,7 +41,7 @@ const LABELS: Record<string, string> = {
   `],
   template: `
   <h1>{{ 'الإدارة' | t:'Admin' }}</h1>
-  <p><a routerLink="/الإدارة/سجل-المشاكل" class="btn small" id="problems-link">{{ 'سجل المشاكل' | t:'Problem log' }}</a> <a routerLink="/الإدارة/الذكاء" class="btn teal small" id="ai-link">{{ 'إدارة الذكاء الاصطناعي' | t:'AI Management' }}</a> <a routerLink="/الإدارة/مراجعة-الأجوبة" class="btn ghost small" id="qa-link">{{ 'مراجعة الأجوبة' | t:'Answer review' }}</a></p>
+  <p><a routerLink="/الإدارة/اقتراحات" class="btn small" id="suggestions-link">{{ 'اقتراحات النظام' | t:'Suggestions' }}</a> <a routerLink="/الإدارة/سجل-المشاكل" class="btn small" id="problems-link">{{ 'سجل المشاكل' | t:'Problem log' }}</a> <a routerLink="/الإدارة/الذكاء" class="btn teal small" id="ai-link">{{ 'إدارة الذكاء الاصطناعي' | t:'AI Management' }}</a> <a routerLink="/الإدارة/مراجعة-الأجوبة" class="btn ghost small" id="qa-link">{{ 'مراجعة الأجوبة' | t:'Answer review' }}</a></p>
   @if (ov(); as o) {
     <section class="card" style="margin-bottom:1rem">
       <div class="row"><h2 class="grow" style="margin:0">{{ 'الذكاء الاصطناعي' | t:'Artificial intelligence' }}</h2>

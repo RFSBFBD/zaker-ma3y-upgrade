@@ -200,3 +200,11 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 | Push when a lecture is ready or a problem is solved | Server side built and unit-tested: VAPID key pair (private half encrypted at rest), subscribe/unsubscribe, only real push-service hosts accepted as endpoints (no SSRF), 410/404 devices forgotten, generic text only (no lecture/chat content). The real pywebpush encryption/VAPID path was run up to the HTTP post. Service worker (sw.js) is served and registers in Chrome | tests/test_problems.py, account.spec.ts |
 | Student opt-in on the account page | Built (button, states: unsupported / blocked / on) | screenshot p3-push-card-390 |
 | Delivery to a real phone | NOT TESTED: needs HTTPS and a real device. In headless Chrome subscribing fails (no push service reachable) and the student sees a calm retry message. iPhone needs the site added to the Home Screen first | limit |
+
+## Phase 15: learning option A (deep search) and B (admin suggestions)
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| Deep search before any AI call | Built: exact cache, then a reworded question already answered for the SAME lecture (word-overlap >= 0.8, same intent, same numbers, never a bad-rated answer), then the published reviewed open-licence library answers for the student's faculty (>= 0.85, shown with licence and credit, never drafts). No model call for a hit. Lexical only, no embeddings yet. Measured on 34 fictional eval questions (561 pairs): 0 false matches, highest wrong pair 0.67; real rewordings 0.83 to 1.0, one reworded form (0.6) is not matched, which is safe (it just calls the model) | tests/test_deep_search.py |
+| No cross-user learning | Only the student's own lecture cache and the admin-published library are searched | test_deep_search.py, test_qa_cache_review.py |
+| Admin suggestions (system watches itself) | Built: failing provider (>=30% of >=5 calls), many abstains, bad-rated answers (counts only), recurring problems, cache savings. The only action is "demote provider", behind a button; everything else is informational. No student text used | tests/test_deep_search.py, suggestions.spec.ts |

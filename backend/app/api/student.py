@@ -205,6 +205,16 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
         m = qa_cache.serve(db, lec, user.id, q, hit)
         db.commit()
         return {"id": m.id, "content": m.content, "cites": m.cites or [], "abstained": False, "intent": intent, "cached": True, "reviewed": hit.reviewed}
+    near = qa_cache.lookup_near(db, lecture_id, q, intent)      # deep search: a reworded question already answered for this lecture
+    if near:
+        m = qa_cache.serve(db, lec, user.id, q, near)
+        db.commit()
+        return {"id": m.id, "content": m.content, "cites": m.cites or [], "abstained": False, "intent": intent, "cached": True, "reviewed": near.reviewed}
+    sh = qa_cache.lookup_shared(db, user.faculty_id, q)          # then the published, reviewed, open-licence library
+    if sh:
+        m = qa_cache.serve_shared(db, lec, user.id, q, sh)
+        db.commit()
+        return {"id": m.id, "content": m.content, "cites": [], "abstained": False, "intent": intent, "cached": True, "reviewed": True, "source": "library"}
     run = run_goal(db, registry.resolve(db, "qa", get_provider), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
         _run_failed(db, user, run)
