@@ -1,7 +1,7 @@
 from __future__ import annotations
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..access.service import get_access
@@ -71,6 +71,44 @@ class AskBody(BaseModel):
     question: str
     request_id: str
     lang: str | None = None
+    mode: str = "sources"      # sources = lecture only (abstain if not found) | auto = lecture first, then the open web | web = the open web only
+
+
+def _saved_web(db: Session, user_id: int, q: str) -> ChatMessage | None:
+    """The student's OWN earlier web answer that they rated useful (👍) for a very similar question. Never another student's."""
+    from ..models import QaFeedback
+    from ..orchestration.study import tokenize
+    from ..learning.qa_cache import _sim, NEAR
+    qt = tokenize(q)
+    rows = db.scalars(select(ChatMessage).join(QaFeedback, QaFeedback.message_id == ChatMessage.id).where(
+        QaFeedback.user_id == user_id, QaFeedback.rating == "up", ChatMessage.user_id == user_id, ChatMessage.source == "web", ChatMessage.abstained.is_(False)
+    ).order_by(ChatMessage.id.desc()).limit(50)).all()
+    for m in rows:
+        prev = db.scalar(select(ChatMessage).where(ChatMessage.lecture_id == m.lecture_id, ChatMessage.id < m.id, ChatMessage.role == "user").order_by(ChatMessage.id.desc()).limit(1))
+        if prev and _sim(qt, tokenize(prev.content)) >= NEAR:
+            return m
+    return None
+
+
+def _web_payload(m: ChatMessage) -> dict:
+    from ..orchestration.agent import WEB_LABEL
+    return {"id": m.id, "role": "assistant", "content": m.content, "cites": [], "abstained": m.abstained, "source": "web",
+            "label": WEB_LABEL, "web_sources": m.web_sources or []}
+
+
+def _ask_web(db: Session, user: User, lec: Lecture, q: str, rid: str) -> dict:
+    """Outside mode: free open-source lookup (Wikipedia), answer only from the fetched passages, labelled external with URLs."""
+    saved = _saved_web(db, user.id, q)
+    if saved:       # the student's own approved answer: no web call, no model call
+        db.add(ChatMessage(lecture_id=lec.id, user_id=user.id, role="user", content=q))
+        m = ChatMessage(lecture_id=lec.id, user_id=user.id, role="assistant", content=saved.content, source="web", web_sources=saved.web_sources, served_from_cache=True)
+        db.add(m); db.commit()
+        return {**_web_payload(m), "saved": True}
+    run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "web", f"web:{user.id}:{lec.id}:{rid[:60]}", lec.id, {"question": q})
+    if run.status == "failed":
+        _run_failed(db, user, run)
+    last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id).order_by(ChatMessage.id.desc()).limit(1)).one()
+    return _web_payload(last)
 
 
 @router.get("/subjects")
@@ -142,7 +180,7 @@ def lecture(lecture_id: int, db: Session = Depends(get_db), user: User = Depends
     from ..orchestration.study import segment_transcript, segment_time, keywords
     segs = [{"n": x.n, "text": x.text, "t": segment_time(x.text)} for x in segment_transcript(lec.transcript or "")]
     return {**lecture_card(db, lec), "pack": lec.pack, "transcript": lec.transcript, "segments": segs, "keywords": keywords(lec.transcript or ""),
-            "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites or [], "abstained": m.abstained, "source": m.source, "cached": bool(m.served_from_cache), "rating": my.get(m.id)}
+            "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites or [], "abstained": m.abstained, "source": m.source, "web_sources": m.web_sources or [], "cached": bool(m.served_from_cache), "rating": my.get(m.id)}
                      for m in db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id, ChatMessage.thread_id.is_(None) if not lec.active_thread_id else ChatMessage.thread_id == lec.active_thread_id).order_by(ChatMessage.id))]}
 
 
@@ -201,6 +239,8 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
         if not nxt:
             raise HTTPException(422, {"code": "no_concepts", "message": "مفيش مفاهيم في المحاضرة دي لسه."})
         return {"id": 0, "content": "تمام، هنختبرك على المفهوم ده.", "cites": [], "abstained": False, "intent": "quiz_me", "action": "quiz", "concept": nxt["concept"]}
+    if body.mode == "web":
+        return _ask_web(db, user, lec, q, body.request_id)
     from ..learning import qa_cache
     hit = qa_cache.lookup(db, lecture_id, qa_cache.key_for(q, intent, lang_mod.clean(body.lang)))
     if hit:     # answered by the platform's own stored, gate-checked answer: no model call, no question charged
@@ -217,10 +257,16 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
         m = qa_cache.serve_shared(db, lec, user.id, q, sh)
         db.commit()
         return {"id": m.id, "content": m.content, "cites": [], "abstained": False, "intent": intent, "cached": True, "reviewed": True, "source": "library"}
+    before = db.scalar(select(func.max(ChatMessage.id)).where(ChatMessage.lecture_id == lecture_id)) or 0
     run = run_goal(db, registry.resolve(db, "qa", get_provider), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
         _run_failed(db, user, run)
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
+    if last.abstained and body.mode == "auto":     # not in the lecture: drop the "not found" pair and look outside (labelled, with URLs)
+        for m in db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id, ChatMessage.id > before)).all():
+            db.delete(m)
+        db.commit()
+        return _ask_web(db, user, lec, q, body.request_id)
     return {"id": last.id, "content": last.content, "cites": last.cites or [], "abstained": last.abstained, "intent": intent}
 
 
@@ -237,7 +283,7 @@ def message_feedback(message_id: int, body: FeedbackBody, db: Session = Depends(
     if body.rating not in ("up", "down") or body.reason not in ("", "wrong", "unclear"):
         raise HTTPException(422, "bad_feedback")
     m = db.get(ChatMessage, message_id)
-    if not m or m.user_id != user.id or m.role != "assistant" or m.abstained or m.source != "lecture":
+    if not m or m.user_id != user.id or m.role != "assistant" or m.abstained or m.source not in ("lecture", "web"):
         raise HTTPException(404, "not_found")
     fb = db.scalar(select(QaFeedback).where(QaFeedback.message_id == m.id, QaFeedback.user_id == user.id))
     if fb:

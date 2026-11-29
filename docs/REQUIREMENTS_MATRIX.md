@@ -208,3 +208,14 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 | Deep search before any AI call | Built: exact cache, then a reworded question already answered for the SAME lecture (word-overlap >= 0.8, same intent, same numbers, never a bad-rated answer), then the published reviewed open-licence library answers for the student's faculty (>= 0.85, shown with licence and credit, never drafts). No model call for a hit. Lexical only, no embeddings yet. Measured on 34 fictional eval questions (561 pairs): 0 false matches, highest wrong pair 0.67; real rewordings 0.83 to 1.0, one reworded form (0.6) is not matched, which is safe (it just calls the model) | tests/test_deep_search.py |
 | No cross-user learning | Only the student's own lecture cache and the admin-published library are searched | test_deep_search.py, test_qa_cache_review.py |
 | Admin suggestions (system watches itself) | Built: failing provider (>=30% of >=5 calls), many abstains, bad-rated answers (counts only), recurring problems, cache savings. The only action is "demote provider", behind a button; everything else is informational. No student text used | tests/test_deep_search.py, suggestions.spec.ts |
+
+## Phase 16: chat source mode, free web lookup, per-student saved answers
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| Chat toggle: my sources only / from the web (deep search); choice sticks per chat | Built (UI + localStorage per lecture and chat). Default is sources only | lecture.spec.ts, screenshot w3-chat-390.png |
+| Not found in the lecture: offer a button, never go outside silently | Built: abstained answers get "allow deep search for this question only" | lecture.spec.ts, test_web_mode.py |
+| Web lookup free | Wikipedia public API (no key). Gemini Google Search grounding is NOT on the free tier. Covers encyclopedic content only | app/core/websearch.py; 8 of 10 test questions top result relevant |
+| Web answers labelled external with URL and licence; not shown as lecture cites | Built; answer only from fetched passages, weak or unsupported answers abstain; passage numbers stripped | test_web_mode.py |
+| 👍 saves the answer for that student only; 👎 stops reuse | Built: reuse needs the student's own 👍 on a similar question, never another student's | test_web_mode.py::test_thumbs_up_saves_the_answer_for_that_student_only |
+| Real-model quality of web answers | NOT measured (no key available this run) | |

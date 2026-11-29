@@ -18,7 +18,7 @@ export interface Pack {
   summary: Cited[]; explanation: Section[]; brainstorm: string[]; dropped?: number; lang_sections?: Record<string, Record<string, { text: string; cites: number[] }>>;
   map: { root: string; nodes: { id: string; label: string; parent: string }[] };
 }
-export interface Msg { id: number; role: string; content: string; cites: number[]; abstained: boolean; source?: string; cached?: boolean; reviewed?: boolean; rating?: string | null; label?: string; intent?: string; action?: string; concept?: string }
+export interface Msg { id: number; role: string; content: string; cites: number[]; abstained: boolean; source?: string; web_sources?: { title: string; url: string; licence: string }[]; saved?: boolean; cached?: boolean; reviewed?: boolean; rating?: string | null; label?: string; intent?: string; action?: string; concept?: string }
 export const INTENT_LABEL: Record<string, string> = { quiz_me: 'اختبار', memorize: 'حفظ', compare: 'مقارنة', simplify: 'تبسيط', example: 'مثال', clinical: 'تطبيق', summarize: 'تلخيص', explain: 'شرح', define: 'تعريف' };
 export interface Detail extends Card { pack: Pack | null; transcript: string; keywords?: string[]; segments?: { n: number; text: string; t: number | null }[]; chat: Msg[] }
 
@@ -134,7 +134,7 @@ export class Api {
   sharedAnswers() { return this.call<{ id: number; question: string; answer: string; license: string; attribution: string; source_url: string }[]>('GET', '/api/shared-answers'); }
   rate(messageId: number, rating: string, reason = '') { return this.call<{ ok: boolean }>('POST', `/api/messages/${messageId}/feedback`, { rating, reason }); }
   askExternal(id: number, question: string) { return this.call<Msg>('POST', `/api/lectures/${id}/ask-external`, { question, request_id: crypto.randomUUID() }); }
-  ask(id: number, question: string, lang = '') { return this.call<Msg>('POST', `/api/lectures/${id}/ask`, { question, lang: lang || null, request_id: crypto.randomUUID() }); }
+  ask(id: number, question: string, lang = '', mode: 'auto' | 'sources' | 'web' = 'auto') { return this.call<Msg>('POST', `/api/lectures/${id}/ask`, { question, lang: lang || null, mode, request_id: crypto.randomUUID() }); }
   explain(id: number, section: number, lang: string) { return this.call<Msg & { cached: boolean; lang: string }>('POST', `/api/lectures/${id}/explain`, { section, lang, request_id: crypto.randomUUID() }); }
   next(id: number) { return this.call<{ next: { concept: string; reason: string; level: string; box: number } | null }>('GET', `/api/lectures/${id}/next`); }
   clarify(id: number, section: number, lang = '') { return this.call<Msg & { concept: string | null }>('POST', `/api/lectures/${id}/clarify`, { section, lang: lang || null, request_id: crypto.randomUUID() }); }

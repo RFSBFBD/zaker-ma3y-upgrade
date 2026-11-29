@@ -117,6 +117,7 @@ class ChatMessage(Base):
     cites: Mapped[list[int] | None] = mapped_column(JSONB, nullable=True)
     abstained: Mapped[bool] = mapped_column(Boolean, default=False)
     source: Mapped[str] = mapped_column(String(10), default="lecture")   # lecture | external (general knowledge, not checked against the lecture)
+    web_sources: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)   # [{title,url,licence}] when source == "web"
     served_from_cache: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     cache_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the stored answer this message was saved as, or served from
     thread_id: Mapped[int | None] = mapped_column(ForeignKey("chat_threads.id", ondelete="CASCADE"), nullable=True, index=True)   # NULL = default chat

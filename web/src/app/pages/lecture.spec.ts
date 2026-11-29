@@ -166,10 +166,24 @@ describe('LecturePage illustrations', () => {
     c.msgs.set([{ id: 1, role: 'user', content: 'سؤال برا المحاضرة', cites: [], abstained: false }, { id: 2, role: 'assistant', content: 'مش لاقي', cites: [], abstained: true },
                 { id: 3, role: 'assistant', content: 'رد', cites: [2], abstained: false }]);
     c.tab.set('ask'); f.detectChanges();
-    expect(el.querySelector('.askext')).not.toBeNull();
+    expect(el.querySelector('.askweb')).not.toBeNull();
     const ext = vi.spyOn(api, 'askExternal').mockResolvedValue({ id: 9, role: 'assistant', content: 'معلومة عامة', cites: [], abstained: false, source: 'external' });
     await c.askExternal(1); f.detectChanges();
     expect(ext).toHaveBeenCalledWith(5, 'سؤال برا المحاضرة'); expect(el.querySelector('.ext')!.textContent).toContain('من خارج المحاضرة');
     ext.mockRejectedValueOnce(new ApiError(503, 'ai_disabled', 'متوقفة')); await c.askExternal(1); expect(c.err()).toContain('متوقفة');
+  });
+  it('chat mode toggle is sent to the server; web answers show the outside label and source links; more-detail asks the web', async () => {
+    const { f, api, c, el } = await mount();
+    const ask = vi.spyOn(api, 'ask').mockResolvedValue({ id: 20, role: 'assistant', content: 'رد من النت', cites: [], abstained: false, source: 'web', web_sources: [{ title: 'فيروس', url: 'https://ar.wikipedia.org/wiki/X', licence: 'CC BY-SA 4.0' }] } as any);
+    c.tab.set('ask'); c.q = 'ما هو الفيروس؟'; await c.ask();
+    expect(ask).toHaveBeenLastCalledWith(5, 'ما هو الفيروس؟', expect.anything(), 'sources'); c.setMode('web'); expect(localStorage.getItem('nb-mode-5-0')).toBe('web'); c.setMode('sources');
+    f.detectChanges();
+    expect(el.querySelector('.webnote')!.textContent).toContain('ويكيبيديا');
+    expect(el.querySelector('.webnote a')!.getAttribute('href')).toBe('https://ar.wikipedia.org/wiki/X');
+    c.setMode('sources'); c.q = 'سؤال تاني'; await c.ask(); expect(ask).toHaveBeenLastCalledWith(5, 'سؤال تاني', expect.anything(), 'sources');
+    c.setMode('sources'); c.msgs.set([{ id: 1, role: 'user', content: 'س', cites: [], abstained: false }, { id: 2, role: 'assistant', content: 'ج', cites: [1], abstained: false, source: 'lecture' }]); f.detectChanges();
+    expect(el.querySelector('.moreweb')).not.toBeNull();
+    await c.moreFromWeb(1); expect(ask).toHaveBeenLastCalledWith(5, 'س', expect.anything(), 'web');
+    f.detectChanges();
   });
 });
