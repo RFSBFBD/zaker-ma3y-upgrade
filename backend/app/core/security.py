@@ -61,7 +61,10 @@ def password_problem(pw: str) -> str | None:
 def rate_limit(db: Session, key: str, max_events: int, window_sec: int) -> bool:
     """Sliding window in Postgres. Returns False when the key is over the limit."""
     since = datetime.now(timezone.utc) - timedelta(seconds=window_sec)
-    db.execute(delete(RateEvent).where(RateEvent.ts < since))
+    # Only expire THIS key's old events (a shorter-window caller must not erase events that a longer-window
+    # limiter such as login still needs), plus a coarse prune of anything older than the longest window.
+    db.execute(delete(RateEvent).where(RateEvent.key == key, RateEvent.ts < since))
+    db.execute(delete(RateEvent).where(RateEvent.ts < datetime.now(timezone.utc) - timedelta(hours=2)))
     count = db.scalar(select(func.count()).select_from(RateEvent).where(RateEvent.key == key, RateEvent.ts >= since)) or 0
     if count >= max_events:
         return False

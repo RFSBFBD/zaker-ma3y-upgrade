@@ -26,6 +26,14 @@ def get_db() -> Iterator[Session]:
 
 
 def client_ip(request: Request) -> str:
+    """The real client address. Behind the bundled nginx the socket peer is always the proxy, which would make every
+    IP-based rate limit global (one attacker locks everyone out). nginx overwrites X-Forwarded-For with the real peer,
+    so it is trusted only when MSP_TRUST_PROXY is on."""
+    if get_settings().trust_proxy:
+        xff = request.headers.get("x-forwarded-for", "")
+        last = xff.split(",")[-1].strip()
+        if last:
+            return last[:64]
     return request.client.host if request.client else "unknown"
 
 
