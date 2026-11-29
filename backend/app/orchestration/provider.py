@@ -194,6 +194,9 @@ class OpenAICompatProvider(CloudflareProvider):
         except ValueError as e:
             if str(e) == "bad_base_url":
                 raise
+        from ..core.netguard import is_private_host
+        if client is None and is_private_host(host):      # a public-looking name that resolves to a private address (checked each time a provider is built)
+            raise ValueError("bad_base_url")
         if not model:
             raise ValueError("model_required")
         self.model, self._token, self._base = model, api_key, base_url.rstrip("/")

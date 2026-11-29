@@ -33,6 +33,8 @@ ERROR_AR = {
     "no_text_layer": "الـPDF ده صور بس من غير نص. مفيش OCR دلوقتي.",
     "pdf_unreadable": "مش قادر أقرأ الـPDF ده.",
     "pdf_encrypted": "الـPDF ده محمي بكلمة سر.",
+    "pdf_too_many_pages": "الـPDF ده كبير أوي (أكتر من 600 صفحة). قسّمه لأجزاء وارفعهم واحد واحد.",
+    "pdf_too_much_text": "الـPDF ده فيه نص كتير أوي. قسّمه لأجزاء وارفعهم واحد واحد.",
     "transcript_too_short": "التفريغ طلع قصير جدًا. اتأكد إن الصوت واضح.",
     "quota_exceeded": "المحتوى المحوَّل أكبر من المساحة المتاحة.",
     "recording_too_long": "التسجيل أطول من الحد المسموح. قسّمه لأجزاء.",
@@ -138,9 +140,9 @@ async def upload(request: Request, subject_id: int = Form(...), title: str = For
         db.commit()
         raise HTTPException(429, "rate_limited")
     limit = int(get_num(db, "max_upload_mb") * storage.MB)
-    data = await file.read(limit + 1)
+    sp = await storage.spool_upload(file, limit)        # streamed to disk in 1 MB pieces, never the whole file in RAM
     try:
-        lec, new = service.ingest(db, user, subject_id, title or (file.filename or "محاضرة").rsplit(".", 1)[0], data, accept_loss)
+        lec, new = service.ingest_spooled(db, user, subject_id, title or (file.filename or "محاضرة").rsplit(".", 1)[0], sp, accept_loss)
     except service.IngestError as e:
         raise HTTPException(422, {"code": e.code, "message": ERROR_AR.get(e.code, e.code)})
     out = {**lecture_card(db, lec), "new": new}
@@ -159,7 +161,8 @@ async def upload_images(subject_id: int = Form(...), title: str = Form(""), acce
     if len(files) > service.MAX_IMAGES:
         raise HTTPException(422, {"code": "too_many_images", "message": ERROR_AR["too_many_images"]})
     limit = int(get_num(db, "max_upload_mb") * storage.MB)
-    data = [await f.read(limit + 1) for f in files]
+    per_photo = min(limit, 15 * storage.MB)        # a photo is never bigger than this: bounds memory for up to 10 files
+    data = [await f.read(per_photo + 1) for f in files]
     try:
         lec, new = service.ingest_images(db, user, subject_id, title, data, accept_loss)
     except service.IngestError as e:

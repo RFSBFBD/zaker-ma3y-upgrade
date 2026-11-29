@@ -11,6 +11,7 @@ Policy (from the user's instructions):
 from __future__ import annotations
 import hashlib
 import os
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from sqlalchemy import delete, func, select, text
@@ -83,6 +84,53 @@ def write_temp(up: Upload, data: bytes) -> str:
     with os.fdopen(fd, "wb") as f:
         f.write(data)
     return str(path)
+
+
+SPOOL_HEAD = 200_000
+CHUNK = 1024 * 1024
+
+
+class Spooled:
+    """An upload written to disk in 1 MB pieces: only the first 200 KB (for type sniffing) and the hash are held in memory."""
+    def __init__(self, path: str, size: int, sha: str, head: bytes, too_big: bool):
+        self.path, self.size, self.sha, self.head, self.too_big = path, size, sha, head, too_big
+
+    def discard(self) -> None:
+        try:
+            os.unlink(self.path)
+        except OSError:
+            pass
+
+
+async def spool_upload(file, limit: int) -> Spooled:
+    """Stream an UploadFile to a private file under media_dir without ever holding the whole file in RAM. Stops reading at limit+1 bytes."""
+    h, head, n = hashlib.sha256(), b"", 0
+    fd, path = tempfile.mkstemp(prefix="spool-", suffix=".part", dir=media_dir())
+    os.chmod(path, 0o600)
+    with os.fdopen(fd, "wb") as out:
+        while n <= limit:
+            chunk = await file.read(min(CHUNK, limit + 1 - n))
+            if not chunk:
+                break
+            if len(head) < SPOOL_HEAD:
+                head += chunk[:SPOOL_HEAD - len(head)]
+            h.update(chunk); out.write(chunk); n += len(chunk)
+    return Spooled(path, n, h.hexdigest(), head, n > limit)
+
+
+def spool_bytes(data: bytes) -> Spooled:
+    fd, path = tempfile.mkstemp(prefix="spool-", suffix=".part", dir=media_dir())
+    os.chmod(path, 0o600)
+    with os.fdopen(fd, "wb") as out:
+        out.write(data)
+    return Spooled(path, len(data), hashlib.sha256(data).hexdigest(), data[:SPOOL_HEAD], False)
+
+
+def adopt_spool(up: Upload, sp: Spooled) -> str:
+    path = media_dir() / f"{up.sha256[:16]}-{up.id}.bin"
+    os.replace(sp.path, path)          # same directory: a rename, no copy
+    sp.path = str(path)
+    return sp.path
 
 
 def sha256_bytes(b: bytes) -> str:

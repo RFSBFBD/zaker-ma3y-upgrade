@@ -35,37 +35,53 @@ def create_subject(db: Session, user: User, name: str) -> Subject:
 
 
 def ingest(db: Session, user: User, subject_id: int, title: str, data: bytes, accept_loss: bool = False) -> tuple[Lecture, bool]:
-    """Accept an original file. Returns (lecture, is_new). Nothing is converted here; a job does that."""
+    """Bytes in memory (small files, tests). Large uploads arrive through ingest_spooled and never sit in RAM."""
+    return ingest_spooled(db, user, subject_id, title, storage.spool_bytes(data), accept_loss)
+
+
+def ingest_spooled(db: Session, user: User, subject_id: int, title: str, sp: "storage.Spooled", accept_loss: bool = False) -> tuple[Lecture, bool]:
+    """Accept an original file already on disk. Returns (lecture, is_new). Nothing is converted here; a job does that.
+    The spool file is always either adopted as the upload's file or deleted."""
+    try:
+        return _ingest_spooled(db, user, subject_id, title, sp, accept_loss)
+    except BaseException:
+        sp.discard()
+        raise
+
+
+def _ingest_spooled(db: Session, user: User, subject_id: int, title: str, sp: "storage.Spooled", accept_loss: bool) -> tuple[Lecture, bool]:
     access = get_access(db, user)
     if access.state == "locked":
         raise IngestError("locked")
     subject = db.get(Subject, subject_id)
     if not subject or subject.user_id != user.id:
         raise IngestError("subject_not_found")
-    kind = convert.sniff_kind(data)
-    if kind is None:
+    if sp.too_big:
+        raise IngestError("file_too_large")
+    kind = convert.sniff_kind_path(sp.head, sp.path)
+    if kind is None or kind == "image":          # photos go through the multi-photo upload, not this one
         raise IngestError("unsupported_type")
     minutes = 0.0
     if kind == "audio":
-        minutes = (convert.probe_duration(data) or 0) / 60
+        minutes = (convert.probe_path(sp.path) or 0) / 60
         if minutes > get_num(db, "max_recording_min"):
             raise IngestError("recording_too_long")
         if access.state == "trial" and minutes > get_num(db, "trial_per_recording_min"):
             raise IngestError("per_recording_cap")
-    sha = storage.sha256_bytes(data)
     try:
-        up, is_new = storage.reserve_upload(db, user, len(data), {"pdf": "application/pdf", "text": "text/plain", "audio": "audio/*"}[kind], sha)
+        up, is_new = storage.reserve_upload(db, user, sp.size, {"pdf": "application/pdf", "text": "text/plain", "audio": "audio/*", "image": "image/*"}.get(kind, "audio/*"), sp.sha)
     except storage.QuotaError as e:
         raise IngestError(e.code) from e
     if not is_new:
         lec = db.get(Lecture, up.lecture_id) if up.lecture_id else None
         if lec:
+            sp.discard()
             return lec, False
     lec = Lecture(user_id=user.id, subject_id=subject.id, title=title.strip()[:120] or "محاضرة", source=kind, duration_min=minutes, status="queued")
     db.add(lec)
     db.flush()
     up.lecture_id, up.accept_loss = lec.id, accept_loss
-    up.temp_path = storage.write_temp(up, data)
+    up.temp_path = storage.adopt_spool(up, sp)
     up.status = "stored"
     enqueue(db, "convert_lecture", {"upload_id": up.id, "lecture_id": lec.id}, f"convert:{up.id}")
     db.flush()

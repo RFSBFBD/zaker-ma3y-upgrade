@@ -51,6 +51,10 @@ def _audit(db: Session, admin: User, action: str, detail: dict) -> None:
 def _check_url(u: str) -> None:
     if u and (urlparse(u).scheme != "https" or not urlparse(u).hostname):
         raise HTTPException(422, "base_url_must_be_https")
+    if u:
+        from ..core.netguard import is_private_host
+        if is_private_host(urlparse(u).hostname or ""):
+            raise HTTPException(422, "base_url_private_host")
 
 
 def _get(db: Session, pid: int) -> AiProviderRow:
