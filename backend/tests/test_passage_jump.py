@@ -24,3 +24,11 @@ def test_lecture_detail_segments_match_the_numbers_the_model_cites(db):
     assert 0 in times and 90 in times and None in times
     # the old paragraph split would give a different text for some number: the detail must use the model's own segmentation
     assert "فقرة تالتة" in d["segments"][-1]["text"]
+
+
+def test_arabic_indic_digits_match_ascii_and_keywords_are_local_and_stable():
+    from app.orchestration.study import tokenize, keywords
+    assert tokenize("٩١ ألف خلية") == tokenize("91 ألف خلية")
+    t = open("/tmp/eval/lecture_big.txt").read() if __import__("os").path.exists("/tmp/eval/lecture_big.txt") else "الزورب نظام. الزورب وحدة. الكراتو وحدة. الكراتو يفرز الفلورا. الفلورا انزيم."
+    k = keywords(t)
+    assert k and k == keywords(t) and len(set(k)) == len(k) and all(len(w) >= 3 and not w.isdigit() for w in k)

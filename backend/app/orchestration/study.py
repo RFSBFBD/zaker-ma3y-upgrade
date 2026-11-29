@@ -62,11 +62,33 @@ _DIACRITICS = re.compile("[\u064B-\u0652\u0640]")
 # Question words and function words carry no content. Leaving them out makes the support check (and retrieval) about the
 # content words, so a correct paraphrase is not refused only because of "ما هي" or "في". Normalised spelling (see tokenize).
 _STOP = set("""ما ماذا هي هو هم هن في من الي الى على عن التي الذي الذين كما هذا هذه ذلك تلك هناك او ثم لا ان انه انها كان كانت يكون تكون
-بين عند حتي حيث اذا اي كل بعض مع قد لم لن ولا وهو وهي كيف لماذا متي اين هل بعد قبل خلال عبر يتم تتم يمكن""".split())
+بين عند حتي حيث اذا اي كل بعض مع قد لم لن ولا وهو وهي كيف لماذا متي اين هل بعد قبل خلال عبر يتم تتم يمكن اللي ده دي دا كده ايه ليه بتاع بيتم بتتم بتحتوي بتفرز بيفرز بيحتوي الاساسيه الاساسية ألف الف""".split())
+
+
+_DIGITS = {ord(a): str(i) for i, a in enumerate("٠١٢٣٤٥٦٧٨٩")} | {ord(a): str(i) for i, a in enumerate("۰۱۲۳۴۵۶۷۸۹")}
+
+
+def keywords(text: str, k: int = 12) -> list[str]:
+    """Top content words of a lecture by frequency and spread over its segments. Local, deterministic, no model call.
+    Returns a surface form from the text (not the stripped stem), so the student sees real words."""
+    from collections import Counter
+    segs = segment_transcript(text or "")
+    tf: Counter[str] = Counter(); df: Counter[str] = Counter(); surface: dict[str, str] = {}
+    for sg in segs:
+        seen = set()
+        for raw in re.split(r"[^\w]+", _DIACRITICS.sub("", sg.text)):
+            ts = tokenize(raw)
+            if not ts or len(ts[0]) < 3 or ts[0].isdigit():
+                continue
+            t = ts[0]; tf[t] += 1; surface.setdefault(t, raw)
+            if t not in seen:
+                seen.add(t); df[t] += 1
+    ranked = sorted(tf, key=lambda t: (-(tf[t] * (1 + min(df[t], 5) / 5)), t))
+    return [surface[t] for t in ranked if tf[t] >= 2][:k]
 
 
 def tokenize(s: str) -> list[str]:
-    s = _DIACRITICS.sub("", s.lower())
+    s = _DIACRITICS.sub("", s.lower()).translate(_DIGITS)   # Arabic-Indic digits count as the same number as 0-9
     s = re.sub("[أإآ]", "ا", s).replace("ى", "ي").replace("ة", "ه")
     out = []
     for t in re.split(r"[^\w]+", s):
