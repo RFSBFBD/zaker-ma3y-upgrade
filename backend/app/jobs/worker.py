@@ -13,6 +13,20 @@ from . import queue
 log = logging.getLogger("worker")
 
 
+def _log_job_failure(db: Session, job) -> None:
+    from ..core.errorlog import log_error
+    from ..models import Lecture
+    try:
+        lec = db.get(Lecture, job.payload.get("lecture_id")) if job.payload.get("lecture_id") else None
+        if lec:
+            lec.status, lec.error = "failed", "provider_error"
+        log_error(db, lec.user_id if lec else None, "convert" if job.type == "convert_lecture" else "ai", "provider_error",
+                  (job.last_error or "")[:200], lec.id if lec else None)
+        db.commit()
+    except Exception:  # noqa: BLE001
+        db.rollback()
+
+
 def run_once(db: Session, provider: AiProvider | None) -> bool:
     job = queue.claim(db)
     if not job:
@@ -29,6 +43,8 @@ def run_once(db: Session, provider: AiProvider | None) -> bool:
         db.rollback()
         log.warning("job %s failed: %s", job.id, e)
         queue.fail(db, job, type(e).__name__ + ":" + str(e))
+        if job.status == "failed":
+            _log_job_failure(db, job)
     return True
 
 

@@ -58,7 +58,7 @@ def test_clarify_with_no_key_is_an_honest_error_and_still_records_the_rating(db,
     monkeypatch.setattr("app.api.student.get_provider", lambda: None)
     c, h = login("01012300024")
     r = c.post(f"/api/lectures/{lec.id}/clarify", json={"section": 0, "request_id": "n1"}, headers=h)
-    assert r.status_code == 422 and "الذكاء" in json.dumps(r.json(), ensure_ascii=False)
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "ai_not_connected" and "الخدمة مشغولة" in json.dumps(r.json(), ensure_ascii=False)
     assert db.scalar(select(ChatMessage)) is None
     db.expire_all()
     assert db.scalar(select(Mastery).where(Mastery.user_id == u.id)).wrong == 1

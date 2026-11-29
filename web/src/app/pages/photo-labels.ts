@@ -69,6 +69,6 @@ export class PhotoLabels {
   async save() {
     this.busy.set(true); this.msg.set('');
     try { const n = await this.api.setLabels(this.noteId(), this.img().id, this.regions()); this.dirty.set(false); this.msg.set('اتحفظت. / Saved.'); this.card.emit(n); }
-    catch (e) { this.msg.set(e instanceof ApiError ? e.message : 'حصل خطأ'); } finally { this.busy.set(false); }
+    catch (e) { this.msg.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); } finally { this.busy.set(false); }
   }
 }

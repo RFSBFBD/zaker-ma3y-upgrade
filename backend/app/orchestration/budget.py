@@ -65,11 +65,13 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
         if kind == "question":
             used = db.scalar(select(func.count()).select_from(LedgerEntry).where(
                 LedgerEntry.user_id == user.id, LedgerEntry.kind == "question", live)) or 0
-            if used + 1 > get_num(db, "trial_chat_questions"):
+            q_cap = get_num(db, "trial_chat_questions")   # 0 = no cap
+            if q_cap and used + 1 > q_cap:
                 return Reservation(False, reason="question_cap")
     since = _day_start(now)
     glob = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(LedgerEntry.created_at >= since, live)) or 0
-    if glob + est_cost > get_num(db, "daily_global_budget_usd"):
+    g_cap = get_num(db, "daily_global_budget_usd")   # 0 = no cap
+    if g_cap and glob + est_cost > g_cap:
         return Reservation(False, reason="daily_global")
     g_req = int(get_num(db, "ai_daily_requests_global"))
     if g_req and (db.scalar(select(func.count()).select_from(LedgerEntry).where(LedgerEntry.created_at >= since, live, LedgerEntry.cache_hit.is_(False))) or 0) + 1 > g_req:
@@ -87,7 +89,8 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
             return Reservation(False, reason="daily_tokens")
         mine = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(
             LedgerEntry.user_id == user.id, LedgerEntry.created_at >= since, live)) or 0
-        if mine + est_cost > get_num(db, "user_daily_budget_usd"):
+        u_cap = get_num(db, "user_daily_budget_usd")   # 0 = no cap
+        if u_cap and mine + est_cost > u_cap:
             return Reservation(False, reason="daily_user")
     entry = LedgerEntry(user_id=user.id, run_id=run_id, kind=kind, units=units, cost_usd=est_cost,
                         idem_key=idem_key, status="reserved", created_at=now)

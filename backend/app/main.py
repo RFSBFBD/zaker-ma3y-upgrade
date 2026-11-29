@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import admin, auth, student, notes, library, quota_requests, ai_admin, flashcards, progress, plan, scene, chats, qa_review
+from .api import admin, auth, student, notes, library, quota_requests, ai_admin, flashcards, progress, plan, scene, chats, qa_review, problems
 from .core.config import get_settings
 
 
@@ -26,7 +26,28 @@ def create_app() -> FastAPI:
     app.include_router(scene.router)
     app.include_router(chats.router)
     app.include_router(qa_review.router)
+    app.include_router(problems.router)
     app.include_router(admin.router)
+
+    from fastapi import Request
+    from fastapi.responses import JSONResponse
+
+    @app.exception_handler(Exception)
+    async def friendly_500(request: Request, exc: Exception):  # noqa: ANN202
+        """Any unexpected crash: log the technical reason for the admin, show the student a calm line."""
+        import logging
+        logging.getLogger("app").exception("unhandled error on %s", request.url.path)
+        try:
+            from .api.deps import COOKIE
+            from .core.db import session_scope
+            from .core.errorlog import log_error
+            from .identity.service import resolve_session
+            with session_scope() as db:
+                got = resolve_session(db, request.cookies.get(COOKIE))
+                log_error(db, got[0].id if got else None, "server", "server_error", f"{type(exc).__name__} on {request.method} {request.url.path}"[:300])
+        except Exception:  # noqa: BLE001 - logging must never hide the friendly answer
+            pass
+        return JSONResponse(status_code=500, content={"detail": {"code": "server_error", "message": "الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع وهنبلّغك أول ما يتحل."}})
 
     @app.get("/api/health")
     def health() -> dict:

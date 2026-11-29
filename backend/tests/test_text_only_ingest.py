@@ -61,7 +61,7 @@ def test_recording_is_transcribed_original_deleted_only_text_counts(db, tmp_path
 
 
 def test_failed_recording_keeps_finished_chunks_and_retry_does_not_pay_twice(db, tmp_path, monkeypatch):
-    monkeypatch.setattr(convert, "CHUNK_SECONDS", 2)
+    monkeypatch.setattr(convert, "CHUNK_SECONDS", 2); monkeypatch.setattr(service, "AUTO_RETRIES", 0)
     u = make_user(db); s = subj(db, u)
     lec, _ = service.ingest(db, u, s.id, "طويل", tone(tmp_path / "b.wav", 7, 523))
     db.commit()

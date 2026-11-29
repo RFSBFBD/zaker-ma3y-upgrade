@@ -71,7 +71,7 @@ export class FlashcardsPage implements OnInit {
   }
   async load() {
     try { const [q, a, s] = await Promise.all([this.api.dueCards(), this.api.cards(), this.api.cardStats()]); this.queue.set(q); this.all.set(a); this.stats.set(s); this.shown.set(false); }
-    catch { this.err.set('حصل خطأ في التحميل.'); }
+    catch { this.err.set('الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
   }
   async add() {
     this.err.set('');

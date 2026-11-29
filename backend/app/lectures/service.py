@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..access.service import can_add_subject, get_access
+from ..core.errorlog import SYSTEM_CODES, log_error
 from ..core.settings_store import get_num
 from ..jobs.queue import enqueue
 from ..models import Lecture, Subject, Upload, User
@@ -72,6 +73,8 @@ def ingest(db: Session, user: User, subject_id: int, title: str, data: bytes, ac
 
 
 MAX_IMAGES = 10
+AUTO_RETRIES = 3
+AUTO_RETRY_SECONDS = (20, 60, 180)
 
 
 def ingest_images(db: Session, user: User, subject_id: int, title: str, images: list[bytes], accept_loss: bool = False) -> tuple[Lecture, bool]:
@@ -164,7 +167,17 @@ def convert_job(db: Session, provider: AiProvider | None, payload: dict) -> None
         md = _to_markdown(db, provider, user, up, lec)
     except convert.ConversionError as e:
         db.rollback()
+        auto = int(payload.get("auto", 0))
+        if e.code == "provider_error" and auto < AUTO_RETRIES:
+            # the AI service hiccuped: try again by itself after a pause, the student only sees "studying it"
+            lec.status, lec.error = "processing", None
+            nj = enqueue(db, "convert_lecture", {**payload, "auto": auto + 1}, f"convert:{up.id}:auto{auto + 1}")
+            nj.run_after = datetime.now(timezone.utc) + timedelta(seconds=AUTO_RETRY_SECONDS[auto])
+            db.commit()
+            return
         _fail_upload(db, up, lec, e.code, "needs_ai" if e.code == "ai_not_connected" else "failed")
+        if e.code in SYSTEM_CODES:
+            log_error(db, user.id, "convert", e.code, f"after {auto} automatic retries", lec.id)
         db.commit()
         return
     others = [(i, t, tx) for i, t, tx in db.execute(select(Lecture.id, Lecture.title, Lecture.transcript).where(

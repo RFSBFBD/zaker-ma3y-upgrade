@@ -496,3 +496,30 @@ def _route_to_active_thread(mapper, connection, target):  # noqa: ANN001
     """Every code path that records a question or answer lands in the lecture's active named chat, without each path knowing about chats."""
     if target.thread_id is None and target.lecture_id is not None:
         target.thread_id = connection.execute(_text("SELECT active_thread_id FROM lectures WHERE id = :i"), {"i": target.lecture_id}).scalar()
+
+
+class ErrorLog(Base):
+    """A real problem the student hit. Holds the technical reason (never lecture or chat content) so the admin can fix it,
+    and is marked resolved by the admin, which notifies the student."""
+    __tablename__ = "error_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    source: Mapped[str] = mapped_column(String(30))        # upload | convert | ai | client | server
+    code: Mapped[str] = mapped_column(String(60))
+    detail: Mapped[str] = mapped_column(String(300), default="")
+    lecture_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    count: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(10), default="open", index=True)  # open | resolved
+    created_at: Mapped[datetime] = _ts()
+    last_at: Mapped[datetime] = _ts()
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(String(300))
+    read: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = _ts()

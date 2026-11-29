@@ -207,18 +207,18 @@ export class LecturePage implements OnInit, OnDestroy {
   qtype = 'mcq'; qdiff = ''; qcount = 1; queue = signal<Quiz[]>([]);
   async makeSummary() {
     this.sumBusy.set(true); this.sumErr.set(''); this.sumOut.set(null);
-    try { this.sumOut.set(await this.api.summary(+this.id(), this.sumMode, this.sumDepth, this.xlang())); } catch (e) { this.sumErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    try { this.sumOut.set(await this.api.summary(+this.id(), this.sumMode, this.sumDepth, this.xlang())); } catch (e) { this.sumErr.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
     this.sumBusy.set(false);
   }
   async startQuiz(c: string) {
     this.quizBusy.set(true); this.quizErr.set(''); this.result.set(null); this.quiz.set(null); this.queue.set([]);
-    try { const r = await this.api.quiz(+this.id(), c, { qtype: this.qtype, difficulty: this.qdiff || null, count: this.qcount }); const all = 'items' in r ? r.items : [r]; this.quiz.set(all[0] ?? null); this.queue.set(all.slice(1)); } catch (e) { this.quizErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    try { const r = await this.api.quiz(+this.id(), c, { qtype: this.qtype, difficulty: this.qdiff || null, count: this.qcount }); const all = 'items' in r ? r.items : [r]; this.quiz.set(all[0] ?? null); this.queue.set(all.slice(1)); } catch (e) { this.quizErr.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
     this.quizBusy.set(false);
   }
   nextQ() { const q = this.queue(); if (!q.length) return; this.result.set(null); this.quiz.set(q[0]); this.queue.set(q.slice(1)); }
   async choose(i: number) {
     const q = this.quiz(); if (!q) return;
-    try { this.result.set(await this.api.answerQuiz(q.id, i)); this.prog.set(await this.api.progress(+this.id())); await this.refreshNext(); } catch (e) { this.quizErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    try { this.result.set(await this.api.answerQuiz(q.id, i)); this.prog.set(await this.api.progress(+this.id())); await this.refreshNext(); } catch (e) { this.quizErr.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
   }
   illustrationsOn() { return !!this.api.me()?.capabilities?.illustrations; }
   intentLabel(i: string) { return INTENT_LABEL[i] ?? i; }
@@ -232,7 +232,7 @@ export class LecturePage implements OnInit, OnDestroy {
   async addExam() {
     this.exErr.set(''); this.exBusy.set(true);
     try { await this.api.addExam({ subject_id: this.d()!.subject_id, title: this.exTitle, lecturer: this.exLect, body: this.exBody }); this.exTitle = this.exLect = this.exBody = ''; await this.loadExams(); await this.api.refresh(); }
-    catch (e) { this.exErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    catch (e) { this.exErr.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
     this.exBusy.set(false);
   }
   async dropExam(x: ExamCard) { await this.api.deleteExam(x.id); await this.loadExams(); await this.api.refresh(); }
@@ -250,7 +250,7 @@ export class LecturePage implements OnInit, OnDestroy {
         const x = this.d(); if (x?.pack) { const ls = { ...(x.pack.lang_sections ?? {}) }; ls[a.lang] = { ...(ls[a.lang] ?? {}), [String(i)]: { text: a.content, cites: a.cites } }; this.d.set({ ...x, pack: { ...x.pack, lang_sections: ls } }); }
         ok = true;
       }
-    } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
     this.asking.set(false); return ok;
   }
   async explainAll() { const n = this.d()?.pack?.explanation.length ?? 0; for (let i = 0; i < n; i++) { if (this.gen(i)) continue; if (!await this.explainIn(i)) break; } }
@@ -262,7 +262,7 @@ export class LecturePage implements OnInit, OnDestroy {
       this.msgs.update(m => [...m, { ...a, role: 'assistant' }]); this.tab.set('ask');
       if (a.concept && !a.abstained) this.checkConcept.set(a.concept);
       this.prog.set(await this.api.progress(+this.id())); await this.refreshNext();
-    } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
     this.asking.set(false);
   }
   async checkNow(c: string) { this.checkConcept.set(null); this.tab.set('prog'); await this.startQuiz(c); }
@@ -286,7 +286,7 @@ export class LecturePage implements OnInit, OnDestroy {
   }
   async dropChat() { if (!confirm(this.chatActive() ? 'تمسح المحادثة دي بكل رسايلها؟' : 'تفضّي المحادثة الأساسية؟')) return; this.chatErr.set(''); try { this.applyChats(await this.api.deleteChat(+this.id(), this.chatActive())); this.msgs.set((await this.api.chatMessages(+this.id(), this.chatActive())).chat); } catch { this.chatErr.set('معرفتش أمسح المحادثة.'); } }
   async load() { try { const x = await this.api.lecture(+this.id()); this.d.set(x); this.msgs.set(x.chat); this.loadChats(); if (x.pack) { this.prog.set(await this.api.progress(+this.id())); await this.refreshNext(); } } catch { this.router.navigate(['/']); } }
-  async rate(m: Msg, rating: string) { try { await this.api.rate(m.id, rating, rating === 'down' ? 'wrong' : ''); this.msgs.update(a => a.map(x => x.id === m.id ? { ...x, rating } : x)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); } }
+  async rate(m: Msg, rating: string) { try { await this.api.rate(m.id, rating, rating === 'down' ? 'wrong' : ''); this.msgs.update(a => a.map(x => x.id === m.id ? { ...x, rating } : x)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); } }
   async ask() {
     const text = this.q.trim(); this.q = ''; this.err.set(''); this.asking.set(true);
     this.msgs.update(m => [...m, { id: -Date.now(), role: 'user', content: text, cites: [], abstained: false }]);
@@ -294,14 +294,14 @@ export class LecturePage implements OnInit, OnDestroy {
       const a = await this.api.ask(+this.id(), text, this.xlang()); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]);
       if (a.action === 'quiz' && a.concept) { this.tab.set('prog'); this.asking.set(false); await this.startQuiz(a.concept); return; }
     }
-    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
     this.asking.set(false);
   }
   async askExternal(i: number) {
     const q = this.msgs()[i - 1]; if (!q || q.role !== 'user') return;
     this.err.set(''); this.asking.set(true);
     try { const a = await this.api.askExternal(+this.id(), q.content); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]); }
-    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
     this.asking.set(false);
   }
   async del() { if (confirm('مسح المحاضرة نهائيًا؟')) { await this.api.remove(+this.id()); this.router.navigate(['/']); } }

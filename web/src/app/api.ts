@@ -33,6 +33,9 @@ export interface PlanTask { id: number; subject_id: number | null; lecture_id: n
 export interface PlanList { today: string; tasks: PlanTask[]; overdue: number; done: number; total: number }
 export interface Quiz { id: number; concept: string; question: string; options: string[] }
 
+export const FRIENDLY = 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.';
+export const RETRY_DELAYS_MS = { v: [1500, 4000, 9000] };
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
 }
@@ -41,6 +44,39 @@ export class ApiError extends Error {
 export class Api {
   me = signal<Me | null>(null);
   ready = signal(false);
+
+  /** Upload with a real progress bar. A network drop or a server hiccup is retried by itself (3 times, growing pauses); a clear
+   *  refusal (wrong file type, quota...) is not retried. After the last try the problem is reported to the admin and the student gets a calm line. */
+  async sendForm<T>(url: string, form: FormData, onProgress?: (pct: number, attempt: number) => void): Promise<T> {
+    const delays = RETRY_DELAYS_MS.v;
+    let last = '';
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      if (attempt > 0) await new Promise(r => setTimeout(r, delays[attempt - 1]));
+      onProgress?.(0, attempt);
+      const r = await this.xhrOnce(url, form, p => onProgress?.(p, attempt));
+      if (r.status >= 200 && r.status < 300) return r.data as T;
+      const d = (r.data as { detail?: unknown } | null)?.detail as { code?: string; message?: string } | string | undefined;
+      const code = typeof d === 'string' ? d : d?.code ?? (r.status === 0 ? 'network' : 'error');
+      const retryable = r.status === 0 || r.status >= 500 || r.status === 429 || code === 'provider_error';
+      if (!retryable) throw new ApiError(r.status, code, (typeof d === 'object' && d?.message) || MESSAGES[code] || FRIENDLY);
+      last = `${r.status || 'no response'} ${code}`;
+    }
+    void this.reportClientError(last.includes('no response') ? 'network' : 'upload_failed', `upload gave up after ${delays.length + 1} tries: ${last}`);
+    throw new ApiError(0, 'upload_failed', 'الرفع مكملش دلوقتي. جرّب كمان شوية، وبلّغنا الإدارة وهنقولك أول ما يتحل.');
+  }
+
+  private xhrOnce(url: string, form: FormData, onPct: (p: number) => void): Promise<{ status: number; data: unknown }> {
+    return new Promise(resolve => {
+      const x = new XMLHttpRequest();
+      x.open('POST', url);
+      const m = this.me();
+      if (m) x.setRequestHeader('x-csrf-token', m.csrf);
+      x.upload.onprogress = e => { if (e.lengthComputable) onPct(Math.round((100 * e.loaded) / e.total)); };
+      x.onload = () => { let data: unknown = null; try { data = JSON.parse(x.responseText); } catch { /* not JSON */ } resolve({ status: x.status, data }); };
+      x.onerror = x.ontimeout = x.onabort = () => resolve({ status: 0, data: null });
+      x.send(form);
+    });
+  }
 
   private async call<T>(method: string, url: string, body?: unknown, form?: FormData): Promise<T> {
     const headers: Record<string, string> = {};
@@ -53,7 +89,7 @@ export class Api {
     if (!r.ok) {
       const d = data?.detail;
       const code = typeof d === 'string' ? d : d?.code ?? 'error';
-      throw new ApiError(r.status, code, (typeof d === 'object' && d?.message) || MESSAGES[code] || (typeof d === 'string' ? d : 'حصل خطأ. حاول تاني.'));
+      throw new ApiError(r.status, code, (typeof d === 'object' && d?.message) || MESSAGES[code] || (typeof d === 'string' ? d : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'));
     }
     return data as T;
   }
@@ -83,8 +119,13 @@ export class Api {
   chatMessages(id: number, chat: number) { return this.call<{ chat: Msg[] }>('GET', `/api/lectures/${id}/chats/${chat}/messages`); }
   chatExportUrl(id: number, chat: number) { return `/api/lectures/${id}/chats/${chat}/export`; }
   lecture(id: number) { return this.call<Detail>('GET', `/api/lectures/${id}`); }
-  uploadImages(f: FormData) { return this.call<Card & { new: boolean; duplicate?: boolean; duplicate_ar?: string }>('POST', '/api/lectures/images', undefined, f); }
-  upload(f: FormData) { return this.call<Card & { new: boolean; duplicate?: boolean; duplicate_ar?: string }>('POST', '/api/lectures', undefined, f); }
+  uploadImages(f: FormData, onProgress?: (pct: number, attempt: number) => void) { return this.sendForm<Card & { new: boolean; duplicate?: boolean; duplicate_ar?: string }>('/api/lectures/images', f, onProgress); }
+  adminErrors(status: string) { return this.call<{ id: number; account: string; phone: string; source: string; code: string; detail: string; count: number; status: string; last_at: string }[]>('GET', '/api/admin/errors?status=' + status); }
+  resolveError(id: number) { return this.call<unknown>('POST', `/api/admin/errors/${id}/resolve`); }
+  notifications() { return this.call<{ id: number; text: string }[]>('GET', '/api/notifications'); }
+  readNotifications() { return this.call<void>('POST', '/api/notifications/read'); }
+  reportClientError(code: string, detail: string, source = 'upload') { return this.call<void>('POST', '/api/client-errors', { source, code, detail: detail.slice(0, 300) }).catch(() => undefined); }
+  upload(f: FormData, onProgress?: (pct: number, attempt: number) => void) { return this.sendForm<Card & { new: boolean; duplicate?: boolean; duplicate_ar?: string }>('/api/lectures', f, onProgress); }
   retry(id: number, acceptLoss = false) { return this.call('POST', `/api/lectures/${id}/retry${acceptLoss ? '?accept_loss=true' : ''}`); }
   remove(id: number) { return this.call('DELETE', `/api/lectures/${id}`); }
   sharedAnswers() { return this.call<{ id: number; question: string; answer: string; license: string; attribution: string; source_url: string }[]>('GET', '/api/shared-answers'); }

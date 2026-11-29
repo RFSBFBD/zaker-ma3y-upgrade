@@ -8,6 +8,7 @@ from ..access.service import get_access
 from ..core.security import rate_limit
 from ..core.settings_store import get_num
 from ..lectures import service, storage
+from ..core.errorlog import FRIENDLY, SYSTEM_CODES, log_error
 from ..models import ChatMessage, Job, Lecture, Subject, Upload, User
 from ..orchestration import budget
 from ..orchestration.agent import run_goal
@@ -24,12 +25,10 @@ ERROR_AR = {
     "subject_not_found": "المادة مش موجودة.",
     "unsupported_type": "نوع الملف مش مدعوم. المدعوم: صوت، نص، PDF فيه نص، أو صور (JPG, PNG, WebP).",
     "too_many_images": "أقصى عدد صور في المرة الواحدة 10.",
-    "ocr_not_supported": "مزوّد الذكاء الاصطناعي الحالي مش بيقرأ الصور.",
     "per_recording_cap": "التسجيل أطول من الحد المسموح في التجربة.",
     "file_too_large": "الملف أكبر من الحد المسموح.",
     "quota_full": "مساحتك امتلأت. امسح محاضرات قديمة.",
     "temp_quota": "في ملفات تانية لسه بتتحول. استنى لحد ما تخلص.",
-    "ai_not_connected": "خدمة الذكاء الاصطناعي لسه مش متوصلة.",
     "image_content_not_converted": "الملف فيه صور أو صفحات من غير نص ومش هيتحول بالكامل. وافق على فقد الصور لو عايز تكمّل.",
     "no_text_layer": "الـPDF ده صور بس من غير نص. مفيش OCR دلوقتي.",
     "pdf_unreadable": "مش قادر أقرأ الـPDF ده.",
@@ -38,11 +37,22 @@ ERROR_AR = {
     "quota_exceeded": "المحتوى المحوَّل أكبر من المساحة المتاحة.",
     "recording_too_long": "التسجيل أطول من الحد المسموح. قسّمه لأجزاء.",
     "duplicate_content": "المحتوى ده (أو شبيه جدًا بيه) موجود عندك في محاضرة تانية. ماتخزّنش تاني ومااتحسبش عليك. امسح المحاولة دي.",
-    "provider_error": "خدمة الذكاء الاصطناعي ردّت بخطأ. حاول تاني بعد شوية.",
-    "bad_model_output": "الرد اللي رجع مش صالح. حاول تاني.",
+    "provider_error": FRIENDLY,
+    "bad_model_output": FRIENDLY,
+    "server_busy": FRIENDLY,
+    "ai_not_connected": FRIENDLY,
+    "ocr_not_supported": FRIENDLY,
     "tool_disabled": "الميزة دي مقفولة.",
     **budget.REASON_AR,
 }
+
+
+def _run_failed(db: Session, user: User, run) -> None:
+    """The AI step failed: record it for the admin when it is our side, and tell the student something calm."""
+    if (run.error or "") in SYSTEM_CODES:
+        log_error(db, user.id, "ai", run.error, "agent run failed", getattr(run, "lecture_id", None))
+        db.commit()
+    raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", FRIENDLY)})
 
 
 def lecture_card(db: Session, lec: Lecture) -> dict:
@@ -164,7 +174,7 @@ def ask_external(lecture_id: int, body: AskBody, db: Session = Depends(get_db), 
     before = db.scalar(select(ChatMessage.id).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)) or 0
     run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "external", f"ext:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q})
     if run.status != "done":
-        raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
+        _run_failed(db, user, run)
     last = db.scalar(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id, ChatMessage.id > before, ChatMessage.role == "assistant").order_by(ChatMessage.id.desc()).limit(1))
     if last is None:
         raise HTTPException(409, "retry_with_new_request_id")
@@ -197,7 +207,7 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
         return {"id": m.id, "content": m.content, "cites": m.cites or [], "abstained": False, "intent": intent, "cached": True, "reviewed": hit.reviewed}
     run = run_goal(db, registry.resolve(db, "qa", get_provider), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
-        raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
+        _run_failed(db, user, run)
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
     return {"id": last.id, "content": last.content, "cites": last.cites or [], "abstained": last.abstained, "intent": intent}
 
@@ -340,7 +350,7 @@ def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), us
         if run.status != "done":
             if items:
                 break
-            raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
+            _run_failed(db, user, run)
         item = db.scalar(select(QuizItem).where(QuizItem.lecture_id == lecture_id, QuizItem.user_id == user.id, QuizItem.id > before).order_by(QuizItem.id.desc()).limit(1))
         if item:
             items.append(item)
@@ -367,7 +377,7 @@ def make_cards(lecture_id: int, body: CardsGenBody, db: Session = Depends(get_db
     if run.status == "abstained":
         raise HTTPException(422, {"code": "no_grounded_cards", "message": "مقدرتش أطلع بطاقات مدعومة بنص المحاضرة للمفهوم ده."})
     if run.status != "done":
-        raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
+        _run_failed(db, user, run)
     from ..models import AgentStep, Flashcard
     st = db.scalar(select(AgentStep).where(AgentStep.run_id == run.id, AgentStep.tool == "persist_flashcards"))
     return {"saved": (st.output or {}).get("saved", 0) if st else 0}
@@ -422,7 +432,7 @@ def clarify(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), u
     q = f"بسّطلي الجزء ده من الشرح: {sec.get('title', '')}"[:600]
     run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "answer", f"clarify:{user.id}:{lecture_id}:{body.section}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": "simplify", "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
-        raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
+        _run_failed(db, user, run)
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
     return {"id": last.id, "content": last.content, "cites": last.cites or [], "abstained": last.abstained, "intent": "simplify", "concept": concept}
 
@@ -451,7 +461,7 @@ def summary(lecture_id: int, body: SummaryBody, db: Session = Depends(get_db), u
     run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "answer", f"summary:{user.id}:{lecture_id}:{body.mode}:{body.depth}:{body.request_id[:50]}", lecture_id,
                    {"question": f"لخص المحاضرة: {lec.title}"[:300], "intent": "summarize", "mode": body.mode, "depth": body.depth, "whole": True, "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
-        raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
+        _run_failed(db, user, run)
     msgs = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id, ChatMessage.id > before).order_by(ChatMessage.id)).all()
     last = msgs[-1] if msgs else None
     if last is None:
@@ -487,7 +497,7 @@ def explain_section(lecture_id: int, body: ClarifyBody, db: Session = Depends(ge
     run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "answer", f"explain:{user.id}:{lecture_id}:{body.section}:{body.lang}:{body.request_id[:60]}", lecture_id,
                    {"question": q, "intent": "explain", "lang": body.lang})
     if run.status == "failed":
-        raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", "حصل خطأ")})
+        _run_failed(db, user, run)
     msgs = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id, ChatMessage.id > before).order_by(ChatMessage.id)).all()
     last = msgs[-1] if msgs else None
     if last is None:  # idempotent replay of an earlier call: its chat rows were already removed

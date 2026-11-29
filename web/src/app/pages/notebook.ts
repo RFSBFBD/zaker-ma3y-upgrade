@@ -119,7 +119,7 @@ export class NotebookPage implements OnInit {
 
   private async run<T>(f: () => Promise<T>): Promise<T | undefined> {
     this.busy.set(true); this.err.set(''); this.msg.set('');
-    try { return await f(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ. حاول تاني.'); return undefined; } finally { this.busy.set(false); }
+    try { return await f(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); return undefined; } finally { this.busy.set(false); }
   }
   async reload() { const r = await this.run(() => this.api.notes({ q: this.q(), tag: this.tag() })); this.api.noteTags().then(t => this.tagList.set(t)).catch(() => { /* optional */ }); if (r) { this.notes.set(r); const c = this.cur(); if (c) this.cur.set(r.find(n => n.id === c.id) ?? null); } }
   open(n: NoteCard) { this.cur.set(n); this.title.set(n.title); this.body.set(n.body); this.tagText.set((n.tags ?? []).join('، ')); this.msg.set(''); this.err.set(''); this.drawn.set(false); queueMicrotask(() => this.clear()); }

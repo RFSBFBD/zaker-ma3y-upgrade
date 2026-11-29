@@ -77,7 +77,8 @@ def test_same_photo_twice_is_not_stored_or_charged_twice(db):
     assert not new2 and lec2.id == lec.id                           # re-upload returns the existing lecture
 
 
-def test_a_failed_photo_keeps_finished_text_and_is_not_paid_twice(db):
+def test_a_failed_photo_keeps_finished_text_and_is_not_paid_twice(db, monkeypatch):
+    monkeypatch.setattr(service, "AUTO_RETRIES", 0)   # server auto-retry is covered in test_problems
     u = make_user(db); s = subj(db, u)
     lec, _ = service.ingest_images(db, u, s.id, "صور", [png(20), png(21)])
     db.commit()

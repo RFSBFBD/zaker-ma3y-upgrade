@@ -118,5 +118,7 @@ def test_alerts_for_budget_and_old_keys(db, monkeypatch):
     ac.post("/api/admin/ai/providers", json={"name": "old-key", "kind": "gemini"}, headers=ah)               # 409, key unchanged
     ac.put(f"/api/admin/ai/providers/{pid}", json={"name": "old-key", "kind": "gemini", "api_key": "new-key-5678"}, headers=ah)
     assert not [x for x in ac.get("/api/admin/ai/usage").json()["alerts"] if x["code"] == "rotate_key" and x["provider"] == "old-key"]   # rotating resets the age
+    from app.core.settings_store import set_setting
+    set_setting(db, "daily_global_budget_usd", "2"); db.commit()   # the cap is open by default now; the admin switches it back on
     db.add(LedgerEntry(user_id=u.id, kind="process", cost_usd=1.7, status="done", tokens_in=1, tokens_out=1)); db.commit()
-    assert any(x["code"] == "daily_budget_80" for x in ac.get("/api/admin/ai/usage").json()["alerts"])      # default budget is $2
+    assert any(x["code"] == "daily_budget_80" for x in ac.get("/api/admin/ai/usage").json()["alerts"])      # cap set to $2 by the admin

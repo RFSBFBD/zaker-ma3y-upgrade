@@ -167,3 +167,14 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 | Mic permission with clear denied message | Built and tested. Real browser permission dialog not capturable in headless Chrome; real phones not tried | commit 56cd84e |
 | Several photos in one upload, camera capture | Built and tested with real Gemini on clean printed text, Chrome fake camera. Text only, originals deleted, duplicates blocked. Only the Gemini adapter reads images. Real phone camera not tried | commit ba0aead, tests/test_image_ingest.py |
 | Handwriting OCR | Same pipeline. Measured on 10 SYNTHETIC handwriting-style images (not real hands): English CER 0.0 on 5/5, Arabic CER 0.0 on 3/5 and 2.5-3.3% on the 2 calligraphic ones, with meaning-changing errors. See docs/eval/handwriting | this commit |
+
+## Phase 11: reliability and friendly errors
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| Upload shows a progress bar | Built (XHR upload progress), tested with fake XHR in unit tests and in headless Chrome at 390px. Real phones/slow networks not tried | web/src/app/api.spec.ts, screenshots p1-retrying-390 |
+| Auto-retry on network/server errors | Server retries provider errors up to 3 times (20/60/180 s) while the student sees "processing"; client retries uploads 3 times with growing pauses. Clear refusals (bad file, quota) are not retried | tests/test_problems.py, api.spec.ts |
+| After the last retry: calm message, problem sent to the admin | Built. Student sees "try again shortly"; the real reason (code + technical detail, no lecture/chat content) goes to the admin log with the account name | tests/test_problems.py, p1 Chrome journey |
+| Admin problem log with "تم الحل" and student notification | Built (/الإدارة/سجل-المشاكل). Resolving notifies the account owner; shown as a banner on Home | tests/test_problems.py, p1 Chrome journey |
+| Crashes (500) never show technical text | Global handler returns a friendly message and logs the real error | tests/test_problems.py |
+| AI usage caps open for all students | Default daily spend caps and trial question cap are 0 = no cap; ledger, admin limit controls and usage page stay. Provider-side rate limits still give the friendly message. Free-tier risk: many students can exhaust the provider's free quota | tests/test_problems.py, migration 0027 |

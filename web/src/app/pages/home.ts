@@ -91,7 +91,12 @@ import { MySubjects } from './my-subjects';
             }
             @if (note()) { <div class="note" role="status" id="dup-note">{{ note() }}</div> }
             @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
-            @if (uploading()) { <div class="note pulse" role="status">{{ 'بنرفع' | t:'Uploading' }} «{{ uploading() }}»… {{ 'تقدر تكمّل في الصفحة.' | t:'You can keep using the page.' }}</div> }
+            @if (uploading()) {
+              <div class="note" role="status" id="upload-box">{{ 'بنرفع' | t:'Uploading' }} «{{ uploading() }}»… {{ upPct() }}%
+                <div class="bar" role="progressbar" [attr.aria-valuenow]="upPct()" aria-valuemin="0" aria-valuemax="100" style="height:.6rem;background:#0001;border-radius:1rem;overflow:hidden;margin-top:.4rem"><div id="upload-bar" [style.width.%]="upPct()" style="height:100%;background:var(--teal,#127);transition:width .2s"></div></div>
+                @if (attempt() > 0) { <div class="small muted">{{ 'الشبكة ضعيفة شوية، بنحاول تاني من نفسنا…' | t:'The connection is shaky, trying again by ourselves…' }}</div> }
+              </div> }
+            @for (n of notes(); track n.id) { <div class="note ok" role="status" style="display:flex;justify-content:space-between;gap:.5rem"><span>{{ n.text }}</span><button class="btn ghost small" (click)="dismissNotes()">{{ 'تمام' | t:'OK' }}</button></div> }
           </section>
         }
         <section class="card">
@@ -144,6 +149,7 @@ export class HomePage implements OnInit, OnDestroy {
   lectures = signal<Card[]>([]); subjects = signal<{ id: number; name: string }[]>([]);
   loaded = signal(false); err = signal(''); note = signal(''); uploading = signal(''); over = signal(false);
   recording = signal(false); secs = signal(0);
+  upPct = signal(0); attempt = signal(0); notes = signal<{ id: number; text: string }[]>([]);
   cam = signal(false); shots = signal<Blob[]>([]); private camStream?: MediaStream;
   newSubject = ''; title = '';
   private timer: any; private rec?: MediaRecorder; private chunks: Blob[] = []; private tick: any;
@@ -170,6 +176,7 @@ export class HomePage implements OnInit, OnDestroy {
     try {
       const [l, s] = await Promise.all([this.api.lectures(), this.api.subjects()]);
       this.lectures.set(l); this.subjects.set(s);
+      this.api.notifications().then(n => this.notes.set(n)).catch(() => undefined);
     } catch { /* keep last known state */ }
     this.loaded.set(true);
   }
@@ -181,7 +188,7 @@ export class HomePage implements OnInit, OnDestroy {
   }
   async addSubject() {
     try { await this.api.addSubject(this.newSubject); this.newSubject = ''; this.err.set(''); await this.load(); }
-    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
   }
   pick(ev: Event) { const el = ev.target as HTMLInputElement; this.route(Array.from(el.files ?? [])); el.value = ''; }
   drop(ev: DragEvent) { ev.preventDefault(); this.over.set(false); this.route(Array.from(ev.dataTransfer?.files ?? [])); }
@@ -196,11 +203,12 @@ export class HomePage implements OnInit, OnDestroy {
     const fd = new FormData();
     fd.set('subject_id', String(this.subjects()[0].id)); fd.set('title', this.title || 'صور محاضرة'); fd.set('accept_loss', 'false');
     blobs.forEach((b, i) => fd.append('files', b, names[i] || `صورة${i + 1}.jpg`));
-    this.err.set(''); this.note.set(''); this.uploading.set(`${blobs.length} صور`);
-    try { const r = await this.api.uploadImages(fd); if (r.duplicate) this.note.set(r.duplicate_ar ?? ''); this.title = ''; await this.load(); await this.api.refresh(); }
-    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الرفع فشل. اتأكد من النت وحاول تاني.'); }
+    this.err.set(''); this.note.set(''); this.uploading.set(`${blobs.length} صور`); this.upPct.set(0); this.attempt.set(0);
+    try { const r = await this.api.uploadImages(fd, (p, a) => { this.upPct.set(p); this.attempt.set(a); }); if (r.duplicate) this.note.set(r.duplicate_ar ?? ''); this.title = ''; await this.load(); await this.api.refresh(); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
     this.uploading.set('');
   }
+  async dismissNotes() { this.notes.set([]); await this.api.readNotifications().catch(() => undefined); }
   async startCam() {
     try {
       this.camStream = await requestMedia('camera'); this.shots.set([]); this.cam.set(true);
@@ -220,10 +228,10 @@ export class HomePage implements OnInit, OnDestroy {
     const fd = new FormData();
     fd.set('subject_id', String(this.subjects()[0].id)); fd.set('title', this.title || name.replace(/\.[^.]+$/, ''));
     fd.set('accept_loss', String(acceptLoss)); fd.set('file', file, name);
-    this.err.set(''); this.note.set(''); this.uploading.set(name);
-    try { const r = await this.api.upload(fd); if (r.duplicate) this.note.set(r.duplicate_ar ?? ''); this.title = ''; await this.load(); await this.api.refresh(); }
+    this.err.set(''); this.note.set(''); this.uploading.set(name); this.upPct.set(0); this.attempt.set(0);
+    try { const r = await this.api.upload(fd, (p, a) => { this.upPct.set(p); this.attempt.set(a); }); if (r.duplicate) this.note.set(r.duplicate_ar ?? ''); this.title = ''; await this.load(); await this.api.refresh(); }
     catch (e) {
-      this.err.set(e instanceof ApiError ? e.message : 'الرفع فشل. اتأكد من النت وحاول تاني.');
+      this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.');
     }
     this.uploading.set('');
   }
@@ -238,7 +246,7 @@ export class HomePage implements OnInit, OnDestroy {
     } catch (e) { this.err.set(mediaErrorMessage(e, 'mic')); }
   }
   stopRec() { this.rec?.stop(); this.recording.set(false); clearInterval(this.tick); }
-  async retry(l: Card, acceptLoss = false) { try { await this.api.retry(l.id, acceptLoss); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ'); } }
+  async retry(l: Card, acceptLoss = false) { try { await this.api.retry(l.id, acceptLoss); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); } }
   async del(l: Card) {
     if (!confirm(`مسح «${l.title}» نهائيًا؟ الملخص والنص والمحادثة هيتمسحوا.`)) return;
     await this.api.remove(l.id); await this.load(); await this.api.refresh();

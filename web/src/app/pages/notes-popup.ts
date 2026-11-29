@@ -89,7 +89,7 @@ export class NotesPopup {
   val(e: Event) { return (e.target as HTMLInputElement).value; }
   private async run<R>(f: () => Promise<R>): Promise<R | undefined> {
     this.busy.set(true); this.err.set(''); this.msg.set('');
-    try { return await f(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصل خطأ. حاول تاني.'); return undefined; } finally { this.busy.set(false); }
+    try { return await f(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); return undefined; } finally { this.busy.set(false); }
   }
   async toggle() {
     this.open.update(v => !v);

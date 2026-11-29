@@ -86,17 +86,17 @@ export class AccountPage implements OnInit {
   async saveProfile() {
     this.pErr.set(''); this.pOk.set('');
     try { await this.api.updateProfile({ ...this.f, faculty_other: this.isOther() ? this.f.faculty_other : null }); this.pOk.set('اتحفظت بياناتك.'); }
-    catch (e) { this.pErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    catch (e) { this.pErr.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
   }
   async changePw() {
     this.wErr.set(''); this.wOk.set('');
     try { await this.api.changePassword(this.cur, this.nw); this.cur = this.nw = ''; this.wOk.set('اتغيّرت كلمة السر.'); }
-    catch (e) { this.wErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    catch (e) { this.wErr.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
   }
   async del() {
     this.dErr.set(''); this.busy.set(true);
     try { await this.api.deleteAccount(this.delPw, this.delConfirm); this.router.navigate(['/دخول']); }
-    catch (e) { this.dErr.set(e instanceof ApiError ? e.message : 'حصل خطأ'); }
+    catch (e) { this.dErr.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
     this.busy.set(false);
   }
 }
