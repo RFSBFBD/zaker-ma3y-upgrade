@@ -220,3 +220,15 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 | 👍 saves the answer for that student only; 👎 stops reuse | Built: reuse needs the student's own 👍 on a similar question, never another student's | test_web_mode.py::test_thumbs_up_saves_the_answer_for_that_student_only |
 | Real-model quality of web answers | NOT measured (no key available this run) | |
 | Ask over several of the student's own lectures (sticky per chat) | Built: up to 4 extra lectures, checkbox picker, remembered per lecture and chat; own ready lectures only (others refused 404); no shared cache for multi-lecture answers; each cite carries lecture title and local number and opens that lecture's passage (with time if the transcript has one) | test_web_mode.py::test_multi_lecture..., lecture.spec.ts, screenshot w3b-ref-390.png |
+
+## Phase 17: open images, AI images, FSRS, hybrid retrieval, hardening, probes
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| Open-licence images from Wikimedia Commons as DRAFT with credit | Built. CC0, PD, CC BY 3/4 and CC BY-SA 3/4 only; NC/ND refused; admin publishes | tests/test_commons_import.py, one real Commons call |
+| AI-drawn images, labelled, per-image approval, daily cap | Built (Cloudflare Workers AI free allowance, 5 per day, label "AI-generated, not medically accurate"). Real call tested, medical accuracy NOT guaranteed | tests/test_ai_image.py |
+| FSRS review scheduling (py-fsrs, MIT) with SM-2 fallback | Built; old cards bootstrapped; tested by unit tests only, NOT measured on real students | tests/test_fsrs.py, migration 0032 |
+| Hybrid retrieval (words + bge-m3 embeddings) | Built; retrieval hit rate top 5: 22/26 before, 26/26 after on a small self-written set; real-model run showed no harm but is small and had provider errors | docs/O2_RETRIEVAL.md, backend/eval/o2, migration 0033 |
+| Local Whisper | Measured, NOT viable on a 512 MB host (small model about 1 GB) | docs/O3_WHISPER.md |
+| Uploads streamed to disk, PDF page/text/decompression caps, private-host block for AI base_url | Built and tested; DNS rebinding between check and request is not closed | tests/test_upload_streaming.py, tests/test_hardening_caps.py |
+| Real-phone behaviour | NOT TESTED | docs/REAL_PHONE_CHECKLIST.md |
