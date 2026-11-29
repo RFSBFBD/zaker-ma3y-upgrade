@@ -134,3 +134,66 @@ def test_broad_questions_are_detected_and_get_wider_retrieval():
     text = "\n\n".join(f"الفقرة {i}: الخلية رقم {i} تحتوي على مادة الكلية الخاصة بالنوع {i} وتعمل بشكل مستقل جدا في الجسم." * 3 for i in range(1, 40))
     segs = segment_transcript(text)
     assert len(retrieve(segs, "الخلية مادة", 5)) == 5 and len(retrieve(segs, "الخلية مادة", BROAD_K)) == min(BROAD_K, len(segs))
+
+
+def test_web_push_subscribe_send_and_cleanup(db, monkeypatch):
+    from app.core import push
+    from app.models import PushSub
+    monkeypatch.setenv("MSP_SECRET_KEY", "master-secret-for-tests-1")
+    monkeypatch.setattr(push, "synchronous", True)
+    sent = []
+    def fake(sub, payload, priv, contact):
+        sent.append((sub["endpoint"], payload))
+        if "gone" in sub["endpoint"]:
+            class R: status_code = 410
+            e = Exception("gone"); e.response = R(); raise e
+    monkeypatch.setattr(push, "sender", fake)
+    u = make_user(db, phone="01277770048"); c, h = login("01277770048")
+    k = c.get("/api/push/key").json()["public_key"]
+    assert k and len(k) > 80 and c.get("/api/push/key").json()["public_key"] == k          # stable key pair
+    keys = {"p256dh": "B" * 87, "auth": "a" * 22}
+    bad = c.post("/api/push/subscribe", json={"endpoint": "https://evil.example/x", "keys": keys}, headers=h)
+    assert bad.status_code == 422 and bad.json()["detail"] == "bad_push_endpoint"        # no arbitrary hosts (SSRF)
+    assert c.post("/api/push/subscribe", json={"endpoint": "http://fcm.googleapis.com/x", "keys": keys}, headers=h).status_code == 422
+    ok = "https://fcm.googleapis.com/fcm/send/abc"
+    assert c.post("/api/push/subscribe", json={"endpoint": ok, "keys": keys}, headers=h).status_code == 200
+    assert c.post("/api/push/subscribe", json={"endpoint": "https://updates.push.services.mozilla.com/gone1", "keys": keys}, headers=h).status_code == 200
+    from app.core.errorlog import notify
+    notify(db, u.id, "اتحلت المشكلة اللي واجهتك."); db.commit()
+    assert {e for e, _ in sent} == {ok, "https://updates.push.services.mozilla.com/gone1"}
+    assert "اتحلت" in sent[0][1] and "lecture" not in sent[0][1]
+    db.expire_all()
+    left = [s.endpoint for s in db.scalars(select(PushSub).where(PushSub.user_id == u.id))]
+    assert left == [ok]                                                                   # the 410 device was forgotten
+    c.post("/api/push/unsubscribe", json={"endpoint": ok}, headers=h)
+    db.expire_all(); assert not db.scalars(select(PushSub).where(PushSub.user_id == u.id)).all()
+
+
+def test_real_vapid_encryption_path_runs_without_network(db, monkeypatch):
+    """The real pywebpush call is used up to the HTTP post, which is replaced: proves the key format and payload encryption work."""
+    from app.core import push
+    import pywebpush
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    monkeypatch.setenv("MSP_SECRET_KEY", "master-secret-for-tests-1")
+    got = {}
+    class Resp:
+        status_code = 201; ok = True; text = ""; headers = {}
+    def fake_post(url, data=None, headers=None, timeout=None, **k):
+        got["url"], got["headers"], got["len"] = url, headers, len(data or b""); return Resp()
+    monkeypatch.setattr(pywebpush.requests, "post", fake_post)
+    u = make_user(db, phone="01277770049")
+    pub = push.ensure_keys(db); db.commit()
+    from app.core.push import get_setting
+    priv = secrets_dec(get_setting(db, "vapid_private_enc"))
+    dev = ec.generate_private_key(ec.SECP256R1())
+    dev_pub = dev.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    import base64
+    b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+    push._real_sender({"endpoint": "https://fcm.googleapis.com/fcm/send/zzz", "keys": {"p256dh": b64(dev_pub), "auth": b64(b"0123456789abcdef")}}, '{"title":"t"}', priv, "mailto:a@b.co")
+    assert got["url"].startswith("https://fcm.googleapis.com") and got["len"] > 20 and "vapid" in got["headers"]["Authorization"].lower()
+
+
+def secrets_dec(x):
+    from app.core import secrets
+    return secrets.decrypt(x)

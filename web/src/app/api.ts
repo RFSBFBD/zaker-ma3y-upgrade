@@ -122,6 +122,9 @@ export class Api {
   uploadImages(f: FormData, onProgress?: (pct: number, attempt: number) => void) { return this.sendForm<Card & { new: boolean; duplicate?: boolean; duplicate_ar?: string }>('/api/lectures/images', f, onProgress); }
   adminErrors(status: string) { return this.call<{ id: number; account: string; phone: string; source: string; code: string; detail: string; count: number; status: string; last_at: string }[]>('GET', '/api/admin/errors?status=' + status); }
   resolveError(id: number) { return this.call<unknown>('POST', `/api/admin/errors/${id}/resolve`); }
+  pushKey() { return this.call<{ public_key: string | null }>('GET', '/api/push/key'); }
+  pushSubscribe(sub: PushSubscriptionJSON) { return this.call<unknown>('POST', '/api/push/subscribe', { endpoint: sub.endpoint, keys: sub.keys }); }
+  pushUnsubscribe(endpoint: string) { return this.call<unknown>('POST', '/api/push/unsubscribe', { endpoint }); }
   notifications() { return this.call<{ id: number; text: string }[]>('GET', '/api/notifications'); }
   readNotifications() { return this.call<void>('POST', '/api/notifications/read'); }
   reportClientError(code: string, detail: string, source = 'upload') { return this.call<void>('POST', '/api/client-errors', { source, code, detail: detail.slice(0, 300) }).catch(() => undefined); }

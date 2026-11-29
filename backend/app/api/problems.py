@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..core.errorlog import FRIENDLY, SYSTEM_CODES, log_error, notify
@@ -71,4 +71,49 @@ def resolve(error_id: int, db: Session = Depends(get_db), admin: User = Depends(
     if e.user_id:
         notify(db, e.user_id, RESOLVED_TEXT)
     db.commit()
+    return {"ok": True}
+
+
+class SubKeys(BaseModel):
+    p256dh: str = Field(min_length=10, max_length=200)
+    auth: str = Field(min_length=4, max_length=100)
+
+
+class SubBody(BaseModel):
+    endpoint: str = Field(max_length=600)
+    keys: SubKeys
+
+
+@router.get("/push/key")
+def push_key(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    from ..core.push import ensure_keys
+    k = ensure_keys(db)
+    db.commit()
+    return {"public_key": k}
+
+
+@router.post("/push/subscribe")
+def push_subscribe(body: SubBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    from ..core.push import endpoint_allowed
+    from ..models import PushSub
+    if not endpoint_allowed(body.endpoint):
+        raise HTTPException(422, "bad_push_endpoint")
+    row = db.scalar(select(PushSub).where(PushSub.endpoint == body.endpoint))
+    if row:
+        row.user_id, row.p256dh, row.auth = user.id, body.keys.p256dh, body.keys.auth
+    else:
+        n = db.scalar(select(func.count()).select_from(PushSub).where(PushSub.user_id == user.id)) or 0
+        if n >= 5:
+            raise HTTPException(422, "too_many_devices")
+        db.add(PushSub(user_id=user.id, endpoint=body.endpoint, p256dh=body.keys.p256dh, auth=body.keys.auth))
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/push/unsubscribe")
+def push_unsubscribe(body: dict, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    from ..models import PushSub
+    row = db.scalar(select(PushSub).where(PushSub.endpoint == str(body.get("endpoint", "")), PushSub.user_id == user.id))
+    if row:
+        db.delete(row); db.commit()
     return {"ok": True}

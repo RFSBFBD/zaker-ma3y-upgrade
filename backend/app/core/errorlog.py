@@ -28,6 +28,9 @@ def log_error(db: Session, user_id: int | None, source: str, code: str, detail: 
     return row
 
 
-def notify(db: Session, user_id: int, text: str) -> None:
+def notify(db: Session, user_id: int, text: str, push: bool = True) -> None:
     db.add(Notification(user_id=user_id, text=text[:300]))
     db.flush()
+    if push:
+        from .push import push_user
+        push_user(db, user_id, "نبراس", text)

@@ -55,7 +55,7 @@ def me_payload(db: Session, user: User, sess: SessionRow) -> dict:
         "access": {"state": access.state, "days_left": access.days_left, "reason": access.reason},
         "storage": {**u, "quota_bytes": storage.quota_bytes(db, user)},
         "whatsapp_number": get_setting(db, "whatsapp_number"),
-        "capabilities": {"ai": registry.resolve(db, "qa", get_provider) is not None, "illustrations": get_image_provider() is not None},
+        "capabilities": {"ai": registry.resolve(db, "qa", get_provider) is not None, "illustrations": get_image_provider() is not None, "push": True},
     }
 
 

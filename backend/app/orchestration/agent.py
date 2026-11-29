@@ -265,6 +265,8 @@ def t_persist_pack(c: Ctx) -> dict[str, Any]:
     c.lecture.pack_bytes = len(json.dumps(pack, ensure_ascii=False).encode())
     c.lecture.status = "ready"
     c.lecture.error = None
+    from ..core.push import push_user
+    push_user(c.db, c.user.id, "نبراس", "المحاضرة جاهزة. تقدر تذاكرها دلوقتي.", f"/محاضرة/{c.lecture.id}")   # generic text only, never the lecture's content
     if not c.state.get("cached") and c.provider:
         c.db.merge(AiCache(hash=_pack_key(c), user_id=c.user.id, lecture_id=c.lecture.id, value=pack))
     return {}

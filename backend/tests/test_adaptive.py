@@ -93,7 +93,7 @@ def test_illustrations_report_unavailable_honestly_and_never_generate(db):
     u = make_user(db, phone="01012300021"); lec = ready_lecture(db, u)
     c, h = _login("01012300021")
     me = c.get("/api/me").json()
-    assert me["capabilities"] == {"ai": False, "illustrations": False}
+    assert me["capabilities"] == {"ai": False, "illustrations": False, "push": True}
     r = c.post(f"/api/lectures/{lec.id}/illustration", json={"concept": "الزورب"}, headers=h)
     assert r.status_code == 503 and r.json()["detail"]["code"] == "illustrations_unavailable"
     make_user(db, phone="01012300022")

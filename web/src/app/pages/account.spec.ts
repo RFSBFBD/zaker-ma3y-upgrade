@@ -44,4 +44,17 @@ describe('AccountPage', () => {
     await c.ngOnInit(); await c.saveProfile();
     expect((up.mock.calls[0][0] as any).faculty_other).toBeNull(); expect(c.pOk()).not.toBe('');
   });
+  it('push: unsupported browsers get an honest message; enabling subscribes and sends the subscription to the server', async () => {
+    await c.pushInit();
+    if (!('serviceWorker' in navigator)) expect(c.push()).toBe('unsupported');
+    const sub = { endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: 'B'.repeat(20), auth: 'a'.repeat(8) } };
+    vi.stubGlobal('Notification', { permission: 'default', requestPermission: async () => 'granted' });
+    const reg = { pushManager: { subscribe: vi.fn().mockResolvedValue({ toJSON: () => sub }) } };
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { register: async () => reg, ready: Promise.resolve(reg), getRegistration: async () => undefined } });
+    vi.spyOn(api, 'pushKey').mockResolvedValue({ public_key: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U' });
+    const send = vi.spyOn(api, 'pushSubscribe').mockResolvedValue({} as any);
+    await c.pushOn();
+    expect(reg.pushManager.subscribe).toHaveBeenCalled(); expect(send).toHaveBeenCalledWith(sub); expect(c.push()).toBe('on');
+    vi.unstubAllGlobals();
+  });
 });

@@ -33,6 +33,15 @@ import { Api, ApiError } from '../api';
       <button class="btn teal">{{ 'حفظ البيانات' | t:'Save details' }}</button>
     </form>
 
+    <section class="card" id="push-card">
+      <h2>{{ 'إشعارات على الموبايل' | t:'Phone notifications' }}</h2>
+      @if (push() === 'unsupported') { <p class="muted small" id="push-msg">{{ 'المتصفح ده مش بيدعم الإشعارات. على iPhone ضيف الموقع للشاشة الرئيسية الأول.' | t:'This browser does not support notifications. On iPhone, add the site to the Home Screen first.' }}</p> }
+      @else if (push() === 'denied') { <p class="muted small" id="push-msg">{{ 'الإشعارات مقفولة من إعدادات المتصفح. فعّلها من هناك.' | t:'Notifications are blocked in the browser settings. Allow them there.' }}</p> }
+      @else if (push() === 'on') { <p class="ok small" id="push-msg">{{ 'الإشعارات شغالة على الجهاز ده.' | t:'Notifications are on for this device.' }}</p><button class="btn ghost small" id="push-off" (click)="pushOff()">{{ 'وقّفها' | t:'Turn off' }}</button> }
+      @else { <p class="muted small">{{ 'هنبعتلك إشعار لما المحاضرة تجهز أو لما مشكلتك تتحل.' | t:'We notify you when a lecture is ready or a problem of yours is solved.' }}</p><button class="btn teal small" id="push-on" (click)="pushOn()">{{ 'فعّل الإشعارات' | t:'Turn on notifications' }}</button> }
+      @if (pushErr()) { <div class="err" role="alert" id="push-err">{{ pushErr() }}</div> }
+    </section>
+
     @if (usage(); as u) {
       <section class="card" data-ai-usage>
         <h2>{{ 'استهلاكي النهارده من الذكاء الاصطناعي' | t:'My AI use today' }}</h2>
@@ -75,10 +84,36 @@ export class AccountPage implements OnInit {
   faculties = signal<{ id: string; name: string; free_text: boolean }[]>([]); stages = signal<{ id: string; name: string }[]>([]); levels = signal<number[]>([]);
   f = { name: '', faculty_id: '', faculty_other: '', level: 1, stage: '' };
   cur = ''; nw = ''; delPw = ''; delConfirm = '';
+  push = signal<'unsupported' | 'denied' | 'off' | 'on'>('off'); pushErr = signal('');
+  private b64ToBytes(b: string) { const p = '='.repeat((4 - (b.length % 4)) % 4); const r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, c => c.charCodeAt(0)); }
+  async pushInit() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { this.push.set('unsupported'); return; }
+    if (Notification.permission === 'denied') { this.push.set('denied'); return; }
+    try { const reg = await navigator.serviceWorker.getRegistration('/'); const sub = await reg?.pushManager.getSubscription(); this.push.set(sub ? 'on' : 'off'); } catch { this.push.set('off'); }
+  }
+  async pushOn() {
+    this.pushErr.set('');
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { this.push.set(perm === 'denied' ? 'denied' : 'off'); return; }
+      const { public_key } = await this.api.pushKey();
+      if (!public_key) { this.pushErr.set('الإشعارات مش متاحة دلوقتي. جرّب كمان شوية.'); return; }
+      const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: this.b64ToBytes(public_key) });
+      await this.api.pushSubscribe(sub.toJSON());
+      this.push.set('on');
+    } catch { this.pushErr.set('معرفناش نفعّل الإشعارات دلوقتي. جرّب كمان شوية.'); }
+  }
+  async pushOff() {
+    try { const reg = await navigator.serviceWorker.getRegistration('/'); const sub = await reg?.pushManager.getSubscription(); if (sub) { await this.api.pushUnsubscribe(sub.endpoint); await sub.unsubscribe(); } } catch { /* already gone */ }
+    this.push.set('off');
+  }
   pErr = signal(''); pOk = signal(''); wErr = signal(''); wOk = signal(''); dErr = signal(''); busy = signal(false);
   isOther() { return !!this.faculties().find(x => x.id === this.f.faculty_id)?.free_text; }
   usage = signal<import('../api').AiUsage | null>(null);
   async ngOnInit() {
+    void this.pushInit();
     this.api.aiUsage().then(u => this.usage.set(u)).catch(() => undefined);
     const m = this.api.me()!; this.f = { name: m.user.name, faculty_id: m.user.faculty_id, faculty_other: '', level: m.user.level, stage: m.user.stage };
     try { const x = await this.api.meta(); this.faculties.set(x.faculties); this.stages.set(x.stages); this.levels.set(x.levels); } catch { this.pErr.set('مقدرناش نحمّل قايمة الكليات.'); }
