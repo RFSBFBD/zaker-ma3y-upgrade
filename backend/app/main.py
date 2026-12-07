@@ -33,6 +33,20 @@ def create_app() -> FastAPI:
     from fastapi import Request
     from fastapi.responses import JSONResponse
 
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):  # noqa: ANN001, ANN202
+        """Headers on every response: no sniffing, no framing, no referrer leak, and no caching of API JSON
+        (it carries the CSRF token and the student's own account data). HSTS only when the deployment is HTTPS."""
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        if get_settings().secure_cookies:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        if request.url.path.startswith("/api/"):
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
     @app.exception_handler(Exception)
     async def friendly_500(request: Request, exc: Exception):  # noqa: ANN202
         """Any unexpected crash: log the technical reason for the admin, show the student a calm line."""
