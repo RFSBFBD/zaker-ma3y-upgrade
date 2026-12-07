@@ -3,7 +3,7 @@
 ## Current state (verified in the build environment)
 - Signup takes an Egyptian mobile number and a password. **The number is not verified.** Anyone can register someone else's number or many numbers.
 - Therefore **repeat-trial prevention is NOT complete and must not be claimed.** What exists: deleting an account keeps a pseudonymous hash of the number with the trial/subscription dates, so delete-and-re-register with the same number does not restart the trial. A different number, or an unverified number, still gets a new trial. Per-IP signup rate limit (10/hour) is a speed bump only.
-- Password change works with proof of the current password (rate limited, ends other sessions). **Password reset (forgot password) is not built**, because it needs a verified delivery channel.
+- Password change works with proof of the current password (rate limited, ends other sessions). **Admin-assisted password reset is built**: the admin issues a one-time 8-digit code (30 minutes, single use) and hands it to the student; the code is never sent by the app. **Automatic reset by message is not built**, because it needs a verified delivery channel.
 
 ## Delivery options researched (no signup, no spend; prices are third-party reports, confirm on the provider before use)
 | Option | What it would give | Facts found | Open issues |

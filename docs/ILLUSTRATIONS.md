@@ -1,5 +1,7 @@
 # Generated educational illustrations: contract and status
 
+Scope: this file covers lecture illustrations, the paid Gemini route only. The separate library AI-drawn images (Cloudflare free allowance, `backend/app/core/aiimage.py`, Phase 17 in REQUIREMENTS_MATRIX.md) are built and are not covered here.
+
 **Status: not available. No adapter exists, no image has ever been generated, no call was made.** The app reports `capabilities.illustrations = false` and the lecture "خريطة المحتوى" tab says generated illustrations are unavailable. The code-drawn SVG content map is a supplement, not a substitute for requested medical illustrations.
 
 ## What was researched (read 2026-11-25, no live calls)
