@@ -109,3 +109,23 @@ dialog::backdrop{background:rgba(11,15,20,.6)}
   .top,.foot,.no-print,app-root>footer{display:none!important}
   main{max-width:none;padding:0}
 }
+
+/* On/off switch for settings. The native checkbox is hidden and the track + knob are drawn with the palette
+   tokens, so it matches the rest of the identity in every palette instead of showing the browser's blue box. */
+.switch { display:flex; align-items:flex-start; gap:.75rem; cursor:pointer; }
+.switch > input[type=checkbox] {
+  appearance:none; -webkit-appearance:none; margin:0; flex:0 0 auto;
+  inline-size:46px; block-size:26px; border-radius:999px; position:relative; cursor:pointer;
+  background:color-mix(in srgb, var(--ink) 22%, transparent); border:1px solid color-mix(in srgb, var(--ink) 26%, transparent);
+  transition:background .18s ease, border-color .18s ease;
+}
+.switch > input[type=checkbox]::after {
+  content:""; position:absolute; inset-block-start:2px; inset-inline-start:2px;
+  inline-size:20px; block-size:20px; border-radius:50%; background:var(--card);
+  box-shadow:0 1px 2px rgba(0,0,0,.28); transition:transform .18s ease;
+}
+.switch > input[type=checkbox]:checked { background:var(--teal); border-color:var(--teal); }
+.switch > input[type=checkbox]:checked::after { transform:translateX(20px); }
+[dir="rtl"] .switch > input[type=checkbox]:checked::after { transform:translateX(-20px); }
+.switch > input[type=checkbox]:focus-visible { outline:2px solid var(--teal); outline-offset:2px; }
+@media (prefers-reduced-motion: reduce) { .switch > input[type=checkbox], .switch > input[type=checkbox]::after { transition:none; } }

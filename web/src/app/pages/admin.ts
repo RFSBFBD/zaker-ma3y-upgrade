@@ -54,7 +54,7 @@ const LABELS: Record<string, string> = {
         <span class="pill" [class]="'pill ' + (o.ai.connected ? 'ok' : 'warn')">{{ o.ai.connected ? (('متوصل: ' | t:'Connected: ') + o.ai.model) : ('مش متوصل (مفيش مفتاح)' | t:'Not connected (no key)') }}</span></div>
       @if (!o.ai.connected) { <p class="muted">{{ 'من غير مفتاح، التحويل والتخزين والحسابات شغالة، لكن الملخص والشرح والأسئلة والإجابات مش هتتولد.' | t:'Without a key, conversion, storage and accounts work, but summaries, explanations, questions and answers are not generated.' }}</p> }
       @if (o.ai.privacy_note) { <div class="note">{{ o.ai.privacy_note }}</div> }
-      <label class="sw"><input type="checkbox" [(ngModel)]="aiOn" id="kill"> <span><b>{{ 'تشغيل الذكاء الاصطناعي' | t:'AI enabled' }}</b><br><span class="small muted">{{ 'لو قفلته، أي عملية ذكاء اصطناعي جديدة بتترفض فورًا.' | t:'If you turn it off, any new AI operation is refused immediately.' }}</span></span></label>
+      <label class="sw switch"><input type="checkbox" [(ngModel)]="aiOn" id="kill"> <span><b>{{ 'تشغيل الذكاء الاصطناعي' | t:'AI enabled' }}</b><br><span class="small muted">{{ 'لو قفلته، أي عملية ذكاء اصطناعي جديدة بتترفض فورًا.' | t:'If you turn it off, any new AI operation is refused immediately.' }}</span></span></label>
       <p class="small">{{ 'صُرف النهارده:' | t:'Spent today:' }} <b>\${{ o.spent_today_usd }}</b> · {{ 'عدد الحسابات:' | t:'Accounts:' }} {{ o.users }}</p>
     </section>
     <section class="card" style="margin-bottom:1rem"><h2>{{ 'الحدود' | t:'Limits' }}</h2>
