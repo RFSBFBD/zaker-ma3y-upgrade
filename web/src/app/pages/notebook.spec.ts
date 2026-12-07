@@ -96,9 +96,44 @@ describe('Prefs and the t pipe', () => {
     expect(t.transform('عربي', 'English')).toBe('English'); expect(t.transform('عربي')).toBe('عربي');
     p.setLang('ar'); expect(document.documentElement.dir).toBe('rtl');
   });
-  it('theme is a manual attribute and is removable', () => {
+  it('palette is one of the two brand modes, manual, and saved in this browser', () => {
     const p = TestBed.inject(Prefs);
-    p.setTheme('rose'); expect(document.documentElement.getAttribute('data-theme')).toBe('rose');
-    p.setTheme('default'); expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
+    expect(document.documentElement.getAttribute('data-palette')).toBe('rose');
+    p.setPalette('night');
+    expect(p.palette()).toBe('night'); expect(document.documentElement.getAttribute('data-palette')).toBe('night');
+    expect(localStorage.getItem('nb.palette')).toBe('night');
+    p.togglePalette();
+    expect(document.documentElement.getAttribute('data-palette')).toBe('rose');
+    expect(localStorage.getItem('nb.palette')).toBe('rose');
+  });
+  it('day and night is a removable attribute, is saved, and moves the browser bar colour with the palette', () => {
+    const p = TestBed.inject(Prefs);
+    const meta = document.createElement('meta'); meta.setAttribute('name', 'theme-color'); document.head.appendChild(meta);
+    try {
+      p.setMode('light');
+      expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
+      expect(localStorage.getItem('nb.mode')).toBe('light');
+      expect(meta.getAttribute('content')).toBe('#FBF3EC');
+      p.setMode('dark');
+      expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+      expect(meta.getAttribute('content')).toBe('#1E1017');
+      p.setPalette('night');
+      expect(meta.getAttribute('content')).toBe('#0D1220');
+      p.toggleMode();
+      expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
+      expect(meta.getAttribute('content')).toBe('#F4F5F7');
+    } finally { meta.remove(); }
+  });
+  it('comes back with the saved palette and mode, and upgrades the old single theme key', () => {
+    localStorage.setItem('nb.palette', 'night'); localStorage.setItem('nb.mode', 'dark');
+    TestBed.resetTestingModule(); TestBed.configureTestingModule({});
+    const p = TestBed.inject(Prefs);
+    expect(p.palette()).toBe('night'); expect(p.mode()).toBe('dark');
+    expect(document.documentElement.getAttribute('data-palette')).toBe('night');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    localStorage.clear(); localStorage.setItem('nb.theme', 'ocean');
+    TestBed.resetTestingModule(); TestBed.configureTestingModule({});
+    expect(TestBed.inject(Prefs).palette()).toBe('night');
   });
 });
+
