@@ -7,6 +7,8 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg2://postgres:postgres@localhost:5432/msp"
     secure_cookies: bool = False
+    # True only when the API is reachable ONLY through the bundled nginx (which overwrites X-Forwarded-For with the real peer).
+    trust_proxy: bool = False
     media_dir: str = "data/media"
     cors_origins: str = "http://localhost:5173"
     # Provider key. Absent => the app reports "AI not connected" and never fabricates output.
@@ -56,6 +58,12 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "whatsapp_number": "",  # launch-blocking: no default. The admin must set the real unlock number (digits, country code first).
 }
 
+def check_production_secrets(s: Settings) -> None:
+    """Fail closed: with secure cookies on (production) the HMAC key for deleted-account tombstones must not be the public default."""
+    if s.secure_cookies and (s.tombstone_secret == "dev-only-not-a-secret" or len(s.tombstone_secret) < 24):
+        raise RuntimeError("MSP_TOMBSTONE_SECRET must be set to a random secret of 24+ chars in production")
+
+
 _settings: Settings | None = None
 
 
@@ -63,4 +71,5 @@ def get_settings() -> Settings:
     global _settings
     if _settings is None:
         _settings = Settings()
+        check_production_secrets(_settings)
     return _settings
