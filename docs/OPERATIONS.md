@@ -10,7 +10,7 @@
 
 | Item | State in the repo | What is required |
 | --- | --- | --- |
-| WhatsApp unlock number | Empty by default. The locked screen shows no WhatsApp link, only a note that the contact is not set up. | The admin sets `whatsapp_number` (digits only, country code first, 8-15 digits) in the admin console. No personal number is baked in. |
+| WhatsApp unlock number | Default 201055370118 (the owner's unlock contact). Existing installs keep whatever is already saved. | The admin can change `whatsapp_number` (digits only, country code first, 8-15 digits) in the admin console. An install that saved an empty value shows no WhatsApp link until it is set. |
 | AI key (`MSP_GEMINI_API_KEY`) | Absent. The app says "AI not connected"; AI features are untested against a real provider. | Put the key in `.env` on the host only after the provider's data terms are reviewed. Never in the image or the repo. |
 | `POSTGRES_PASSWORD` | Required by compose (`:?`), no default. | Set a strong value in `.env`. |
 | HTTPS / `MSP_SECURE_COOKIES` | `true` in the prod overlay. | Terminate TLS in front of the web container; cookies will not work over plain HTTP in prod. |
@@ -24,7 +24,7 @@ Hosting is postponed; testing runs on the owner's machine. The stack is already 
 2. Set `MSP_SECURE_COOKIES=true`. Run `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`.
 3. Put a reverse proxy with HTTPS (for example Caddy or nginx with Let's Encrypt) in front. HTTPS is not set up in this repo.
 4. Back up the Postgres volume and the uploads volume yourself; no backup job exists yet.
-5. Admin page: set the WhatsApp unlock number (stored in the database, not in code) and add the AI key from the AI Management page.
+5. Admin page: check the WhatsApp unlock number (default set in code, stored in the database once changed) and add the AI key from the AI Management page.
 Open: a Docker build on the latest schema has not been run in the sandbox (no Docker there).
 
 ## Deleted accounts

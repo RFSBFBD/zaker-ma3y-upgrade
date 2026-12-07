@@ -8,7 +8,7 @@ Last updated at the commit that adds this file. Counts: see the commit message /
 | --- | --- | --- | --- |
 | 1 | Open signup with full academic profile (faculty incl. "other", level, stage) | Verified | backend identity tests, browser signup journey |
 | 2 | Whole medical cohort, no curriculum assumed | Verified (profile only) | Faculty registry + free-text "other". No syllabus content is shipped. |
-| 3 | 3-day trial, one subject, usage caps, lock, unlock button | Verified, one gap | State machine tests; locked screen in real Chrome. The unlock WhatsApp number is deliberately empty until the owner decides it (no link is shown meanwhile). Unlock itself is a manual admin action. |
+| 3 | 3-day trial, one subject, usage caps, lock, unlock button | Verified, one gap | State machine tests; locked screen in real Chrome. The unlock WhatsApp number defaults to 201055370118 and the admin page can change it. Unlock itself is a manual admin action. |
 | 4 | Upload text / PDF-with-text / audio | Verified for text and PDF; audio upload verified, transcription AI-untested | convert tests; mixed PDF accept-loss journey |
 | 5 | In-browser recording, summary after recording ends | Partial | Recorder verified in desktop Chrome with a FAKE microphone only. Real mic and Safari/iOS (MP4) untested. Summary generation is AI-untested. |
 | 6 | Summary, explanation, content map, brainstorming questions | Implemented, AI-untested | Study-pack agent goal with citation check and one repair call; scripted-provider tests only. Quality for real lectures unknown. |
@@ -30,7 +30,7 @@ Last updated at the commit that adds this file. Counts: see the commit message /
 | 22 | Accessibility, load testing, security review | Not done | No audit, no load test, no external review. |
 
 ## Remaining before any launch claim
-Real-provider test (key via vault after terms review), container smoke on the latest schema, real-mic and Safari recorder test, WhatsApp contact decision, hosting + HTTPS + backups, phone verification and password reset (channel + cost decision), generated illustrations (paid-tier decision), security/accessibility/load checks (see next section when run).
+Real-provider test (key via vault after terms review), container smoke on the latest schema, real-mic and Safari recorder test, hosting + HTTPS + backups, phone verification and password reset (channel + cost decision), generated illustrations (paid-tier decision), security/accessibility/load checks (see next section when run).
 
 ## Scoped local checks (single machine, no real AI, not an audit)
 - Route authz sweep (tests/test_security_sweep.py): every API route refuses anonymous callers; admin routes refuse students; writes need CSRF; cookie HttpOnly + SameSite=Lax; identical login errors. API docs are off unless MSP_ENABLE_DOCS=1.
@@ -131,7 +131,7 @@ Status words as above. "Fake provider" = scripted test provider only; nothing in
 
 ## Phase 6 (owner decisions 16:13-16:17)
 - Deleted accounts: kept 15 days, restorable by an admin (admin page button), then erased by the worker (and when the admin list loads). Login for a deleted account with the right password says it is restorable. Tested (backend, Chrome).
-- WhatsApp unlock number: already a DB setting entered on the admin page (validated digits only, no default). Chrome-checked end to end: admin saves it, locked student sees the wa.me link.
+- WhatsApp unlock number: a DB setting on the admin page (validated digits only); default 201055370118 since 7 Dec 2026, changeable on the admin page. Chrome-checked end to end: admin saves it, locked student sees the wa.me link.
 - Manual phone verification (no paid service, nothing sent automatically): setting `require_phone_verification` (default ON, admin can switch it off). A new signup is pending and locked (trial starts only when confirmed). The admin presses Allow, or generates an 8-digit code (hashed, 30 min, single use, one active at a time, shown once) and sends it himself by WhatsApp to that number; the student types it. Attempts are rate limited (5 per 10 min). It proves control of the number only as far as the admin's own WhatsApp exchange does. Existing accounts are unaffected.
 - Repeat-trial prevention: still partial. Manual verification, unique phone, tombstone and the same-network signal help, but a person with several phone numbers can still get several trials.
 

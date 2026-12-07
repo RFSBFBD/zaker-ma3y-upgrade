@@ -12,7 +12,7 @@
 | SMS OTP | Number verification and reset | Twilio: Egyptian operators block and filter messages, pre-registered alphanumeric sender IDs recommended (https://www.twilio.com/en-us/guidelines/eg/sms). Infobip: reselling is prohibited in Egypt, local sender IDs need a direct agreement (https://www.infobip.com/docs/essentials/mena-registration/egypt-letter-of-authorization-loa-guidelines) | Paid; registration friction; delivery reliability |
 | Firebase phone auth | Hosted OTP | Phone verification is supported globally but not every network delivers reliably (https://firebase.google.com/docs/auth/faq-and-troubleshooting). Pricing for phone auth NOT verified | Pricing and plan requirements unverified; adds a Google dependency |
 | Email at signup | Free-ish reset | Not researched in depth; does not verify the phone number, so it does not stop repeat trials | Needs an email sender and a new required field |
-| Manual reset by an admin through the WhatsApp unlock contact | No new service | Needs the unlock contact decision first | Social-engineering risk, does not scale, does not verify the number |
+| Manual reset by an admin through the WhatsApp unlock contact | No new service | Unlock contact is set (default 201055370118) | Social-engineering risk, does not scale, does not verify the number |
 
 No option is chosen. The owner decides the channel and whether paid per-message costs are acceptable.
 

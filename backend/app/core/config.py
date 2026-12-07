@@ -53,7 +53,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "failed_retention_hours": "24",
     "abandoned_upload_hours": "1",
     "require_phone_verification": "1",  # 1 = every new signup waits for the admin (Allow, or a code sent by hand over WhatsApp); 0 = off
-    "whatsapp_number": "",  # launch-blocking: no default. The admin must set the real unlock number (digits, country code first).
+    "whatsapp_number": "201055370118",  # unlock contact (digits, country code first); the admin page can change it.
 }
 
 _settings: Settings | None = None
