@@ -57,6 +57,26 @@ const LABELS: Record<string, string> = {
       <div class="row" style="margin-top:.8rem"><button class="btn teal" id="save" (click)="save()">{{ 'حفظ' | t:'Save' }}</button>@if (msg()) { <span class="small" role="status">{{ msg() }}</span> }</div>
     </section>
   }
+  @if (an(); as a) {
+    <section class="card" style="margin-bottom:1rem" id="analytics">
+      <h2>{{ 'التحليلات' | t:'Analytics' }}</h2>
+      <p class="small muted">{{ 'أعداد بس: كام طالب وصل لكل خطوة، وفين وقف، وأرقام كل يوم — من غير أسماء أو أرقام موبايل أو محتوى.' | t:'Numbers only: how many students reached each step, where they stopped, and the daily counts — no names, phones or content.' }}</p>
+      <p class="small">{{ 'آخر' | t:'Last' }} {{ a.window_days }} {{ 'يوم' | t:'days' }} · {{ 'الطلبة' | t:'Students' }} <b>{{ a.students_total }}</b> · {{ 'محاضرات' | t:'Lectures' }} <b>{{ a.totals.lectures }}</b> · {{ 'أسئلة' | t:'Questions' }} <b>{{ a.totals.questions }}</b> · {{ 'مراجعات بطاقات' | t:'Card reviews' }} <b>{{ a.totals.flashcard_reviews }}</b></p>
+      <table class="small">
+        <thead><tr><th>{{ 'الخطوة' | t:'Step' }}</th><th>{{ 'طلبة' | t:'Students' }}</th><th>{{ 'وقف بعدها' | t:'Stopped after' }}</th></tr></thead>
+        <tbody>@for (s of a.funnel; track s.step) {
+          <tr><td>{{ stepLabel(s.step) }}</td><td>{{ s.students }}</td><td>{{ s.dropped_after }}</td></tr>
+        }</tbody>
+      </table>
+      @if (a.daily.length) {
+        <details style="margin-top:.6rem"><summary class="small">{{ 'أرقام اليوم' | t:'Daily numbers' }}</summary>
+          <table class="small"><thead><tr><th>{{ 'اليوم' | t:'Day' }}</th><th>{{ 'تسجيل' | t:'Signups' }}</th><th>{{ 'محاضرات' | t:'Lectures' }}</th><th>{{ 'أسئلة' | t:'Questions' }}</th></tr></thead>
+            <tbody>@for (d of a.daily; track d.date) { <tr><td dir="ltr">{{ d.date }}</td><td>{{ d.signups }}</td><td>{{ d.lectures }}</td><td>{{ d.questions }}</td></tr> }</tbody>
+          </table>
+        </details>
+      }
+    </section>
+  }
   @if (qreqs().length) {
   <section class="card" id="qreqs" style="margin-bottom:1rem"><h2>{{ 'طلبات زيادة المساحة' | t:'Storage requests' }}</h2>
     @for (r of qreqs(); track r.id) {
@@ -164,12 +184,15 @@ export class AdminPage implements OnInit {
   private api = inject(Api);
   private prefs = inject(Prefs);
   ov = signal<any>(null); runs = signal<any[]>([]); steps = signal<any>(null); users = signal<any[]>([]);
-  items = signal<any[]>([]); facs = signal<{ id: string; name: string }[]>([]); libMsg = signal(''); commonsTitle = ''; aiTitle = ''; aiPrompt = '';
+  items = signal<any[]>([]); an = signal<any>(null); facs = signal<{ id: string; name: string }[]>([]); libMsg = signal(''); commonsTitle = ''; aiTitle = ''; aiPrompt = '';
   licences: [string, string][] = [['CC0-1.0', 'CC0 1.0'], ['PD', 'Public domain'], ['CC-BY-4.0', 'CC BY 4.0'], ['CC-BY-3.0', 'CC BY 3.0'], ['CC-BY-SA-4.0', 'CC BY-SA 4.0'], ['CC-BY-SA-3.0', 'CC BY-SA 3.0'], ['CC-BY-SA-2.1-JP', 'CC BY-SA 2.1 Japan']];
   lib: any = { title: '', all: false, facs: {}, subjects: '', author: '', source_url: '', license: 'CC-BY-SA-4.0', attribution: '' }; files: { preview?: File; model?: File } = {};
   err = signal(''); msg = signal(''); vals: Record<string, string> = {}; quota: Record<number, number | null> = {}; codes: Record<number, string> = {}; vcodes: Record<number, string> = {}; lim: Record<number, { requests: number | null; tokens: number | null; blocked: boolean }> = {}; aiOn = true; mbv = mb;
   keys(o: any) { return Object.keys(o.setting_defaults).filter(k => k !== 'ai_enabled' && !k.startsWith('ai_off_') && !k.startsWith('ai_daily_')); }
   label(k: string) { return (this.prefs.lang() === 'en' ? LABELS_EN[k] : undefined) ?? LABELS[k] ?? k; }
+  private static STEP_AR: Record<string, string> = { signed_up: 'سجّل', uploaded_lecture: 'رفع محاضرة', lecture_ready: 'محاضرة جاهزة', asked_question: 'سأل سؤال', reviewed_flashcard: 'راجع بطاقة' };
+  private static STEP_EN: Record<string, string> = { signed_up: 'Signed up', uploaded_lecture: 'Uploaded a lecture', lecture_ready: 'Lecture ready', asked_question: 'Asked a question', reviewed_flashcard: 'Reviewed a flashcard' };
+  stepLabel(step: string) { return (this.prefs.lang() === 'en' ? AdminPage.STEP_EN[step] : AdminPage.STEP_AR[step]) ?? step; }
   qreqs = signal<{ id: number; name: string; phone: string; note: string }[]>([]);
   async loadReqs() { try { this.qreqs.set(await this.api.admin('GET', '/quota-requests')); } catch { /* keep */ } }
   async resolveReq(id: number, a: string) { try { await this.api.admin('POST', `/quota-requests/${id}/${a}`); } catch { /* ignore */ } await this.loadReqs(); }
@@ -184,6 +207,7 @@ export class AdminPage implements OnInit {
       this.users.set(us);
       this.runs.set(await this.api.admin<any[]>('GET', '/runs'));
       this.items.set(await this.api.admin<any[]>('GET', '/library'));
+      this.an.set(await this.api.admin<any>('GET', '/analytics?days=30'));
       this.facs.set((await this.api.meta()).faculties.filter(f => !f.free_text));
     } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
   }

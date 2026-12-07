@@ -11,7 +11,7 @@ from ..core.config import DEFAULT_SETTINGS, get_settings
 from ..core.settings_store import all_settings, set_setting
 from ..jobs.queue import enqueue
 from ..lectures import storage
-from ..models import AgentRun, AgentStep, AuditLog, LedgerEntry, Lecture, User
+from ..models import AgentRun, AgentStep, AuditLog, ChatMessage, Flashcard, FlashcardReview, LedgerEntry, Lecture, User
 from ..orchestration import registry
 from ..orchestration.provider import get_provider
 from .deps import admin_user, get_db
@@ -209,3 +209,48 @@ def approve(rid: int, db: Session = Depends(get_db), admin: User = Depends(admin
     enqueue(db, "study_pack", {"lecture_id": r.lecture_id}, f"pack:{r.lecture_id}:approved:{rid}")
     _audit(db, admin, "run_approved", {"run_id": rid})
     return {"ok": True}
+
+
+@router.get("/analytics")
+def analytics(days: int = 30, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    """Numbers only. How many students reached each step, where they stopped, and the daily counts.
+
+    No name, no phone, no message and no lecture content leaves this endpoint: the admin sees the shape of
+    usage, never the student. A student asking for it gets 403 (the dependency above)."""
+    days = max(1, min(180, days))
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    students = select(User.id).where(User.role == "student", User.deleted_at.is_(None))
+
+    def distinct_users(stmt) -> int:
+        return int(db.scalar(stmt) or 0)
+
+    total = int(db.scalar(select(func.count()).select_from(User).where(User.role == "student", User.deleted_at.is_(None))) or 0)
+    uploaded = distinct_users(select(func.count(func.distinct(Lecture.user_id))).where(Lecture.created_at >= since))
+    ready = distinct_users(select(func.count(func.distinct(Lecture.user_id))).where(Lecture.created_at >= since, Lecture.status == "ready"))
+    asked = distinct_users(select(func.count(func.distinct(ChatMessage.user_id))).where(ChatMessage.created_at >= since, ChatMessage.role == "user"))
+    cards = distinct_users(select(func.count(func.distinct(FlashcardReview.user_id))).where(FlashcardReview.created_at >= since))
+    funnel = [
+        {"step": "signed_up", "students": total},
+        {"step": "uploaded_lecture", "students": uploaded},
+        {"step": "lecture_ready", "students": ready},
+        {"step": "asked_question", "students": asked},
+        {"step": "reviewed_flashcard", "students": cards},
+    ]
+    for i, step in enumerate(funnel):  # where they stopped: the drop from one step to the next
+        step["dropped_after"] = max(0, step["students"] - funnel[i + 1]["students"]) if i + 1 < len(funnel) else 0
+
+    def by_day(column) -> dict[str, int]:
+        rows = db.execute(select(func.date_trunc("day", column), func.count()).where(column >= since).group_by(func.date_trunc("day", column))).all()
+        return {d.date().isoformat(): int(n) for d, n in rows}
+
+    signups = by_day(User.created_at)
+    lectures = by_day(Lecture.created_at)
+    questions = by_day(ChatMessage.created_at)
+    daily = [{"date": d, "signups": signups.get(d, 0), "lectures": lectures.get(d, 0), "questions": questions.get(d, 0)}
+             for d in sorted(set(signups) | set(lectures) | set(questions))]
+
+    return {"window_days": days, "students_total": total, "funnel": funnel, "daily": daily,
+            "totals": {"lectures": int(db.scalar(select(func.count()).select_from(Lecture).where(Lecture.created_at >= since)) or 0),
+                       "questions": int(db.scalar(select(func.count()).select_from(ChatMessage).where(ChatMessage.created_at >= since, ChatMessage.role == "user")) or 0),
+                       "flashcard_reviews": int(db.scalar(select(func.count()).select_from(FlashcardReview).where(FlashcardReview.created_at >= since)) or 0),
+                       "cards": int(db.scalar(select(func.count()).select_from(Flashcard).where(Flashcard.created_at >= since)) or 0)}}
