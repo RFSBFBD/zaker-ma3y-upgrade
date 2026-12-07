@@ -6,7 +6,7 @@ twice. Failed or abstained work releases its reservation.
 """
 from __future__ import annotations
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -26,6 +26,7 @@ REASON_AR = {
     "daily_tokens": "وصلت لحد الاستهلاك اليومي المسموح. جرب بكرة.",
     "daily_global_requests": "الحد اليومي لطلبات الذكاء الاصطناعي في المنصة خلص. جرب بكرة.",
     "daily_user": "وصلت للحد اليومي بتاعك. جرب بكرة.",
+    "hourly_requests": "وصلت حد الاستخدام دلوقتي، جرّب بعد شوية.",
 }
 
 
@@ -92,6 +93,13 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
         u_cap = get_num(db, "user_daily_budget_usd")   # 0 = no cap
         if u_cap and mine + est_cost > u_cap:
             return Reservation(False, reason="daily_user")
+        hour_cap = int(get_num(db, "ai_hourly_requests_per_student"))   # 0 = no cap
+        if hour_cap:
+            used_h = db.scalar(select(func.count()).select_from(LedgerEntry).where(
+                LedgerEntry.user_id == user.id, LedgerEntry.created_at >= now - timedelta(hours=1), live,
+                LedgerEntry.cache_hit.is_(False))) or 0
+            if used_h + 1 > hour_cap:
+                return Reservation(False, reason="hourly_requests")
     entry = LedgerEntry(user_id=user.id, run_id=run_id, kind=kind, units=units, cost_usd=est_cost,
                         idem_key=idem_key, status="reserved", created_at=now)
     db.add(entry)

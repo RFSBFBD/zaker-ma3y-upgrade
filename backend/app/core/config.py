@@ -38,6 +38,9 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "ai_enabled": "1",
     "ai_daily_requests_global": "0",          # 0 = off. Hard stop for ALL students once the platform made this many model calls today (free-tier request caps)
     "ai_daily_requests_per_student": "0",
+    "ai_hourly_requests_per_student": "60",   # 0 = off. Per-account abuse cap: model calls in any rolling hour
+    "ai_alert_share_pct": "80",                # alert the admin once an account reaches this share of the hourly cap
+    "ai_alert_burst_per_min": "20",            # alert the admin when one account makes this many calls in a single minute
     "ai_daily_tokens_per_student": "0",
     "ai_off_summary": "0",
     "ai_off_explain": "0",
