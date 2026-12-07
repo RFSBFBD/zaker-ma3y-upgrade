@@ -1,6 +1,12 @@
 # Operations notes
 
-## GitHub Actions safety pause
+## Current deployment
+See `docs/PRODUCTION_STATE.md`: the front end is on Cloudflare Pages, the API on Render and the
+database on Neon. GitHub Actions is enabled again and every push runs `ci` (backend tests, Angular
+build + component tests, and the `scripts/smoke.sh` container smoke test), so the "no container has
+been built since schema 0001" note below is out of date.
+
+## GitHub Actions safety pause (historical, 2026-11-25)
 - Original setting: Actions ENABLED (GitHub default). The workflow .github/workflows/ci.yml ran twice (one failed on packaging, one passed) and one run was cancelled before starting.
 - On 2026-11-25 18:57 (Cairo) Actions was DISABLED for this repo through the API (`PUT /repos/RFSBFBD/med-study-platform/actions/permissions {"enabled": false}`) so no push can consume GitHub-hosted runner minutes while billing status is unverified (the account's payment method and budgets could not be read with the available token).
 - To restore, after the owner decides: Repo Settings > Actions > General > "Allow all actions", or `PUT .../actions/permissions {"enabled": true}`. Then check the account's billing budgets first.
