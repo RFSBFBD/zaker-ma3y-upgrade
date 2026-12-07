@@ -10,6 +10,12 @@ class Settings(BaseSettings):
     # True only when the API is reachable ONLY through the bundled nginx (which overwrites X-Forwarded-For with the real peer).
     trust_proxy: bool = False
     media_dir: str = "data/media"
+    # Storage for the files students upload. "local" keeps them on disk (dev/tests); "r2" is Cloudflare R2.
+    storage_backend: str = "local"
+    r2_bucket: str = ""
+    r2_endpoint: str = ""                  # https://<account-id>.r2.cloudflarestorage.com
+    r2_access_key_id: str | None = None
+    r2_secret_access_key: str | None = None
     cors_origins: str = "http://localhost:5173"
     # Provider key. Absent => the app reports "AI not connected" and never fabricates output.
     gemini_api_key: str | None = None
@@ -48,6 +54,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "ai_off_video": "0",
     "ai_off_admin": "0",
     "max_upload_mb": "200",
+    "max_file_mb": "200",   # largest single stored file
     "max_recording_min": "240",  # longest recording accepted (each 10 minutes is one free-tier AI request)
     "dup_similarity": "0.6",  # near-duplicate block on the extracted text (0.3 to 1.0)
     "default_quota_mb": "50",

@@ -11,7 +11,7 @@ from ..core.config import DEFAULT_SETTINGS, get_settings
 from ..core.settings_store import all_settings, set_setting
 from ..jobs.queue import enqueue
 from ..lectures import storage
-from ..models import AgentRun, AgentStep, AuditLog, LedgerEntry, Lecture, User
+from ..models import AgentRun, AgentStep, AuditLog, LedgerEntry, Lecture, StoredFile, User
 from ..orchestration import registry
 from ..orchestration.provider import get_provider
 from .deps import admin_user, get_db
@@ -209,3 +209,21 @@ def approve(rid: int, db: Session = Depends(get_db), admin: User = Depends(admin
     enqueue(db, "study_pack", {"lecture_id": r.lecture_id}, f"pack:{r.lecture_id}:approved:{rid}")
     _audit(db, admin, "run_approved", {"run_id": rid})
     return {"ok": True}
+
+
+@router.get("/storage")
+def storage_overview(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    """How much space the files occupy in total and per student, plus the quota each one has."""
+    live = StoredFile.status != "deleted"
+    total = db.execute(select(func.coalesce(func.sum(StoredFile.size_bytes), 0)).where(live)).scalar_one()
+    count = db.execute(select(func.count()).select_from(StoredFile).where(live)).scalar_one()
+    rows = db.execute(select(StoredFile.user_id, func.count(), func.coalesce(func.sum(StoredFile.size_bytes), 0))
+                      .where(live).group_by(StoredFile.user_id).order_by(func.sum(StoredFile.size_bytes).desc()).limit(200)).all()
+    per = []
+    for uid, files, size in rows:
+        u = db.get(User, uid)
+        if not u:
+            continue
+        per.append({"user_id": uid, "name": u.name, "phone": u.phone, "files": int(files), "bytes": int(size),
+                    "quota_bytes": storage.quota_bytes(db, u)})
+    return {"total_bytes": int(total), "file_count": int(count), "backend": get_settings().storage_backend, "students": per}
