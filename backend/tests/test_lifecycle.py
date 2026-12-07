@@ -88,7 +88,7 @@ def test_delete_propagates_to_cache_and_files(db):
     db.commit()
     assert db.scalar(select(AiCache).where(AiCache.lecture_id == lec.id)) is None
     assert db.get(Lecture, lec.id) is None
-    assert storage.usage(db, u.id) == {"derived_bytes": 0, "temp_bytes": 0}
+    assert storage.usage(db, u.id) == {"derived_bytes": 0, "temp_bytes": 0, "stored_bytes": 0}
 
 
 def test_cannot_delete_other_users_lecture(db):

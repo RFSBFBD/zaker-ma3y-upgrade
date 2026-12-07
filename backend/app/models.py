@@ -99,6 +99,30 @@ class Upload(Base):
     created_at: Mapped[datetime] = _ts()
 
 
+class StoredFile(Base):
+    """A file the student uploaded, kept in the storage backend and linked to what it became.
+
+    status: pending (bytes not arrived yet) | stored | quarantined | deleted.
+    scan: pending | clean | infected | skipped (the security pass lands in the next phase).
+    """
+    __tablename__ = "stored_files"
+    __table_args__ = (Index("stored_files_user_created", "user_id", "created_at"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    lecture_id: Mapped[int | None] = mapped_column(ForeignKey("lectures.id", ondelete="SET NULL"), nullable=True)
+    backend: Mapped[str] = mapped_column(String(12))
+    key: Mapped[str] = mapped_column(String(300), unique=True)
+    filename: Mapped[str] = mapped_column(String(200))
+    mime: Mapped[str] = mapped_column(String(100))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(12), default="pending")
+    scan: Mapped[str] = mapped_column(String(10), default="pending")
+    error: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    created_at: Mapped[datetime] = _ts()
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class ChatThread(Base):
     """A named chat inside one lecture. Messages with thread_id NULL belong to the default chat. Private to the student."""
     __tablename__ = "chat_threads"

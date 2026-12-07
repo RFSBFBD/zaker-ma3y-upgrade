@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..core.config import get_settings
 from ..core.settings_store import get_num
-from ..models import AgentRun, AiCache, Mastery, QuizItem, AuditLog, ChatMessage, Lecture, Upload, User
+from ..models import AgentRun, AiCache, Mastery, QuizItem, AuditLog, ChatMessage, Lecture, StoredFile, Upload, User
 
 MB = 1024 * 1024
 
@@ -49,7 +49,10 @@ def usage(db: Session, user_id: int) -> dict[str, int]:
     imgs = db.execute(select(func.coalesce(func.sum(NoteImage.size_bytes), 0)).where(NoteImage.user_id == user_id)).scalar_one()
     from ..models import ExamRef
     exams = db.execute(select(func.coalesce(func.sum(func.octet_length(ExamRef.body)), 0)).where(ExamRef.user_id == user_id)).scalar_one()
-    return {"derived_bytes": int(derived) + int(notes) + int(imgs) + int(exams), "temp_bytes": int(temp)}
+    stored = db.execute(select(func.coalesce(func.sum(StoredFile.size_bytes), 0)).where(
+        StoredFile.user_id == user_id, StoredFile.status != "deleted")).scalar_one()
+    return {"derived_bytes": int(derived) + int(notes) + int(imgs) + int(exams), "temp_bytes": int(temp),
+            "stored_bytes": int(stored)}
 
 
 def lock_user(db: Session, user_id: int) -> None:
