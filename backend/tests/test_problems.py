@@ -114,8 +114,9 @@ def test_usage_caps_are_open_by_default_and_can_be_switched_back_on(db):
     from app.orchestration import budget
     from app.core.settings_store import get_setting, set_setting
     u = make_user(db, phone="01277770047")
-    for k in ("daily_global_budget_usd", "user_daily_budget_usd", "trial_chat_questions"):
+    for k in ("daily_global_budget_usd", "user_daily_budget_usd"):
         assert get_setting(db, k) == "0"
+    assert get_setting(db, "trial_chat_questions") == "50"   # free plan keeps its per-student question cap
     r = budget.reserve(db, u, "question", 1, 50.0, "open-1")
     assert r.ok
     set_setting(db, "user_daily_budget_usd", "0.5")

@@ -72,6 +72,18 @@ def test_concurrent_requests_cannot_exceed_the_cap(db, pg_url):
     assert sum(e.cost_usd for e in db.scalars(select(LedgerEntry))) <= 1.0
 
 
+def test_free_plan_question_cap_defaults_to_50_and_paid_plan_is_not_capped(db):
+    u = make_user(db)
+    for i in range(50):
+        assert budget.reserve(db, u, "question", 1, 0.0001, f"dq{i}").ok
+    assert budget.reserve(db, u, "question", 1, 0.0001, "dq50").reason == "question_cap"
+    paid = make_user(db, phone="01012345679")
+    access.activate(db, paid, 30)
+    db.commit()
+    for i in range(55):
+        assert budget.reserve(db, paid, "question", 1, 0.0001, f"pq{i}").ok
+
+
 def test_trial_question_cap_counts_only_live_entries(db):
     u = make_user(db)
     set_setting(db, "trial_chat_questions", "1")

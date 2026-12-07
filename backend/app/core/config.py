@@ -27,7 +27,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "trial_max_subjects": "1",
     "trial_total_recording_min": "180",
     "trial_per_recording_min": "60",
-    "trial_chat_questions": "0",  # 0 = no cap
+    "trial_chat_questions": "50",  # free plan: max questions per student (live entries). 0 = no cap
     "daily_global_budget_usd": "0",  # 0 = no cap (open for all students for now; the admin can set a cap again)
     "user_daily_budget_usd": "0",  # 0 = no cap
     "approval_cost_threshold_usd": "0.25",
