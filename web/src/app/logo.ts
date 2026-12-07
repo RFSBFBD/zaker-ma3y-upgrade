@@ -1,14 +1,16 @@
 import { Component, input } from '@angular/core';
 
-/** Brand mark drawn in code: a lamp flame over an open page. */
+/**
+ * علامة نبراس: الكتاب المفتوح، نفس العلامة اللي على اللاندنج.
+ * لون الصفحات بيجي من --brand-mark عشان لوجو واحد يشتغل في كل مود.
+ */
 @Component({
   selector: 'nb-logo',
   template: `
-    <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 48 48" role="img" aria-hidden="true">
-      <rect width="48" height="48" rx="14" fill="#10202f"/>
-      <path d="M8 31c6-3 11-3 16 1 5-4 10-4 16-1v6c-6-3-11-3-16 1-5-4-10-4-16-1z" fill="#0e7c73"/>
-      <path d="M24 9c5 6 8 9 8 14a8 8 0 0 1-16 0c0-3 1-5 3-7 0 3 2 4 3 4-1-4 0-7 2-11z" fill="#f0a61f"/>
-      <path d="M24 20c2 2 3 3.500 3 5.500a3 3 0 0 1-6 0c0-1 .5-2 1.500-2.500.2 1 .8 1.500 1.500 1.500-.5-1.800-.5-3 0-4.500z" fill="#e2552d"/>
+    <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 48 48" role="img" aria-label="ذاكر معي">
+      <path d="M23 12c-4-2.6-10-3.6-16.4-3a2 2 0 0 0-1.8 2v22.4c0 1.3 1.1 2.3 2.4 2.2 5.8-.5 11.2.2 15.8 2.3V12z" fill="var(--brand-mark,#E8899B)"/>
+      <path d="M25 12c4-2.6 10-3.6 16.4-3a2 2 0 0 1 1.8 2v22.4c0 1.3-1.1 2.3-2.4 2.2-5.8-.5-11.2.2-15.8 2.3V12z" fill="var(--brand-mark,#E8899B)"/>
+      <path d="M24 11.2v27.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
     </svg>`,
 })
 export class Logo { size = input(40); }

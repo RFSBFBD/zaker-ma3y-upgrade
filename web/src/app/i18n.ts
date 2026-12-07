@@ -1,29 +1,59 @@
 import { Injectable, Pipe, PipeTransform, inject, signal } from '@angular/core';
 
 export type Lang = 'ar' | 'en';
-export type Theme = 'default' | 'rose' | 'ocean';
+export type Palette = 'rose' | 'night';
+export type Mode = 'light' | 'dark';
 
-/** Interface language and presentation theme. Both are manual, stored only in this browser, and reversible. */
+/**
+ * لغة الواجهة، ومود الهوية (ورد/ليل)، ونهار/ليل.
+ * نفس نظام اللاندنج: data-palette + data-theme، والاختيار محفوظ في المتصفح بس.
+ */
 @Injectable({ providedIn: 'root' })
 export class Prefs {
   lang = signal<Lang>('ar');
-  theme = signal<Theme>('default');
+  palette = signal<Palette>('rose');
+  mode = signal<Mode>('light');
 
   constructor() {
     try {
-      const l = localStorage.getItem('nb.lang'); const t = localStorage.getItem('nb.theme');
+      const l = localStorage.getItem('nb.lang');
+      const p = localStorage.getItem('nb.palette');
+      const m = localStorage.getItem('nb.mode');
       if (l === 'ar' || l === 'en') this.lang.set(l);
-      if (t === 'default' || t === 'rose' || t === 'ocean') this.theme.set(t);
+      if (p === 'rose' || p === 'night') this.palette.set(p);
+      if (m === 'light' || m === 'dark') {
+        this.mode.set(m);
+      } else {
+        // أول زيارة: نحترم إعداد الجهاز، ونحوّل الثيم القديم لو موجود.
+        const old = localStorage.getItem('nb.theme');
+        if (old === 'rose') this.palette.set('rose');
+        if (old === 'ocean') this.palette.set('night');
+        if (typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches) this.mode.set('dark');
+      }
     } catch { /* storage blocked: defaults */ }
     this.apply();
   }
+
   setLang(l: Lang) { this.lang.set(l); this.save('nb.lang', l); this.apply(); }
-  setTheme(t: Theme) { this.theme.set(t); this.save('nb.theme', t); this.apply(); }
+  setPalette(p: Palette) { this.palette.set(p); this.save('nb.palette', p); this.apply(); }
+  setMode(m: Mode) { this.mode.set(m); this.save('nb.mode', m); this.apply(); }
+  togglePalette() { this.setPalette(this.palette() === 'rose' ? 'night' : 'rose'); }
+  toggleMode() { this.setMode(this.mode() === 'dark' ? 'light' : 'dark'); }
+
   private save(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* ignore */ } }
+
   private apply() {
     const d = document.documentElement;
     d.lang = this.lang(); d.dir = this.lang() === 'ar' ? 'rtl' : 'ltr';
-    if (this.theme() === 'default') d.removeAttribute('data-theme'); else d.setAttribute('data-theme', this.theme());
+    d.setAttribute('data-palette', this.palette());
+    if (this.mode() === 'dark') d.setAttribute('data-theme', 'dark'); else d.removeAttribute('data-theme');
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      const c = this.mode() === 'dark'
+        ? (this.palette() === 'rose' ? '#1E1017' : '#0D1220')
+        : (this.palette() === 'rose' ? '#FBF3EC' : '#F4F5F7');
+      meta.setAttribute('content', c);
+    }
   }
 }
 
