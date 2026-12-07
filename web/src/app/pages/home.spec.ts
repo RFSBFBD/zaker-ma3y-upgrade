@@ -65,6 +65,13 @@ describe('HomePage', () => {
     expect(a.href.startsWith('https://wa.me/201234567890?text=')).toBe(true);
   });
 
+  it('an admin account is not labelled "locked" in the account card', async () => {
+    const { el } = await mount(ME('admin', ''), []);
+    const pill = el.querySelector('aside section.card p .pill') as HTMLElement;
+    expect(pill.textContent?.trim()).toBe('إدارة');
+    expect(pill.className).toContain('ok');
+  });
+
   it('locked account without a configured number shows no misleading link', async () => {
     const { el } = await mount(ME('locked', ''), []);
     expect(el.querySelector('.locked a.btn')).toBeNull();

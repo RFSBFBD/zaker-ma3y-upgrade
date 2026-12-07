@@ -3,7 +3,8 @@ import { Injectable, signal } from '@angular/core';
 export interface Me {
   csrf: string;
   user: { id: number; name: string; role: string; faculty_id: string; faculty: string; level: number; stage: string };
-  access: { state: 'trial' | 'active' | 'locked'; days_left: number | null; reason: string | null };
+  // access.service returns 'admin' for an admin account too; leaving it out made the account card label an admin «مقفول».
+  access: { state: 'trial' | 'active' | 'locked' | 'admin'; days_left: number | null; reason: string | null };
   storage: { derived_bytes: number; temp_bytes: number; quota_bytes: number };
   whatsapp_number: string;
   capabilities?: { ai: boolean; illustrations: boolean };
