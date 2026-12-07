@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..core import journey
 from ..learning import planner
 from ..learning.stats import _day
 from ..models import StudyTask, Subject, SubjectExam, User
@@ -72,6 +73,7 @@ def clear_exam(subject_id: int, db: Session = Depends(get_db), user: User = Depe
 @router.post("/generate")
 def generate(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
     """Rebuild the open automatic tasks from exam dates and current progress. Manual and finished tasks are kept."""
+    journey.reach(db, user.id, "plan")
     out = planner.generate(db, user.id)
     return out
 

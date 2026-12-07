@@ -4,6 +4,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..core import journey
 from ..access.service import get_access
 from ..core.security import rate_limit
 from ..core.settings_store import get_num
@@ -145,6 +146,7 @@ async def upload(request: Request, subject_id: int = Form(...), title: str = For
         lec, new = service.ingest_spooled(db, user, subject_id, title or (file.filename or "محاضرة").rsplit(".", 1)[0], sp, accept_loss)
     except service.IngestError as e:
         raise HTTPException(422, {"code": e.code, "message": ERROR_AR.get(e.code, e.code)})
+    journey.reach(db, user.id, "upload")
     out = {**lecture_card(db, lec), "new": new}
     if not new:
         out["duplicate"] = True
@@ -236,6 +238,7 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
+    journey.reach(db, user.id, "qa")
     from ..learning import adaptive, intent as intents, mastery as mastery_mod, lang as lang_mod
     intent = intents.classify(q)
     if intent == "quiz_me":  # no model call: route to the adaptive quiz on the weakest concept
@@ -398,6 +401,7 @@ def _public(q) -> dict:
 @router.post("/lectures/{lecture_id}/quiz")
 def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
     from ..models import QuizItem
+    journey.reach(db, user.id, "quiz")
     if not rate_limit(db, f"quiz:{user.id}", 20, 60):
         db.commit()
         raise HTTPException(429, "rate_limited")
@@ -524,6 +528,7 @@ def summary(lecture_id: int, body: SummaryBody, db: Session = Depends(get_db), u
     from ..learning.modes import DEPTHS, SUMMARY_MODES
     if body.mode not in SUMMARY_MODES or body.depth not in DEPTHS or (body.lang and not lang_mod.clean(body.lang)):
         raise HTTPException(422, "bad_summary_options")
+    journey.reach(db, user.id, "summary")
     if not rate_limit(db, f"ask:{user.id}", 30, 60):
         db.commit()
         raise HTTPException(429, "rate_limited")

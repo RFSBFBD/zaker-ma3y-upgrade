@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..core import journey
 from ..access import service as access
 from ..identity import service as ident_service
 from ..core.config import DEFAULT_SETTINGS, get_settings
@@ -209,3 +210,9 @@ def approve(rid: int, db: Session = Depends(get_db), admin: User = Depends(admin
     enqueue(db, "study_pack", {"lecture_id": r.lecture_id}, f"pack:{r.lecture_id}:approved:{rid}")
     _audit(db, admin, "run_approved", {"run_id": rid})
     return {"ok": True}
+
+
+@router.get("/analytics")
+def analytics(db: Session = Depends(get_db), _admin: User = Depends(admin_user)) -> dict:
+    """Counts only: how many students reached each step, where they stopped, and per-day counts. No names, content or contact details."""
+    return journey.report(db)

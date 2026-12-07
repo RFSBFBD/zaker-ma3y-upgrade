@@ -4,6 +4,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..core import journey
 from ..access.service import get_access
 from ..core.config import get_settings
 from ..core.security import normalize_phone, rate_limit
@@ -83,6 +84,7 @@ def signup(body: SignupBody, request: Request, response: Response, db: Session =
         user.phone_pending = True
     user.signup_ip_hash = __import__("app.core.security", fromlist=["sha256"]).sha256("ip:" + client_ip(request))[:16]
     db.flush()
+    journey.reach(db, user.id, "signup")
     s = ident.create_session(db, user)
     _set_cookie(response, s.token)
     sess = db.get(SessionRow, __import__("app.core.security", fromlist=["sha256"]).sha256(s.token))
@@ -151,7 +153,10 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db), 
 
 @router.get("/me")
 def me(db: Session = Depends(get_db), c=Depends(current)) -> dict:
-    return me_payload(db, c[0], c[1])
+    payload = me_payload(db, c[0], c[1])
+    if payload["access"]["state"] == "locked":
+        journey.reach(db, c[0].id, "lock_screen")
+    return payload
 
 
 class ProfileBody(BaseModel):

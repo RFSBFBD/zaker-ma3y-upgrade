@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..core import journey
 from ..learning import srs
 from ..models import Flashcard, FlashcardReview, Lecture, StudyEvent, User
 from .deps import current_user, get_db
@@ -94,6 +95,7 @@ def delete(cid: int, db: Session = Depends(get_db), user: User = Depends(current
 @router.post("/{cid}/review")
 def review(cid: int, body: ReviewBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
     c = _mine(db, user, cid)
+    journey.reach(db, user.id, "cards")
     now = datetime.now(timezone.utc)
     r = srs.review(dict(ease=c.ease, interval_days=c.interval_days, reps=c.reps, due_at=c.due_at, fsrs_state=c.fsrs_state, fsrs_step=c.fsrs_step,
                         stability=c.stability, difficulty=c.difficulty, last_review_at=c.last_review_at), body.grade, now)

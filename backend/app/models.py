@@ -548,3 +548,14 @@ class PushSub(Base):
     auth: Mapped[str] = mapped_column(String(100))
     fails: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = _ts()
+
+
+class JourneyStep(Base):
+    """Counts only: the first time a student reached one step of the journey (sign-up, first upload, summary, Q&A, quiz, cards, plan, lock screen). No content."""
+    __tablename__ = "journey_steps"
+    __table_args__ = (UniqueConstraint("user_id", "step", name="uq_journey_user_step"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    step: Mapped[str] = mapped_column(String(16))
+    day: Mapped[date] = mapped_column(Date)
+    created_at: Mapped[datetime] = _ts()
