@@ -104,3 +104,23 @@ describe('Api', () => {
     });
   });
 });
+
+describe('Api errors in English mode', () => {
+  let api: Api;
+  beforeEach(() => { api = TestBed.inject(Api); document.documentElement.lang = 'en'; });
+  afterEach(() => { document.documentElement.lang = 'ar'; vi.unstubAllGlobals(); });
+
+  it('shows an English message and never the Arabic server text', async () => {
+    vi.stubGlobal('fetch', reply(422, { detail: { code: 'whatsapp_number_invalid', message: 'رقم واتساب غلط' } }));
+    const e: any = await api.admin('PUT', '/settings', {}).catch((x: any) => x);
+    expect(e.message).toBe('The WhatsApp number must be digits only, with the country code, no + or spaces.');
+    expect(/[؀-ۿ]/.test(e.message)).toBe(false);
+  });
+
+  it('falls back to an English generic message for unknown codes', async () => {
+    vi.stubGlobal('fetch', reply(500, { detail: 'something_new' }));
+    const e: any = await api.lectures().catch((x: any) => x);
+    expect(/[؀-ۿ]/.test(e.message)).toBe(false);
+    expect(e.message.length).toBeGreaterThan(0);
+  });
+});

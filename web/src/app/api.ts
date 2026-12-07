@@ -58,11 +58,11 @@ export class Api {
       const d = (r.data as { detail?: unknown } | null)?.detail as { code?: string; message?: string } | string | undefined;
       const code = typeof d === 'string' ? d : d?.code ?? (r.status === 0 ? 'network' : 'error');
       const retryable = r.status === 0 || r.status >= 500 || r.status === 429 || code === 'provider_error';
-      if (!retryable) throw new ApiError(r.status, code, (typeof d === 'object' && d?.message) || MESSAGES[code] || FRIENDLY);
+      if (!retryable) throw new ApiError(r.status, code, errText(code, typeof d === 'object' ? d?.message : undefined));
       last = `${r.status || 'no response'} ${code}`;
     }
     void this.reportClientError(last.includes('no response') ? 'network' : 'upload_failed', `upload gave up after ${delays.length + 1} tries: ${last}`);
-    throw new ApiError(0, 'upload_failed', 'الرفع مكملش دلوقتي. جرّب كمان شوية، وبلّغنا الإدارة وهنقولك أول ما يتحل.');
+    throw new ApiError(0, 'upload_failed', errText('upload_failed'));
   }
 
   private xhrOnce(url: string, form: FormData, onPct: (p: number) => void): Promise<{ status: number; data: unknown }> {
@@ -89,7 +89,7 @@ export class Api {
     if (!r.ok) {
       const d = data?.detail;
       const code = typeof d === 'string' ? d : d?.code ?? 'error';
-      throw new ApiError(r.status, code, (typeof d === 'object' && d?.message) || MESSAGES[code] || (typeof d === 'string' ? d : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'));
+      throw new ApiError(r.status, code, errText(code, typeof d === 'object' ? d?.message : undefined));
     }
     return data as T;
   }
@@ -189,6 +189,23 @@ export class Api {
   deleteNoteImage(id: number, imageId: number) { return this.call('DELETE', `/api/notes/${id}/images/${imageId}`); }
   adminForm<T>(path: string, form: FormData) { return this.call<T>('POST', '/api/admin' + path, undefined, form); }
   admin<T>(method: string, path: string, body?: unknown) { return this.call<T>(method, '/api/admin' + path, body); }
+}
+
+/** English texts for the codes students meet most. Server messages are Arabic, so in English mode they are never shown. */
+const MESSAGES_EN: Record<string, string> = {
+  invalid_credentials: 'Phone number or password is wrong.', rate_limited: 'Too many tries. Wait a little and try again.',
+  unauthenticated: 'Sign in first.', csrf: 'Your session needs a refresh. Reload the page.', admin_only: 'This page is for the admin only.',
+  not_found: 'Not found.', whatsapp_number_invalid: 'The WhatsApp number must be digits only, with the country code, no + or spaces.',
+  bad_origin: 'The request came from a place that is not allowed. Reload the page and try again.', not_ready: 'The lecture is not finished yet. Wait until it is ready.',
+  reset_code_invalid: 'The code is wrong, expired or already used. Ask for a new one.', verify_code_invalid: 'The code is wrong, expired or already used. Ask the admin for a new one.',
+  quota_exceeded: 'Your space is full. Delete something old.', account_deleted: 'This account is deleted. Restore it first.', locked: 'This account is locked.',
+  upload_failed: 'The upload did not finish. Try again in a while; we are looking into it.', network: 'No connection. Check the internet and try again.',
+};
+const FRIENDLY_EN = 'The service is busy right now. Try again in a little while; we are following up.';
+
+function errText(code: string, serverMessage?: string): string {
+  if (typeof document !== 'undefined' && document.documentElement.lang === 'en') return MESSAGES_EN[code] ?? FRIENDLY_EN;
+  return serverMessage || MESSAGES[code] || FRIENDLY;
 }
 
 const MESSAGES: Record<string, string> = {
