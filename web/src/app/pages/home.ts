@@ -25,9 +25,27 @@ import { MySubjects } from './my-subjects';
     .remind{display:grid;gap:.4rem;margin-top:1rem;background:#eef8f6;border-color:#9fd4cc}
     .rec{display:inline-flex;gap:.5rem;align-items:center}
     .recdot{width:12px;height:12px;border-radius:50%;background:var(--coral)}
+    .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin:0 0 1rem;flex-wrap:wrap}
+    .page-head h1{margin:0}
+    .page-head .sub{margin:.15rem 0 0}
+    .hidden{display:none}
+    .lec-head{display:flex;align-items:center;justify-content:space-between;gap:.6rem;margin-bottom:.2rem}
+    .lec-head h2{margin:0}
+    .drop{background:transparent}
   `],
   template: `
   @if (api.me(); as m) {
+    <div class="page-head">
+      <div>
+        <h1>{{ 'محاضراتي' | t:'My lectures' }}</h1>
+        <p class="muted small sub">{{ m.user.faculty | t:(m.user.faculty_id === 'other-medical' ? undefined : EN[m.user.faculty_id]) }} · {{ 'الفرقة' | t:'Year' }} {{ m.user.level }}</p>
+      </div>
+      @if (m.access.state !== 'locked') {
+        <button class="btn" type="button" id="new-lecture" [attr.aria-expanded]="panelOpen()" (click)="panelOpen.set(!panelOpen())">
+          {{ panelOpen() ? ('إغلاق' | t:'Close') : ('محاضرة جديدة' | t:'New lecture') }}
+        </button>
+      }
+    </div>
     @if (m.access.reason === 'phone_unverified') {
       <section class="card locked" id="verifybox">
         <h2>{{ 'أكّد رقم موبايلك' | t:'Confirm your mobile number' }}</h2>
@@ -60,7 +78,7 @@ import { MySubjects } from './my-subjects';
     <div class="grid" [style.margin-top.rem]="1">
       <div style="display:grid;gap:1.2rem">
         @if (m.access.state !== 'locked') {
-          <section class="card">
+          <section class="card" [class.hidden]="!panelOpen()">
             <h2>{{ 'محاضرة جديدة' | t:'New lecture' }}</h2>
             @if (subjects().length === 0) {
               <div class="row"><div class="field grow" style="margin:0"><label for="sn">{{ 'اسم المادة' | t:'Subject name' }}</label><input id="sn" [(ngModel)]="newSubject" placeholder="مثال: تشريح"></div>
@@ -69,7 +87,7 @@ import { MySubjects } from './my-subjects';
             } @else {
               <div class="field"><label for="ti">{{ 'العنوان (اختياري)' | t:'Title (optional)' }}</label><input id="ti" [(ngModel)]="title"></div>
               <div class="drop" [class.on]="over()" (dragover)="$event.preventDefault();over.set(true)" (dragleave)="over.set(false)" (drop)="drop($event)">
-                <p style="margin:.2rem 0 .8rem">{{ 'اسحب ملف هنا أو اختار: تسجيل صوتي أو نص أو PDF فيه نص أو صور (لحد 10 مرة واحدة). بنحوّله لنص ونمسح الأصل.' | t:'Drag a file here or choose one: an audio recording, text, a PDF with text, or photos (up to 10 at once). We turn it into text and delete the original.' }}</p>
+                <p style="margin:.2rem 0 .8rem">{{ 'تسجيل صوتي، أو نص، أو PDF فيه نص، أو صور. لحد 10 ملفات مرة واحدة.' | t:'Audio, text, a PDF with text, or photos. Up to 10 at once.' }}</p>
                 <div class="row" style="justify-content:center">
                   <label class="btn ghost" tabindex="0">{{ 'اختار ملف' | t:'Choose a file' }}<input type="file" hidden accept="audio/*,image/jpeg,image/png,image/webp,.pdf,.txt,.md" multiple (change)="pick($event)"></label>
                   @if (!cam()) { <button class="btn ghost" id="cam-open" (click)="startCam()">{{ 'صوّر بالكاميرا' | t:'Use the camera' }}</button> }
@@ -86,7 +104,6 @@ import { MySubjects } from './my-subjects';
                     </div>
                   </div>
                 }
-                <p class="small muted" style="margin:.8rem 0 0">{{ 'الملخص بيتعمل بعد ما التسجيل يخلص. تقدر تكمّل تتصفح وهو شغال.' | t:'The summary is made after the recording ends. You can keep browsing meanwhile.' }}</p>
               </div>
             }
             @if (note()) { <div class="note" role="status" id="dup-note">{{ note() }}</div> }
@@ -100,7 +117,10 @@ import { MySubjects } from './my-subjects';
           </section>
         }
         <section class="card">
-          <h2>{{ 'محاضراتك' | t:'Your lectures' }}</h2>
+          <div class="lec-head">
+            <h2>{{ 'محاضراتك' | t:'Your lectures' }}</h2>
+            @if (lectures().length) { <span class="pill">{{ lectures().length }}</span> }
+          </div>
           @if (!loaded()) { <p class="muted pulse">{{ 'بنحمّل…' | t:'Loading…' }}</p> }
           @else if (lectures().length === 0) { <p class="muted">{{ 'لسه مفيش محاضرات. ارفع أول واحدة وهتظهر هنا.' | t:'No lectures yet. Upload your first one and it will show here.' }}</p> }
           @for (l of lectures(); track l.id) {
@@ -148,6 +168,7 @@ export class HomePage implements OnInit, OnDestroy {
   api = inject(Api);
   lectures = signal<Card[]>([]); subjects = signal<{ id: number; name: string }[]>([]);
   loaded = signal(false); err = signal(''); note = signal(''); uploading = signal(''); over = signal(false);
+  panelOpen = signal(false);
   recording = signal(false); secs = signal(0);
   upPct = signal(0); attempt = signal(0); notes = signal<{ id: number; text: string }[]>([]);
   cam = signal(false); shots = signal<Blob[]>([]); private camStream?: MediaStream;
@@ -156,7 +177,7 @@ export class HomePage implements OnInit, OnDestroy {
   mbv = mb;
   max0(n: number) { return Math.max(0, n); }
   pct = computed(() => { const s = this.api.me()?.storage; return s ? Math.min(100, Math.round(100 * s.derived_bytes / s.quota_bytes)) : 0; });
-  wa() { const n = (this.api.me()?.whatsapp_number ?? '').replace(/\D/g, ''); if (n.length < 8) return ''; return `https://wa.me/${n}?text=${encodeURIComponent('عايز أفتح حسابي في نبراس')}`; }
+  wa() { const n = (this.api.me()?.whatsapp_number ?? '').replace(/\D/g, ''); if (n.length < 8) return ''; return `https://wa.me/${n}?text=${encodeURIComponent('عايز أفتح حسابي في ذاكر معي')}`; }
   busy(l: Card) { return STATUS[l.status]?.busy ?? false; }
   enLabel(l: Card) { return ({ queued: 'Queued', transcribing: 'Transcribing', converting: 'Converting to text', processing: 'Studying it', awaiting_approval: 'Waiting for admin approval', ready: 'Ready', failed: 'Failed', needs_ai: 'Waiting for AI' } as Record<string, string>)[l.status] ?? l.status; }
   label(l: Card) { return STATUS[l.status]?.label ?? l.status; }
@@ -164,7 +185,7 @@ export class HomePage implements OnInit, OnDestroy {
   dot(l: Card) { const t = this.tone(l); return t === 'ok' ? 'var(--ok)' : t === 'bad' ? 'var(--bad)' : t === 'warn' ? 'var(--amber)' : 'var(--sky)'; }
   quotaReq = signal<string | null>(null);
   async askQuota() { try { await this.api.askQuota(); } catch { /* already pending is fine */ } this.quotaReq.set('pending'); }
-  async ngOnInit() { await this.load(); void this.loadRem(); this.schedule(); try { this.quotaReq.set((await this.api.quotaRequest()).status); } catch { /* optional */ } }
+  async ngOnInit() { await this.load(); if (!this.lectures().length) this.panelOpen.set(true); void this.loadRem(); this.schedule(); try { this.quotaReq.set((await this.api.quotaRequest()).status); } catch { /* optional */ } }
   ngOnDestroy() { this.stopCam(); clearTimeout(this.timer); clearInterval(this.tick); }
   vcode = ''; vErr = signal(''); vBusy = signal(false);
   async verify() { this.vBusy.set(true); this.vErr.set(''); try { await this.api.verifyPhone(this.vcode); await this.api.refresh(); await this.load(); } catch (e) { this.vErr.set(e instanceof ApiError ? e.message : 'مفيش اتصال بالسيرفر.'); } this.vBusy.set(false); }
@@ -252,3 +273,4 @@ export class HomePage implements OnInit, OnDestroy {
     await this.api.remove(l.id); await this.load(); await this.api.refresh();
   }
 }
+

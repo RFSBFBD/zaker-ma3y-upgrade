@@ -83,7 +83,7 @@ def _ingest_spooled(db: Session, user: User, subject_id: int, title: str, sp: "s
     up.lecture_id, up.accept_loss = lec.id, accept_loss
     up.temp_path = storage.adopt_spool(up, sp)
     up.status = "stored"
-    enqueue(db, "convert_lecture", {"upload_id": up.id, "lecture_id": lec.id}, f"convert:{up.id}")
+    enqueue(db, "convert_lecture", {"upload_id": up.id, "lecture_id": lec.id}, f"convert:{up.id}:{lec.id}")
     db.flush()
     return lec, True
 
@@ -134,7 +134,7 @@ def ingest_images(db: Session, user: User, subject_id: int, title: str, images: 
         up.lecture_id, up.accept_loss = lec.id, accept_loss
         up.temp_path = storage.write_temp(up, d)
         up.status = "stored"
-    enqueue(db, "convert_lecture", {"upload_id": fresh[0][0].id, "lecture_id": lec.id}, f"convert:{fresh[0][0].id}")
+    enqueue(db, "convert_lecture", {"upload_id": fresh[0][0].id, "lecture_id": lec.id}, f"convert:{fresh[0][0].id}:{lec.id}")
     db.flush()
     return lec, True
 
