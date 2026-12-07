@@ -65,6 +65,10 @@ describe('HomePage', () => {
     expect(a.href.startsWith('https://wa.me/201234567890?text=')).toBe(true);
   });
 
+  it('locked account shows the WhatsApp number as plain text too', async () => {
+    const { el } = await mount(ME('locked', '+20 123 456 7890'), []);
+    expect(el.querySelector('.locked')?.textContent).toContain('+201234567890');
+  });
   it('locked account without a configured number shows no misleading link', async () => {
     const { el } = await mount(ME('locked', ''), []);
     expect(el.querySelector('.locked a.btn')).toBeNull();

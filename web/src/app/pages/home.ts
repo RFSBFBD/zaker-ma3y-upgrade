@@ -44,6 +44,7 @@ import { MySubjects } from './my-subjects';
         <h2>{{ 'الحساب مقفول' | t:'Account locked' }}</h2>
         <p>{{ m.access.reason === 'trial_ended' ? ('التجربة خلصت.' | t:'The trial has ended.') : m.access.reason === 'subscription_ended' ? ('الاشتراك خلص.' | t:'The subscription has ended.') : ('الحساب مقفول من الإدارة.' | t:'The account was locked by the admin.') }} {{ 'المحاضرات القديمة لسه موجودة وتقدر تمسحها. لفتح الحساب كلمنا على واتساب.' | t:'Your old lectures are still here and you can delete them. To unlock the account, contact us on WhatsApp.' }}</p>
         @if (wa(); as link) { <a class="btn teal" [href]="link" target="_blank" rel="noopener">{{ 'افتح واتساب' | t:'Open WhatsApp' }}</a> }
+        @if (waNumber(); as num) { <p class="small">{{ 'رقم واتساب للتفعيل: ' | t:'WhatsApp number to unlock: ' }}<span dir="ltr">{{ num }}</span></p> }
         @else { <p class="small muted">{{ 'رقم التواصل لسه متظبطش من الإدارة. جرّب تتواصل معاهم بأي طريقة تانية.' | t:'The contact number has not been set by the admin yet. Try reaching them another way.' }}</p> }
       </section>
     }
@@ -156,6 +157,7 @@ export class HomePage implements OnInit, OnDestroy {
   mbv = mb;
   max0(n: number) { return Math.max(0, n); }
   pct = computed(() => { const s = this.api.me()?.storage; return s ? Math.min(100, Math.round(100 * s.derived_bytes / s.quota_bytes)) : 0; });
+  waNumber() { const n = (this.api.me()?.whatsapp_number ?? '').replace(/\D/g, ''); return n.length < 8 ? '' : '+' + n; }
   wa() { const n = (this.api.me()?.whatsapp_number ?? '').replace(/\D/g, ''); if (n.length < 8) return ''; return `https://wa.me/${n}?text=${encodeURIComponent('عايز أفتح حسابي في نبراس')}`; }
   busy(l: Card) { return STATUS[l.status]?.busy ?? false; }
   enLabel(l: Card) { return ({ queued: 'Queued', transcribing: 'Transcribing', converting: 'Converting to text', processing: 'Studying it', awaiting_approval: 'Waiting for admin approval', ready: 'Ready', failed: 'Failed', needs_ai: 'Waiting for AI' } as Record<string, string>)[l.status] ?? l.status; }
