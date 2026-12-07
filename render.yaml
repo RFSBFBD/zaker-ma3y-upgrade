@@ -35,6 +35,14 @@ services:
         sync: false
       - key: MSP_SECURE_COOKIES
         value: "true"
+      # The API is only reachable through the Pages /api bridge, which sets X-Forwarded-For from
+      # CF-Connecting-IP, so per-IP rate limits see the student instead of Cloudflare.
+      - key: MSP_TRUST_PROXY
+        value: "1"
+      # Required: the app refuses to start in production (secure cookies) with the built-in default.
+      # Set it in the Render dashboard BEFORE the first deploy of a build that fails closed.
+      - key: MSP_TOMBSTONE_SECRET
+        sync: false
       - key: MSP_AI_TIER
         value: "free"
       - key: MSP_MEDIA_DIR
