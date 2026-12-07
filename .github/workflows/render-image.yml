@@ -1,7 +1,7 @@
 name: api-image
-# Builds the backend image and pushes it to GitHub Container Registry (private package).
+# Builds the backend image and pushes it to Docker Hub (private repository).
 # Render runs an image-backed web service from this image, so no Git integration is needed on Render.
-# On a new image push, Render auto-deploys the service (auto-deploy watches the tag digest).
+# Secrets required: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN (Docker Hub access token with Read & Write).
 on:
   push:
     branches: [main, deploy/render-cloudflare]
@@ -20,18 +20,16 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v4
 
       - uses: docker/setup-buildx-action@v3
 
-      - name: Log in to GHCR
+      - name: Log in to Docker Hub
         uses: docker/login-action@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build and push
         uses: docker/build-push-action@v6
@@ -40,7 +38,7 @@ jobs:
           file: ./backend/Dockerfile
           push: true
           tags: |
-            ghcr.io/rfsbfbd/nebras-api:latest
-            ghcr.io/rfsbfbd/nebras-api:${{ github.sha }}
+            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/nebras-api:latest
+            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/nebras-api:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
