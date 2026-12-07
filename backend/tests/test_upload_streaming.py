@@ -56,3 +56,44 @@ def test_oversize_upload_is_refused_and_leaves_no_file(db):
         assert e.code == "file_too_large"
     assert not Path(sp.path).exists() and set(os.listdir(storage.media_dir())) == before     # the spool file is deleted on refusal
     db.rollback()
+
+
+class _Mem:
+    """A tiny async reader over bytes, so a test can spool an exact payload."""
+    def __init__(self, data: bytes): self.data, self.pos = data, 0
+    async def read(self, n: int = -1) -> bytes:
+        k = len(self.data) if n is None or n < 0 else min(n, len(self.data) - self.pos)
+        chunk = self.data[self.pos:self.pos + k]; self.pos += k
+        return chunk
+
+
+def test_reuploading_a_file_whose_lecture_was_deleted_still_gets_its_own_job(db):
+    """Real case seen in production: a lecture is deleted (uploads.lecture_id goes NULL, upload stays 'converted',
+    its convert job already exists), then the same file is uploaded again. The new lecture must get a NEW convert
+    job instead of inheriting the finished one, otherwise it sits in 'queued' forever with no job behind it."""
+    import asyncio
+    from sqlalchemy import select
+    from conftest import make_user
+    from app.models import Subject, Job, Lecture
+    u = make_user(db, phone="01277770092")
+    s = Subject(user_id=u.id, name="x"); db.add(s); db.flush()
+    data = b"%PDF-1.4\n" + b"x" * 5000
+
+    lec1, new1 = service.ingest_spooled(db, u, s.id, "first", asyncio.run(storage.spool_upload(_Mem(data), 10 ** 6)))
+    assert new1
+    db.flush()
+    first_job = db.scalar(select(Job).where(Job.payload["lecture_id"].astext == str(lec1.id)))
+    assert first_job is not None
+
+    # what the cleanup did in production: lecture deleted, its upload row kept, the convert job already finished
+    first_job.status = "done"
+    up = db.scalar(select(storage.Upload).where(storage.Upload.sha256 == storage.sha256_bytes(data)))
+    up.lecture_id, up.status = None, "converted"
+    db.delete(db.get(Lecture, lec1.id)); db.flush()
+
+    lec2, new2 = service.ingest_spooled(db, u, s.id, "second", asyncio.run(storage.spool_upload(_Mem(data), 10 ** 6)))
+    db.flush()
+    assert new2 and lec2.id != lec1.id
+    jobs = list(db.scalars(select(Job).where(Job.payload["lecture_id"].astext == str(lec2.id))))
+    assert len(jobs) == 1 and jobs[0].status == "queued", "the new lecture must have its own queued convert job"
+    db.rollback()
