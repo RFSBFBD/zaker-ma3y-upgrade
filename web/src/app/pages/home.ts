@@ -123,7 +123,7 @@ import { MySubjects } from './my-subjects';
       <aside style="display:grid;gap:1.2rem">
         <section class="card">
           <h3>{{ 'حسابك' | t:'Your account' }}</h3>
-          <p style="margin:.2rem 0"><span class="pill" [class]="'pill ' + (m.access.state === 'locked' ? 'bad' : m.access.state === 'active' ? 'ok' : 'warn')">{{ m.access.state === 'trial' ? ('تجربة' | t:'Trial') : m.access.state === 'active' ? ('مفعّل' | t:'Active') : ('مقفول' | t:'Locked') }}</span>
+          <p style="margin:.2rem 0"><span class="pill" [class]="'pill ' + (m.access.state === 'locked' ? 'bad' : (m.access.state === 'active' || m.access.state === 'admin') ? 'ok' : 'warn')">{{ m.access.state === 'trial' ? ('تجربة' | t:'Trial') : m.access.state === 'active' ? ('مفعّل' | t:'Active') : m.access.state === 'admin' ? ('إدارة' | t:'Admin') : ('مقفول' | t:'Locked') }}</span>
             @if (m.access.days_left !== null && m.access.state !== 'locked') { <span class="small muted"> {{ 'باقي' | t:'Left:' }} {{ m.access.days_left }} {{ 'يوم' | t:'days' }}</span> }</p>
           <p class="small muted" style="margin:.4rem 0 0">{{ m.user.faculty | t:(m.user.faculty_id === 'other-medical' ? undefined : EN[m.user.faculty_id]) }} · {{ 'الفرقة' | t:'Year' }} {{ m.user.level }}</p>
         </section>

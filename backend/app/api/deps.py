@@ -26,6 +26,22 @@ def get_db() -> Iterator[Session]:
 
 
 def client_ip(request: Request) -> str:
+    """The real client address.
+
+    Behind Cloudflare -> Render (and behind the bundled nginx locally) the socket peer is a proxy, so every
+    IP-based rate limit would be shared by all students: one busy hour of logins locks everybody out and one
+    attacker can trip it. Cloudflare writes CF-Connecting-IP for the original client and our Pages bridge
+    overwrites X-Forwarded-For from it, so both are read only when MSP_TRUST_PROXY is on; the last
+    X-Forwarded-For hop is the one our own proxy appended. Otherwise the socket peer is the answer.
+    """
+    if get_settings().trust_proxy:
+        cf = (request.headers.get("cf-connecting-ip") or "").strip()
+        if cf:
+            return cf[:64]
+        xff = request.headers.get("x-forwarded-for", "")
+        last = xff.split(",")[-1].strip()
+        if last:
+            return last[:64]
     return request.client.host if request.client else "unknown"
 
 

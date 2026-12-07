@@ -19,6 +19,7 @@ services:
     environment: &appenv
       MSP_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-msp}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-msp}
       MSP_SECURE_COOKIES: ${MSP_SECURE_COOKIES:-false}
+      MSP_TOMBSTONE_SECRET: ${MSP_TOMBSTONE_SECRET:-dev-only-not-a-secret}
       MSP_CORS_ORIGINS: ${MSP_CORS_ORIGINS:-http://localhost:8080}
       MSP_AI_TIER: ${MSP_AI_TIER:-free}
       MSP_GEMINI_API_KEY: ${MSP_GEMINI_API_KEY:-}

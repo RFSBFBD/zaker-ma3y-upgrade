@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-smoke-test-pw}" WEB_PORT="${WEB_PORT:-18080}"
+# production mode (secure cookies) refuses the default tombstone secret, so the smoke test supplies a throwaway one
+export MSP_TOMBSTONE_SECRET="${MSP_TOMBSTONE_SECRET:-smoke-test-tombstone-secret-0123456789}"
 C="docker compose -f docker-compose.yml -f docker-compose.prod.yml"
 $C up -d --build
 trap '$C logs --no-color --tail=40; $C down -v' EXIT

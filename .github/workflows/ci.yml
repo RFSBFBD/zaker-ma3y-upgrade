@@ -24,6 +24,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: "22", cache: npm, cache-dependency-path: web/package-lock.json}
       - run: cd web && npm ci && npx ng test --watch=false && npx ng build
+      # the /api bridge function is plain JS: no build step covers it
+      - run: node --test web/tests/bridge.test.mjs
   containers:
     runs-on: ubuntu-latest
     timeout-minutes: 20
