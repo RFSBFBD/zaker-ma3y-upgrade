@@ -17,7 +17,9 @@ export const onRequest = async (context) => {
   // API_ORIGIN still wins everywhere.
   const PREVIEW_FALLBACK_ORIGIN = 'https://nibras-api-thpw.onrender.com';
   const host = new URL(context.request.url).hostname;
-  const isPreview = host.endsWith('.pages.dev') && host !== 'nebras-9d6.pages.dev';
+  // Only this project's own branch previews (<branch>.nebras-9d6.pages.dev), never any other *.pages.dev site
+  // and never the main site itself.
+  const isPreview = host.endsWith('.nebras-9d6.pages.dev') && host !== 'nebras-9d6.pages.dev';
   const origin = (context.env.API_ORIGIN || (isPreview ? PREVIEW_FALLBACK_ORIGIN : '')).replace(/\/+$/, '');
   if (!origin) {
     return new Response(

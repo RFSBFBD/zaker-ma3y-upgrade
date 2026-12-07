@@ -58,3 +58,25 @@ test('missing API_ORIGIN fails loudly instead of proxying nowhere', async () => 
   assert.equal(res.status, 500);
   assert.match(await res.text(), /api_origin_missing/);
 });
+
+test('a branch preview without API_ORIGIN falls back to the production API', async () => {
+  const calls = stubFetch();
+  const res = await onRequest(ctx({ url: 'https://feat-design-identity-2.nebras-9d6.pages.dev/api/health', env: {} }));
+  assert.equal(res.status, 200);
+  assert.equal(calls[0].url, 'https://nibras-api-thpw.onrender.com/api/health');
+});
+
+test('the main site never falls back, and neither does another pages.dev site', async () => {
+  for (const host of ['nebras-9d6.pages.dev', 'someone-else.pages.dev']) {
+    const calls = stubFetch();
+    const res = await onRequest(ctx({ url: `https://${host}/api/health`, env: {} }));
+    assert.equal(res.status, 500, host);
+    assert.equal(calls.length, 0, host);
+  }
+});
+
+test('an explicit API_ORIGIN still wins on a preview', async () => {
+  const calls = stubFetch();
+  await onRequest(ctx({ url: 'https://feat-x.nebras-9d6.pages.dev/api/health', env: { API_ORIGIN: 'https://staging.example.com' } }));
+  assert.equal(calls[0].url, 'https://staging.example.com/api/health');
+});
