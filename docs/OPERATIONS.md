@@ -20,7 +20,7 @@
 
 ## Moving to a VPS later (not done, not tested on a server)
 Hosting is postponed; testing runs on the owner's machine. The stack is already containerised, so a VPS move should be:
-1. Install Docker and Docker Compose on the VPS, clone the repo, copy `.env.example` to `.env`, set strong `POSTGRES_PASSWORD` and `MSP_SECRET_KEY`, and `MSP_CORS_ORIGINS` to the real https origin.
+1. Install Docker and Docker Compose on the VPS, clone the repo, copy `.env.example` to `.env`, set strong `POSTGRES_PASSWORD`, `MSP_SECRET_KEY` and `MSP_TOMBSTONE_SECRET` (the stack refuses to start without the last two), and `MSP_CORS_ORIGINS` to the real https origin.
 2. Set `MSP_SECURE_COOKIES=true`. Run `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`.
 3. Put a reverse proxy with HTTPS (for example Caddy or nginx with Let's Encrypt) in front. HTTPS is not set up in this repo.
 4. Back up the Postgres volume and the uploads volume yourself; no backup job exists yet.

@@ -16,8 +16,8 @@ class Settings(BaseSettings):
     cloudflare_api_token: str | None = None
     cloudflare_account_id: str | None = None
     cloudflare_model: str = "@cf/openai/gpt-oss-120b"
-    # LAUNCH BLOCKER: must be set to a long random secret in prod. The retention policy itself is an undecided product/privacy choice.
-    tombstone_secret: str = "dev-only-not-a-secret"
+    # Required (MSP_TOMBSTONE_SECRET). No default: a shared dev value would make deleted-number tombstones guessable.
+    tombstone_secret: str = ""
     ai_tier: str = "free"  # "free" | "paid": the free tier may be used by Google to improve products.
 
 

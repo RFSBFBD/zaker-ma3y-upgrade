@@ -106,7 +106,10 @@ def tombstone_key(phone: str) -> str:
     # Keyed (HMAC) so the small phone-number space cannot be brute-forced from a database leak alone.
     import hmac, hashlib
     from ..core.config import Settings
-    key = Settings().tombstone_secret.encode()
+    secret = Settings().tombstone_secret
+    if not secret:
+        raise RuntimeError("MSP_TOMBSTONE_SECRET is not set")
+    key = secret.encode()
     return "d:" + hmac.new(key, phone.encode(), hashlib.sha256).hexdigest()[:16]
 
 

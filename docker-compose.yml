@@ -22,6 +22,8 @@ services:
       MSP_CORS_ORIGINS: ${MSP_CORS_ORIGINS:-http://localhost:8080}
       MSP_AI_TIER: ${MSP_AI_TIER:-free}
       MSP_GEMINI_API_KEY: ${MSP_GEMINI_API_KEY:-}
+      MSP_SECRET_KEY: ${MSP_SECRET_KEY:?set MSP_SECRET_KEY in .env (min 16 chars)}
+      MSP_TOMBSTONE_SECRET: ${MSP_TOMBSTONE_SECRET:?set MSP_TOMBSTONE_SECRET in .env (long random)}
     depends_on: {db: {condition: service_healthy}}
     restart: "no"
   api:

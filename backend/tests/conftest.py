@@ -1,7 +1,10 @@
 from __future__ import annotations
 import json
+import os
 import tempfile
 import pytest
+
+os.environ.setdefault("MSP_TOMBSTONE_SECRET", "test-only-tombstone-secret")
 import pgserver
 from sqlalchemy import text
 
