@@ -10,11 +10,11 @@ from conftest import make_user
 from test_library import login
 
 
-def _entries(db, user, n, minutes_ago: int = 0, kind: str = "question") -> None:
+def _entries(db, user, n, minutes_ago: int = 0, kind: str = "question", source: str = "user") -> None:
     now = datetime.now(timezone.utc)
     for i in range(n):
-        db.add(LedgerEntry(user_id=user.id, kind=kind, units=1, cost_usd=0.0, idem_key=f"cap:{user.id}:{minutes_ago}:{i}",
-                           status="done", created_at=now - timedelta(minutes=minutes_ago)))
+        db.add(LedgerEntry(user_id=user.id, kind=kind, units=1, cost_usd=0.0, idem_key=f"cap:{user.id}:{minutes_ago}:{source}:{i}",
+                           status="done", created_at=now - timedelta(minutes=minutes_ago), source=source))
     db.commit()
 
 
@@ -82,3 +82,60 @@ def test_a_student_cannot_touch_the_switch(db):
     make_user(db, phone="01241000011")
     sc, sh = login("01241000011")
     assert sc.post("/api/admin/ai/emergency", json={"off": True}, headers=sh).status_code == 403
+
+
+def _cap(db, value: int) -> None:
+    from app.core.settings_store import set_setting
+    set_setting(db, "ai_hourly_requests_per_student", str(value))
+    db.commit()
+
+
+def test_processing_a_lecture_does_not_eat_the_students_hourly_allowance(db):
+    """A student uploads a lecture (study_pack = background model calls) and then asks questions. The background
+    calls are the platform's work: with a cap of 2 the student still gets both questions."""
+    u = make_user(db, phone="01241000010")
+    _cap(db, 2)
+    _entries(db, u, 5, kind="process", source="background")
+    assert budget.reserve(db, u, "question", 1, 0.0, "cap:bg1").ok is True
+    assert budget.reserve(db, u, "question", 1, 0.0, "cap:bg2").ok is True
+    r = budget.reserve(db, u, "question", 1, 0.0, "cap:bg3")
+    assert r.ok is False and r.reason == "hourly_requests"
+
+
+def test_the_students_own_calls_still_count(db):
+    u = make_user(db, phone="01241000011")
+    _cap(db, 2)
+    _entries(db, u, 2)
+    r = budget.reserve(db, u, "question", 1, 0.0, "cap:own1")
+    assert r.ok is False and r.reason == "hourly_requests"
+
+
+def test_a_reservation_records_who_asked(db):
+    u = make_user(db, phone="01241000012")
+    r = budget.reserve(db, u, "process", 1, 0.0, "cap:src1", source="background")
+    assert r.ok is True
+    row = db.scalar(select(LedgerEntry).where(LedgerEntry.id == r.id))
+    assert row is not None and row.source == "background"
+
+
+def test_a_cap_answers_429_and_a_broken_step_still_answers_422(db):
+    from fastapi import HTTPException
+    from app.api.student import _run_failed
+
+    u = make_user(db, phone="01241000013")
+
+    class Run:
+        def __init__(self, error: str):
+            self.error, self.lecture_id = error, None
+
+    try:
+        _run_failed(db, u, Run("hourly_requests"))
+        assert False, "should have raised"
+    except HTTPException as e:
+        assert e.status_code == 429 and e.detail["code"] == "hourly_requests"
+        assert e.detail["message"] == budget.REASON_AR["hourly_requests"]
+    try:
+        _run_failed(db, u, Run("bad_response_shape"))
+        assert False, "should have raised"
+    except HTTPException as e:
+        assert e.status_code == 422
