@@ -1,0 +1,12 @@
+# Keeps the free Render service awake: a Free web service sleeps after 15 minutes without inbound
+# traffic, and the worker (queue, cleanup, conversions) sleeps with it. Every 10 minutes is well
+# inside the Workers Free allowance (100,000 requests a day).
+name = "nibras-keepalive"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[triggers]
+crons = ["*/10 * * * *"]
+
+[vars]
+HEALTH_URL = "https://CHANGE-ME.onrender.com/api/health"

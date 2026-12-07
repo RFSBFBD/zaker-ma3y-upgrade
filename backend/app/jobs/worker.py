@@ -1,5 +1,6 @@
 from __future__ import annotations
 import logging
+import os
 import signal
 import time
 from sqlalchemy.orm import Session
@@ -8,9 +9,13 @@ from ..core.db import new_session
 from ..lectures import service, storage
 from ..orchestration.provider import AiProvider, get_provider
 from ..orchestration import registry
-from . import queue
+from . import queue, wake
 
 log = logging.getLogger("worker")
+
+# Set when a failed job is waiting for its retry: the worker wakes exactly then instead of
+# waiting for the next (long) idle poll.
+_RETRY_AT: list[float] = []
 
 
 def _log_job_failure(db: Session, job) -> None:
@@ -43,15 +48,31 @@ def run_once(db: Session, provider: AiProvider | None) -> bool:
         db.rollback()
         log.warning("job %s failed: %s", job.id, e)
         queue.fail(db, job, type(e).__name__ + ":" + str(e))
+        if job.status != "failed" and job.run_after is not None:
+            _RETRY_AT.clear()
+            _RETRY_AT.append(job.run_after.timestamp())
         if job.status == "failed":
             _log_job_failure(db, job)
     return True
 
 
-def main(poll_seconds: float = 2.0, cleanup_every: int = 300) -> None:  # pragma: no cover - process entry point
+def _env_seconds(name: str, default: float) -> float:
+    try:
+        value = float(os.environ.get(name) or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def main(poll_seconds: float | None = None, cleanup_every: int = 300) -> None:  # pragma: no cover - process entry point
+    # How long the worker may wait before it asks the database for work again. A short interval keeps a
+    # scale-to-zero Postgres awake around the clock and burns its monthly compute allowance, so the default
+    # is long and new jobs arrive through the wake file instead (see app/jobs/wake.py).
+    poll = poll_seconds if poll_seconds is not None else _env_seconds("MSP_WORKER_POLL_SECONDS", 900.0)
     logging.basicConfig(level=logging.INFO)
     provider = get_provider()
     log.info("worker started; AI provider: %s", provider.name if provider else "NOT CONNECTED")
+    log.info("idle poll %ss; wake file %s", int(poll), wake.wake_path())
     last_cleanup = 0.0
     stop = {"now": False}
 
@@ -73,8 +94,13 @@ def main(poll_seconds: float = 2.0, cleanup_every: int = 300) -> None:  # pragma
             busy = run_once(db, registry.resolve(db, "summary") or provider)   # admin changes apply to the next job, no restart
         finally:
             db.close()
-        if not busy and not stop["now"]:
-            time.sleep(poll_seconds)
+        if busy or stop["now"]:
+            continue
+        delay = poll
+        if _RETRY_AT:
+            delay = max(1.0, min(delay, _RETRY_AT[0] - time.time()))
+            _RETRY_AT.clear()
+        wake.wait(delay, stop)
     log.info("worker stopped cleanly")
 
 
