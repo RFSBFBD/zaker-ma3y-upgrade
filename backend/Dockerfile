@@ -7,6 +7,7 @@ COPY app ./app
 RUN pip install .
 COPY alembic.ini ./
 COPY migrations ./migrations
+COPY render-start.sh ./
 RUN useradd --system --uid 10001 --home /srv app && mkdir -p /data/media && chown -R app /data /srv
 USER 10001
 ENV MSP_MEDIA_DIR=/data/media

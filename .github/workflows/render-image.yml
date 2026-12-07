@@ -1,0 +1,44 @@
+name: api-image
+# Builds the backend image and pushes it to Docker Hub (private repository).
+# Render runs an image-backed web service from this image, so no Git integration is needed on Render.
+# Secrets required: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN (Docker Hub access token with Read & Write).
+on:
+  push:
+    branches: [main, deploy/render-cloudflare]
+    paths:
+      - "backend/**"
+      - ".github/workflows/render-image.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: api-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: true
+          tags: |
+            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/nebras-api:latest
+            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/nebras-api:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

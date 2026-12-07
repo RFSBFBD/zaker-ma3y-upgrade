@@ -1,0 +1,41 @@
+name: pages
+# Builds the Angular front end and deploys it to Cloudflare Pages (Direct Upload project "nebras").
+# Runs on every push to the deploy branch, and by hand from the Actions tab.
+# Secrets required: CLOUDFLARE_API_TOKEN (Pages:Edit), CLOUDFLARE_ACCOUNT_ID.
+# Free tier only: Pages builds and deployments cost nothing on the Free plan.
+on:
+  push:
+    branches: [main, deploy/render-cloudflare]
+    paths:
+      - "web/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build
+        run: cd web && npm ci && npx ng build
+
+      # Every deploy goes to the production branch so the site stays on <project>.pages.dev.
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: web
+          command: pages deploy dist/web/browser --project-name=nebras --branch=main --commit-dirty=true
