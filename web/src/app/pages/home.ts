@@ -156,7 +156,7 @@ export class HomePage implements OnInit, OnDestroy {
   mbv = mb;
   max0(n: number) { return Math.max(0, n); }
   pct = computed(() => { const s = this.api.me()?.storage; return s ? Math.min(100, Math.round(100 * s.derived_bytes / s.quota_bytes)) : 0; });
-  wa() { const n = (this.api.me()?.whatsapp_number ?? '').replace(/\D/g, ''); if (n.length < 8) return ''; return `https://wa.me/${n}?text=${encodeURIComponent('عايز أفتح حسابي في نبراس')}`; }
+  wa() { const n = (this.api.me()?.whatsapp_number ?? '').replace(/\D/g, ''); if (n.length < 8) return ''; return `https://wa.me/${n}?text=${encodeURIComponent('عايز أفتح حسابي في ذاكر معي')}`; }
   busy(l: Card) { return STATUS[l.status]?.busy ?? false; }
   enLabel(l: Card) { return ({ queued: 'Queued', transcribing: 'Transcribing', converting: 'Converting to text', processing: 'Studying it', awaiting_approval: 'Waiting for admin approval', ready: 'Ready', failed: 'Failed', needs_ai: 'Waiting for AI' } as Record<string, string>)[l.status] ?? l.status; }
   label(l: Card) { return STATUS[l.status]?.label ?? l.status; }

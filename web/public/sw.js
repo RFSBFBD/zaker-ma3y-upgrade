@@ -1,6 +1,6 @@
-/* Nibras push notifications. Shows the short generic text sent by the server and opens the app on tap. No caching, no offline logic. */
+/* Zaker Ma'aya push notifications. Shows the short generic text sent by the server and opens the app on tap. No caching, no offline logic. */
 self.addEventListener('push', (event) => {
-  let d = { title: 'نبراس', body: '', url: '/' };
+  let d = { title: 'ذاكر معي', body: '', url: '/' };
   try { d = { ...d, ...event.data.json() }; } catch (e) { /* keep the defaults */ }
   event.waitUntil(self.registration.showNotification(d.title, { body: d.body, icon: '/favicon.ico', dir: 'rtl', lang: 'ar', data: { url: d.url } }));
 });

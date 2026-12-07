@@ -33,4 +33,4 @@ def notify(db: Session, user_id: int, text: str, push: bool = True) -> None:
     db.flush()
     if push:
         from .push import push_user
-        push_user(db, user_id, "نبراس", text)
+        push_user(db, user_id, "ذاكر معي", text)

@@ -1,4 +1,4 @@
-# نبراس (Nibras) - med-study-platform
+# ذاكر معي (Zaker Ma'aya) - med-study-platform
 
 Post-recording AI study platform for medical faculties. Working name, no trademark check done.
 

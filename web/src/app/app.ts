@@ -9,7 +9,7 @@ import { Prefs, T } from './i18n';
   imports: [RouterOutlet, RouterLink, Logo, T],
   template: `
     <header class="top">
-      <a routerLink="/" class="brand" aria-label="نبراس"><nb-logo [size]="34" /><b>{{ 'نبراس' | t:'Nibras' }}</b></a>
+      <a routerLink="/" class="brand" aria-label="ذاكر معي"><nb-logo [size]="34" /><b>{{ 'ذاكر معي' | t:"Zaker Ma'aya" }}</b></a>
       <span class="grow"></span>
       <button class="btn ghost small" (click)="prefs.setLang(prefs.lang() === 'ar' ? 'en' : 'ar')" [attr.aria-label]="'تغيير اللغة' | t:'Change language'">{{ prefs.lang() === 'ar' ? 'English' : 'عربي' }}</button>
       <select class="theme" [value]="prefs.theme()" (change)="prefs.setTheme($any($event.target).value)" [attr.aria-label]="'شكل الواجهة' | t:'Theme'">
@@ -30,7 +30,7 @@ import { Prefs, T } from './i18n';
       }
     </header>
     <main><router-outlet /></main>
-    <footer class="foot muted small">{{ 'نبراس أداة مذاكرة بالذكاء الاصطناعي. مش دكتور ومش بديل عن المراجع. راجع المعلومة الطبية من مصدرك قبل ما تعتمد عليها.' | t:'Nibras is an AI study tool. It is not a doctor and not a substitute for references. Check medical facts against your own sources before relying on them.' }}</footer>
+    <footer class="foot muted small">{{ 'ذاكر معي أداة مذاكرة بالذكاء الاصطناعي. مش دكتور ومش بديل عن المراجع. راجع المعلومة الطبية من مصدرك قبل ما تعتمد عليها.' | t:"Zaker Ma'aya is an AI study tool. It is not a doctor and not a substitute for references. Check medical facts against your own sources before relying on them." }}</footer>
   `,
   styles: [`
     .top{display:flex;align-items:center;gap:.8rem;padding:.7rem clamp(1rem,4vw,2.5rem);position:sticky;top:0;z-index:5;
