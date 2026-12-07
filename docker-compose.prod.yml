@@ -4,7 +4,7 @@ services:
     read_only: true
     tmpfs: [/tmp]
     deploy: {resources: {limits: {memory: 512m}}}
-    environment: {MSP_SECURE_COOKIES: "true", MSP_TRUST_PROXY: "true"}  # api is only reachable through nginx; set MSP_TOMBSTONE_SECRET (24+ random chars) in .env
+    environment: {MSP_SECURE_COOKIES: "true", MSP_TRUST_PROXY: "true", MSP_PROXY_CLIENT_HEADER: "X-Forwarded-For"}  # api is only reachable through nginx (which sets X-Forwarded-For to the real peer); set MSP_TOMBSTONE_SECRET (24+ random chars) in .env
   worker:
     read_only: true
     tmpfs: [/tmp]

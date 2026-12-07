@@ -7,8 +7,12 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg2://postgres:postgres@localhost:5432/msp"
     secure_cookies: bool = False
-    # True only when the API is reachable ONLY through the bundled nginx (which overwrites X-Forwarded-For with the real peer).
+    # True only when every request reaches the API through the deployment's own proxy: Cloudflare in front of Render
+    # (the Pages function forwards the CF-Connecting-IP that Cloudflare sets), or the bundled nginx.
     trust_proxy: bool = False
+    # The one header that carries the real client address when trust_proxy is on. Cloudflare sets CF-Connecting-IP; the
+    # bundled nginx overwrites X-Forwarded-For with the real peer, so docker-compose.prod sets this to X-Forwarded-For.
+    proxy_client_header: str = "cf-connecting-ip"
     media_dir: str = "data/media"
     cors_origins: str = "http://localhost:5173"
     # Provider key. Absent => the app reports "AI not connected" and never fabricates output.

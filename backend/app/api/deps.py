@@ -1,5 +1,6 @@
 from __future__ import annotations
 import hmac
+import ipaddress
 from typing import Iterator
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -26,14 +27,20 @@ def get_db() -> Iterator[Session]:
 
 
 def client_ip(request: Request) -> str:
-    """The real client address. Behind the bundled nginx the socket peer is always the proxy, which would make every
-    IP-based rate limit global (one attacker locks everyone out). nginx overwrites X-Forwarded-For with the real peer,
-    so it is trusted only when MSP_TRUST_PROXY is on."""
-    if get_settings().trust_proxy:
-        xff = request.headers.get("x-forwarded-for", "")
-        last = xff.split(",")[-1].strip()
-        if last:
-            return last[:64]
+    """The client address for IP-based rate limits.
+
+    Behind a proxy the socket peer is the proxy, so every limit would become global (one attacker locks everyone out).
+    With MSP_TRUST_PROXY on, the address comes only from proxy_client_header (CF-Connecting-IP on the Cloudflare-to-Render
+    path), and only if it is a single valid IP. Any other forwarded header, such as X-Forwarded-For, is ignored, so a client
+    cannot pick its own address by sending it. When trust is on but the header is missing or invalid, the answer is a fixed
+    "unknown" bucket and never the socket peer, because the peer can also be taken from a client-sent forwarded header."""
+    s = get_settings()
+    if s.trust_proxy:
+        raw = request.headers.get(s.proxy_client_header, "").strip()
+        try:
+            return str(ipaddress.ip_address(raw))
+        except ValueError:
+            return "unknown"
     return request.client.host if request.client else "unknown"
 
 
