@@ -11,7 +11,14 @@ const HOP_BY_HOP = new Set([
 ]);
 
 export const onRequest = async (context) => {
-  const origin = (context.env.API_ORIGIN || '').replace(/\/+$/, '');
+  // Preview builds of a branch (<branch>.nebras-9d6.pages.dev) deploy this same bridge, but the project's
+  // API_ORIGIN variable is set for the production environment only, so every preview answered 500 and nobody
+  // could sign in there. Previews fall back to the production API; the main site never does, and an explicit
+  // API_ORIGIN still wins everywhere.
+  const PREVIEW_FALLBACK_ORIGIN = 'https://nibras-api-thpw.onrender.com';
+  const host = new URL(context.request.url).hostname;
+  const isPreview = host.endsWith('.pages.dev') && host !== 'nebras-9d6.pages.dev';
+  const origin = (context.env.API_ORIGIN || (isPreview ? PREVIEW_FALLBACK_ORIGIN : '')).replace(/\/+$/, '');
   if (!origin) {
     return new Response(
       JSON.stringify({ detail: { code: 'api_origin_missing', message: 'API_ORIGIN is not set for this Pages project.' } }),
