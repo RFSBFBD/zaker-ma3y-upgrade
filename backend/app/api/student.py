@@ -9,6 +9,7 @@ from ..core.security import rate_limit
 from ..core.settings_store import get_num
 from ..lectures import service, storage
 from ..core.errorlog import FRIENDLY, SYSTEM_CODES, log_error
+from ..orchestration import budget as budget_caps
 from ..models import ChatMessage, Job, Lecture, Subject, Upload, User
 from ..orchestration import budget
 from ..orchestration.agent import run_goal
@@ -54,7 +55,9 @@ def _run_failed(db: Session, user: User, run) -> None:
     if (run.error or "") in SYSTEM_CODES:
         log_error(db, user.id, "ai", run.error, "agent run failed", getattr(run, "lecture_id", None))
         db.commit()
-    raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", FRIENDLY)})
+    # A usage cap means "too many requests", not a bad request: 429 with the same body the client already reads.
+    status = 429 if (run.error or "") in budget_caps.CAP_CODES else 422
+    raise HTTPException(status, {"code": run.error, "message": ERROR_AR.get(run.error or "", FRIENDLY)})
 
 
 def lecture_card(db: Session, lec: Lecture) -> dict:
