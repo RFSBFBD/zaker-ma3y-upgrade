@@ -1,0 +1,45 @@
+# Render blueprint for «نبراس».
+#
+# One Free web service runs the API and the worker in the same container: the queue hands a job's
+# uploaded file to the worker through /data/media, and a Free instance is a single service with an
+# ephemeral filesystem and no pre-deploy command. Everything permanent lives in Postgres (lecture
+# text, packs, note images, library assets), so an ephemeral disk only loses uploads that are still
+# being converted.
+#
+# Free instance limits that shape this file: 0.1 CPU / 512 MB, 750 instance hours per workspace per
+# month, and the service sleeps after 15 minutes without inbound traffic (the keep-alive cron in
+# infra/keepalive keeps it awake, which is what spends those 750 hours).
+services:
+  - type: web
+    name: nibras
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: sh render-start.sh
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: MSP_DATABASE_URL
+        sync: false
+      - key: MSP_SECRET_KEY
+        sync: false
+      - key: MSP_CORS_ORIGINS
+        sync: false
+      - key: NIBRAS_CONTACT
+        sync: false
+      - key: MSP_ADMIN_PHONE
+        sync: false
+      - key: MSP_ADMIN_PASSWORD
+        sync: false
+      - key: MSP_SECURE_COOKIES
+        value: "true"
+      - key: MSP_AI_TIER
+        value: "free"
+      - key: MSP_MEDIA_DIR
+        value: /data/media
+      # Long idle poll so a scale-to-zero Postgres (Neon Free) can actually suspend; new jobs arrive
+      # through the wake file in the media directory and start in about a second.
+      - key: MSP_WORKER_POLL_SECONDS
+        value: "900"

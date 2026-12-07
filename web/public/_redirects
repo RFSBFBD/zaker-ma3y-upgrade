@@ -1,0 +1,3 @@
+# The app routes on Arabic paths (/محاضرة/3 ...), so every unknown path has to serve the shell.
+# Pages Functions run before this file, so /api/* still reaches the API bridge.
+/*  /index.html  200
