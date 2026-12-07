@@ -65,6 +65,14 @@ const LABELS: Record<string, string> = {
         <button class="btn small ghost" (click)="resolveReq(r.id, 'dismissed')">{{ 'تجاهل' | t:'Dismiss' }}</button></div>
     }
   </section>}
+  <section class="card"><h2>{{ 'تحليل الرحلة (أرقام بس)' | t:'Journey counts (numbers only)' }}</h2>
+    @if (an(); as a) {
+      <table class="small"><tr><th>{{ 'الخطوة' | t:'Step' }}</th><th>{{ 'وصلوا لها' | t:'Reached' }}</th><th>{{ 'وقفوا عندها' | t:'Stopped here' }}</th></tr>
+      @for (s of a.steps; track s.step) { <tr><td>{{ labelOf(s.step)[0] | t:labelOf(s.step)[1] }}</td><td>{{ s.reached }}</td><td>{{ s.stopped_here }}</td></tr> }</table>
+      <p class="small muted">{{ 'آخر ' | t:'Last ' }}{{ a.days }} {{ 'يوم، عدد كل يوم' | t:'days, count per day' }}</p>
+      @for (d of a.per_day; track d.day + d.step) { <div class="small">{{ d.day }} · {{ labelOf(d.step)[0] | t:labelOf(d.step)[1] }}: {{ d.count }}</div> }
+    }
+  </section>
   <section class="card"><h2>{{ 'الطلبة' | t:'Students' }}</h2>
     @for (u of users(); track u.id) {
       <div class="item">
@@ -173,7 +181,16 @@ export class AdminPage implements OnInit {
   qreqs = signal<{ id: number; name: string; phone: string; note: string }[]>([]);
   async loadReqs() { try { this.qreqs.set(await this.api.admin('GET', '/quota-requests')); } catch { /* keep */ } }
   async resolveReq(id: number, a: string) { try { await this.api.admin('POST', `/quota-requests/${id}/${a}`); } catch { /* ignore */ } await this.loadReqs(); }
-  async ngOnInit() { await this.load(); await this.loadReqs(); }
+  an = signal<any>(null);
+  async loadAn() { try { this.an.set(await this.api.admin('GET', '/analytics')); } catch { /* keep */ } }
+  labelOf(step: string): [string, string] {
+    const names: Record<string, [string, string]> = {
+      signup: ['التسجيل', 'Sign-up'], upload: ['أول رفع', 'First upload'], summary: ['الملخص', 'Summary'], qa: ['الأسئلة', 'Q&A'],
+      quiz: ['الاختبار', 'Quiz'], cards: ['الكروت', 'Cards'], plan: ['الخطة', 'Plan'], lock_screen: ['شاشة القفل', 'Lock screen'],
+    };
+    return names[step] ?? [step, step];
+  }
+  async ngOnInit() { await this.load(); await this.loadReqs(); await this.loadAn(); }
   async load() {
     try {
       const o: any = await this.api.admin('GET', '/overview'); this.ov.set(o);

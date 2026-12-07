@@ -79,3 +79,18 @@ describe('Admin library', () => {
     expect(page.err()).toContain('مش مسموح');
   });
 });
+
+describe('Admin journey counts', () => {
+  it('shows counts only, never a name, phone or email', async () => {
+    const { Api } = await import('../api');
+    const { vi } = await import('vitest');
+    const api = TestBed.inject(Api);
+    vi.spyOn(api, 'admin').mockImplementation((async (_m: string, path: string) =>
+      path === '/analytics' ? { steps: [{ step: 'signup', reached: 3, stopped_here: 1 }], per_day: [{ day: '2026-12-07', step: 'signup', count: 3 }], since: '2026-11-08', days: 30 } : []) as any);
+    const page = TestBed.runInInjectionContext(() => new AdminPage());
+    await page.loadAn();
+    expect(page.an().steps[0].reached).toBe(3);
+    expect(page.labelOf('lock_screen')).toEqual(['شاشة القفل', 'Lock screen']);
+    expect(JSON.stringify(page.an())).not.toMatch(/@|\d{11}/);
+  });
+});
