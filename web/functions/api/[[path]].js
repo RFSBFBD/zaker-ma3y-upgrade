@@ -24,6 +24,12 @@ export const onRequest = async (context) => {
     if (!HOP_BY_HOP.has(key.toLowerCase())) headers.set(key, value);
   });
   headers.set('x-forwarded-host', url.host);
+  // The API trusts the last X-Forwarded-For hop (MSP_TRUST_PROXY), so the value has to come from Cloudflare's
+  // own view of the client. A client-supplied X-Forwarded-For is overwritten: otherwise anyone could choose
+  // their own rate-limit key and get unlimited login attempts.
+  const clientIp = context.request.headers.get('cf-connecting-ip') || '';
+  headers.delete('x-forwarded-for');
+  if (clientIp) headers.set('x-forwarded-for', clientIp);
 
   const method = context.request.method;
   const hasBody = method !== 'GET' && method !== 'HEAD';

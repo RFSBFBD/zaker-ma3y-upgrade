@@ -21,7 +21,10 @@ python -m app.jobs.worker &
 worker=$!
 
 echo "[start] api on :$PORT"
-uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --proxy-headers --forwarded-allow-ips='*' &
+# --proxy-headers keeps uvicorn's default of trusting X-Forwarded-For only from 127.0.0.1, so a caller
+# who reaches the service directly cannot pick the socket address that per-IP rate limits use. The
+# Pages bridge sets X-Forwarded-For from CF-Connecting-IP and MSP_TRUST_PROXY makes the app read it.
+uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --proxy-headers &
 api=$!
 
 # Both children get the shutdown signal, so the worker finishes its current job instead of being cut.

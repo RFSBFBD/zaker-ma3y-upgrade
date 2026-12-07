@@ -36,6 +36,8 @@ Target setup: the Angular build on **Cloudflare Pages**, the FastAPI service and
 | `NIBRAS_CONTACT` | no | Email or site URL sent to Wikipedia in the User-Agent of the free web lookup | deployer |
 | `MSP_ADMIN_PHONE` | no | Phone of the first admin (01XXXXXXXXX) | deployer |
 | `MSP_ADMIN_PASSWORD` | yes | 12+ chars, used only while no admin exists | deployer, generated |
+| `MSP_TRUST_PROXY` | no | `1` — the app reads the last `X-Forwarded-For` hop, which the Pages bridge sets from `CF-Connecting-IP`. Without it every request looks like it comes from Cloudflare, so one busy hour of logins trips the per-IP limit for everybody | blueprint |
+| `MSP_TOMBSTONE_SECRET` | yes | 24+ random characters; HMAC key for the deleted-account tombstone. The app **refuses to start** in production (secure cookies) with the built-in default, so set it **before** deploying a build that contains the check | deployer, generated |
 | `MSP_AI_TIER` | no | `free` | blueprint |
 | `MSP_MEDIA_DIR` | no | `/data/media` | blueprint |
 | `MSP_WORKER_POLL_SECONDS` | no | Idle poll in seconds, default `900` | blueprint |
@@ -78,6 +80,17 @@ them in «إدارة الذكاء الاصطناعي», where they are encrypted
   Free (500 MB, pauses after a week of inactivity — the worker prevents that).
 - **Cheapest paid step up**: Render Starter web service $7/month (0.5 CPU / 512 MB) and a $0.25/GB
   disk; or Neon Launch / Supabase Pro when storage or compute becomes the limit.
+
+## Rate limits behind the bridge
+
+The browser only talks to the Pages origin, so every API request arrives from Cloudflare. The bridge sets
+`X-Forwarded-For` from `CF-Connecting-IP` and overwrites any value the browser sent; `MSP_TRUST_PROXY=1` makes
+the app read that hop. `render-start.sh` starts uvicorn with `--proxy-headers` and **no** `--forwarded-allow-ips`,
+so a caller who reaches the Render URL directly cannot choose its own rate-limit key.
+
+Known residual: the Render URL is public, so a direct caller can still rotate a forged `X-Forwarded-For` and get
+a fresh per-IP bucket. The per-phone login limit (8 per 10 minutes) is unaffected. Closing it needs a shared
+secret header between the bridge and the API, or an IP allowlist on a paid Render plan.
 
 ## Verifying a deployment
 
