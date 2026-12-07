@@ -173,3 +173,25 @@ def test_purge_only_erases_accounts_past_15_days_and_cannot_be_restored_after(db
     db.commit()
     ca, ha = login("01200000102")
     assert ca.post(f"/api/admin/users/{u.id}/restore", headers=ha).status_code == 409
+
+def test_purge_erases_notifications_push_devices_reset_codes_and_error_log(db):
+    """Erasing an account must leave nothing behind: the notifications, the devices allowed to receive push,
+    the admin-issued reset codes and the error log entries all belong to the student."""
+    from datetime import datetime, timedelta, timezone
+    from app.models import ErrorLog, Notification, PasswordReset, PushSub
+    u = make_user(db, phone="01200000110")
+    other = make_user(db, phone="01200000111")
+    db.add_all([
+        Notification(user_id=u.id, text="محاضرتك جاهزة"),
+        PushSub(user_id=u.id, endpoint="https://push.example.test/abc", p256dh="key", auth="secret"),
+        PasswordReset(user_id=u.id, code_hash="a" * 64, expires_at=datetime.now(timezone.utc) + timedelta(days=1)),
+        ErrorLog(user_id=u.id, source="ai", code="provider_error", detail="upstream 401"),
+        Notification(user_id=other.id, text="بتاع طالب تاني"),
+        PushSub(user_id=other.id, endpoint="https://push.example.test/xyz", p256dh="key2", auth="secret2"),
+    ])
+    db.commit()
+    purge_now(db, u.id)
+    for model in (Notification, PushSub, PasswordReset, ErrorLog):
+        assert db.scalar(select(model).where(model.user_id == u.id)) is None, model.__name__
+    assert db.scalar(select(Notification).where(Notification.user_id == other.id)) is not None
+    assert db.scalar(select(PushSub).where(PushSub.user_id == other.id)) is not None
