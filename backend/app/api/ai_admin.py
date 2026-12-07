@@ -163,7 +163,9 @@ def test_connection(pid: int, db: Session = Depends(get_db), admin: User = Depen
     except secrets.SecretsUnavailable:
         reason = "secret_key_not_configured"
     except (ProviderError, TransientProviderError) as e:
-        reason = "provider_error"
+        # Keep the adapter's own reason (http_401, http_404, bad_response_shape, transport): without it an admin
+        # cannot tell a wrong key from a model id that does not exist for this account.
+        reason = f"provider_error:{e}"[:120]
     _audit(db, admin, "ai_provider_tested", {"id": p.id, "ok": ok, "reason": reason})
     return {"ok": ok, "reason": reason}
 

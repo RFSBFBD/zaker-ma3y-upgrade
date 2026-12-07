@@ -122,3 +122,23 @@ def test_alerts_for_budget_and_old_keys(db, monkeypatch):
     set_setting(db, "daily_global_budget_usd", "2"); db.commit()   # the cap is open by default now; the admin switches it back on
     db.add(LedgerEntry(user_id=u.id, kind="process", cost_usd=1.7, status="done", tokens_in=1, tokens_out=1)); db.commit()
     assert any(x["code"] == "daily_budget_80" for x in ac.get("/api/admin/ai/usage").json()["alerts"])      # cap set to $2 by the admin
+
+
+def test_connection_failure_keeps_the_adapter_reason(db, monkeypatch):
+    """A failing provider test must name the reason (http_401 vs http_404 ...), or an admin cannot tell a wrong key
+    from a model id that does not exist for the account."""
+    from app.orchestration import registry
+    from app.orchestration.provider import ProviderError
+    monkeypatch.setenv("MSP_SECRET_KEY", "master-secret-for-tests-1")
+    make_user(db, phone="01240000011", role="admin")
+    ac, ah = login("01240000011")
+    pid = ac.post("/api/admin/ai/providers", json={"name": "cf2", "kind": "cloudflare", "account_id": "a1", "api_key": "tok-ABCD1234"}, headers=ah).json()["id"]
+
+    class Boom:
+        def generate(self, system, prompt, json_mode=False):
+            raise ProviderError("http_401")
+
+    monkeypatch.setattr(registry, "build", lambda row, model="": Boom())
+    r = ac.post(f"/api/admin/ai/providers/{pid}/test", headers=ah)
+    assert r.status_code == 200 and r.json() == {"ok": False, "reason": "provider_error:http_401"}
+    assert "ABCD1234" not in r.text and "tok-" not in r.text
