@@ -92,7 +92,7 @@ def _check_refs(db: Session, user: User, doc: NotebookDocument) -> None:
 
     # A library asset has exactly one version today, so a pin the server cannot verify is still refused
     # rather than stored as a number nothing honours. Uploaded assets below get a real version check.
-    for e in doc.elements:
+    for e in doc.iter_elements():
         if (e.content.asset_version is not None and e.content.asset_version != 1
                 and e.content.asset_id in refs["library_asset"]):
             raise NotebookError(422, "asset_version_unknown", f"{e.id}: library assets have a single version")
@@ -125,7 +125,7 @@ def _check_refs(db: Session, user: User, doc: NotebookDocument) -> None:
 
     # Uploaded assets: every element that points at one must point at the student's own live asset, and a
     # pinned version must be the version the server actually holds. A stale pin is refused rather than stored.
-    upload_els = [e for e in doc.elements
+    upload_els = [e for e in doc.iter_elements()
                   if e.content.asset_id and any(r.kind == "upload" for r in e.refs)]
     ids = {e.content.asset_id for e in upload_els}
     if ids:

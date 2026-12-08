@@ -27,11 +27,13 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 SCHEMA_ID = "nibras.notebook/v1"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+SUPPORTED_VERSIONS = (1, 2)     # version 1 documents are still accepted and read as a single page
 
 MAX_DOC_BYTES = 1_500_000     # serialised document; 3D assets are never inside it
 MAX_ELEMENTS = 2_000
 MAX_ASSETS = 500
+MAX_PAGES = 100
 MAX_TEXT = 20_000             # one text element
 MAX_POINTS = 4_000            # one stroke
 MAX_REFS = 20                 # one element
@@ -270,6 +272,23 @@ class AssetRef(BaseModel):
     version: int = Field(default=1, ge=1, le=1_000_000)
 
 
+class PageBlock(BaseModel):
+    """One page of a multi-page notebook.
+
+    Version 1 documents keep their elements at the top level and are read as a single page; version 2 carries
+    one block per page, so adding a page never rewrites the others and a page can be deleted on its own.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(default="p1", pattern=_ID.pattern, max_length=40)
+    size: Literal["canvas", "a4", "a5", "letter", "custom"] = "a4"
+    width_pt: float = Field(default=595.0, gt=50, le=5000)
+    height_pt: float = Field(default=842.0, gt=50, le=5000)
+    background: str = Field(default="plain", max_length=20)
+    margin_pt: float = Field(default=36.0, ge=0, le=200)
+    elements: list[Element] = Field(default_factory=list, max_length=MAX_ELEMENTS)
+
+
 class NotebookDocument(BaseModel):
     """One notebook, in the only format the server stores."""
 
@@ -279,7 +298,8 @@ class NotebookDocument(BaseModel):
     schema_version: int = SCHEMA_VERSION
     mode: Literal["canvas", "page"] = "canvas"
     page: Page | None = None
-    elements: list[Element] = Field(default_factory=list, max_length=MAX_ELEMENTS)
+    elements: list[Element] = Field(default_factory=list, max_length=MAX_ELEMENTS)   # version 1 only
+    pages: list[PageBlock] = Field(default_factory=list, max_length=MAX_PAGES)       # version 2
     assets: list[AssetRef] = Field(default_factory=list, max_length=MAX_ASSETS)
     meta: dict[str, str | int | float | bool] = Field(default_factory=dict)
 
@@ -293,7 +313,7 @@ class NotebookDocument(BaseModel):
     @field_validator("schema_version")
     @classmethod
     def _version(cls, v: int) -> int:
-        if v != SCHEMA_VERSION:
+        if v not in SUPPORTED_VERSIONS:
             raise ValueError("unsupported_schema_version")
         return v
 
@@ -311,14 +331,32 @@ class NotebookDocument(BaseModel):
 
     @model_validator(mode="after")
     def _unique_ids(self) -> "NotebookDocument":
+        if self.schema_version == 2:
+            if self.elements:
+                raise ValueError("elements_belong_to_pages")
+            if not self.pages:
+                self.pages = [PageBlock(size="canvas" if self.mode == "canvas" else "a4")]
+            if self.mode == "canvas" and len(self.pages) != 1:
+                raise ValueError("canvas_has_one_page")
+        elif self.pages:
+            raise ValueError("pages_need_schema_version_2")
         seen: set[str] = set()
-        for e in self.elements:
+        for e in self.iter_elements():
             if e.id in seen:
                 raise ValueError("duplicate_element_id")
             seen.add(e.id)
         if self.mode == "page" and self.page is None:
             self.page = Page()
         return self
+
+    def iter_elements(self) -> list[Element]:
+        """Every element in the document, whichever version wrote it."""
+        if self.schema_version == 2:
+            out: list[Element] = []
+            for p in self.pages:
+                out.extend(p.elements)
+            return out
+        return list(self.elements)
 
 
 def _walk_strings(node: Any, path: str = "") -> list[tuple[str, str]]:
@@ -359,7 +397,7 @@ def validate_document(raw: Any, *, owner_id: int | None = None) -> NotebookDocum
         if len(value) > MAX_TEXT:
             raise SchemaError("string_too_long", path)
     if owner_id is not None:
-        for e in doc.elements:
+        for e in doc.iter_elements():
             if e.owner_id is not None and e.owner_id != owner_id:
                 raise SchemaError("owner_mismatch", e.id)
             e.owner_id = owner_id
@@ -388,7 +426,7 @@ def dump_document(doc: NotebookDocument) -> dict[str, Any]:
 def document_stats(doc: NotebookDocument) -> tuple[int, int]:
     """(serialised bytes, element count) — both are stored and capped."""
     payload = dump_document(doc)
-    return len(json.dumps(payload, ensure_ascii=False).encode()), len(doc.elements)
+    return len(json.dumps(payload, ensure_ascii=False).encode()), len(doc.iter_elements())
 
 
 def asset_refs(doc: NotebookDocument) -> dict[str, set[int]]:
@@ -397,7 +435,7 @@ def asset_refs(doc: NotebookDocument) -> dict[str, set[int]]:
                                "medical_source": set(), "upload": set()}
     for a in doc.assets:
         out[a.kind].add(a.id)
-    for e in doc.elements:
+    for e in doc.iter_elements():
         for r in e.refs:
             out[r.kind].add(r.id)
         if e.type in _MODELLED and e.content.asset_id:

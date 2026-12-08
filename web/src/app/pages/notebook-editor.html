@@ -123,12 +123,22 @@
               }
               @case ('model3d') {
                 <rect [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w"
-                      [attr.height]="rectOf(el).h" rx="10" fill="#EEF2F1" stroke="#C9D3D0" stroke-dasharray="6 5" />
-                <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + 24" fill="#3A4A47" font-size="14">
-                  {{ 'مجسم' | t:'3D model' }} #{{ el.content.asset_id }} · v{{ el.content.asset_version }}
+                      [attr.height]="rectOf(el).h" rx="10" fill="#F2F5F4" stroke="#B9C6C2" stroke-dasharray="6 5" />
+                <rect [attr.x]="rectOf(el).x + 10" [attr.y]="rectOf(el).y + 10" rx="6" width="92" height="20" fill="#DDE6E3" />
+                <text [attr.x]="rectOf(el).x + 18" [attr.y]="rectOf(el).y + 24" fill="#3A4A47" font-size="11">
+                  {{ 'معاينة ثابتة' | t:'static preview' }}
                 </text>
-                <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + 44" fill="#6B7C78" font-size="12">
-                  {{ el.content.structure || ('اختار ترکيب' | t:'pick a structure') }} · {{ cameraLabel(el) }}
+                <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + 52" fill="#26332F" font-size="15" font-weight="700">
+                  {{ 'مجسم' | t:'Model' }} #{{ el.content.asset_id }} · v{{ el.content.asset_version }}
+                </text>
+                <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + 72" fill="#5C6F6A" font-size="12">
+                  {{ el.content.structure || ('مفيش تركيب مختار' | t:'no structure picked') }}
+                </text>
+                <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + 90" fill="#7C8B87" font-size="11" direction="ltr">
+                  {{ 'كاميرا' | t:'camera' }}: {{ cameraLabel(el) }}{{ isFrozen(el) ? ' · ' + ('مثبّت' | t:'frozen') : '' }}
+                </text>
+                <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + rectOf(el).h - 12" fill="#7C8B87" font-size="11">
+                  {{ 'دوس عليه تشوفه حيّ' | t:'select it to see it live' }}
                 </text>
               }
               @case ('image') {
