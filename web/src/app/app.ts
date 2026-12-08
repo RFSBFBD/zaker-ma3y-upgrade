@@ -104,7 +104,7 @@ import { Prefs, T } from './i18n';
     .menu hr{border:0;border-top:1px solid var(--line);margin:.3rem 0}
     main{max-width:1100px;margin:0 auto;padding:1.2rem clamp(1rem,4vw,2rem) 3rem}
     .foot{text-align:center;padding:1.5rem 1rem 2rem;max-width:720px;margin:0 auto}
-    @media (max-width:900px){
+    @media (max-width:1080px){
       .top{min-height:56px;padding:.35rem .9rem}
       .burger{display:inline-flex}
       .nav{display:none}
