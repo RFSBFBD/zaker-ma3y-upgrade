@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import admin, auth, internal, student, notes, library, quota_requests, ai_admin, flashcards, progress, plan, scene, chats, qa_review, problems, suggestions
+from .api import admin, auth, internal, student, notes, library, quota_requests, ai_admin, ai_router_admin, flashcards, progress, plan, scene, chats, qa_review, problems, suggestions
 from .core.config import get_settings
 
 
@@ -20,6 +20,7 @@ def create_app() -> FastAPI:
     app.include_router(library.router)
     app.include_router(quota_requests.router)
     app.include_router(ai_admin.router)
+    app.include_router(ai_router_admin.router)
     app.include_router(flashcards.router)
     app.include_router(progress.router)
     app.include_router(plan.router)

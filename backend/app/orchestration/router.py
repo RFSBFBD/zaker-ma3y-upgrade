@@ -1,0 +1,393 @@
+"""The AI router: one place that decides which key serves a request, runs it in parallel when that helps, and
+counts every token.
+
+Before this module a request walked a fixed chain: the route's provider, then the primary, then the fallbacks by
+priority. That is a failover list, not a router. This one looks at the work first:
+
+1. **Lane and difficulty** (``lanes.py``): a student's question, bulk study material, a drill, video analysis, an
+   admin task. Difficulty (light / standard / heavy) says which tier should lead.
+2. **Health** (``health.py``): each key's success rate, average latency and how many requests it is carrying.
+3. **Race**: for the lanes a student is waiting on, if the leading key has not answered after
+   ``ai_router_race_ms``, a second healthy key starts the same call in parallel and the first good answer is the
+   one returned. The student never sees a router, only a reply that arrives.
+4. **Failover**: a key that fails, hits 429 or rejects its key is cooled down and the next one takes the same
+   prompt. A transient failure (transport, 5xx) is retried once on the same key first.
+5. **Accounting**: every attempt, including the losing side of a race, is written to ``ai_call_log`` with its
+   tokens, cost, lane, difficulty and latency, so the admin's numbers are the real numbers.
+
+Nothing here reads or writes prompt text into logs: the error class only, never the content.
+"""
+from __future__ import annotations
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import TimeoutError as FuturesTimeout
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from . import health, lanes
+from .provider import AiProvider, GenResult, ProviderError, TransientProviderError
+
+COOLDOWN_QUOTA = timedelta(minutes=15)
+COOLDOWN_AUTH = timedelta(minutes=30)
+WARN_AT = 0.8
+
+_lock = threading.Lock()
+_races = {"started": 0, "first_won": 0, "second_won": 0}
+_local = threading.local()   # set inside parallel(): a worker never starts a race of its own
+
+
+def race_stats() -> dict:
+    with _lock:
+        return dict(_races)
+
+
+def reset_race_stats() -> None:
+    with _lock:
+        for k in _races:
+            _races[k] = 0
+
+
+def _count(key: str) -> None:
+    with _lock:
+        _races[key] = _races.get(key, 0) + 1
+
+
+@dataclass
+class Candidate:
+    """One configured key, as the router sees it: the provider object plus the facts routing needs."""
+    provider: AiProvider
+    label: str
+    tier: int
+    weight: int = 100
+    priority: int = 100
+    row_id: int | None = None
+    model: str = ""
+    daily_requests: int = 0
+    daily_tokens: int = 0
+    used_requests: int = 0
+    used_tokens: int = 0
+    skipped: bool = False        # cooling down, or over a daily limit the admin set
+    score: float = 0.0
+
+    def remaining(self) -> float:
+        """The share of this key's daily allowance that is still unused (1.0 when the admin set no limit)."""
+        parts = []
+        if self.daily_requests:
+            parts.append(max(0.0, 1.0 - self.used_requests / self.daily_requests))
+        if self.daily_tokens:
+            parts.append(max(0.0, 1.0 - self.used_tokens / self.daily_tokens))
+        return min(parts) if parts else 1.0
+
+
+def order(candidates: list[Candidate], difficulty: str, board: health.Board | None = None, pinned: bool = True,
+          escalate: bool = True) -> list[Candidate]:
+    """Who leads, and who comes next.
+
+    A route the admin pinned by hand is a decision, not a hint: that key leads, and the router's job is to make the
+    rest of the chain smarter. With no pinned route the admin's primary leads, and only a heavy request is escalated
+    to the paid tier (see below). Everyone after the leader is ordered by health, latency, load, remaining quota and
+    tier fit, so the second key tried is the one most likely to answer fast.
+    """
+    board = board or health.BOARD
+    want_tier = lanes.tier_preference(difficulty)
+    for c in candidates:
+        c.score = board.score(c.label, c.weight, c.remaining(), tier_fit=bool(want_tier) and c.tier == want_tier)
+    if pinned:
+        ordered = candidates[:1] + sorted(candidates[1:], key=lambda c: (-c.score, c.priority, c.row_id or 0))
+    else:
+        # No route pinned by hand: the admin's primary leads, but a heavy request is escalated to the paid tier when the
+        # primary is on the free one. Heavy means a big prompt or a task that is heavy by nature (video analysis), and
+        # that is exactly the work where a cheap model starts making things up. Light work is never pulled off the
+        # primary: the admin chose that key, and saving a fraction of a cent is not a reason to overrule them.
+        leader = candidates[0]
+        if escalate and want_tier == 2 and leader.tier != 2:
+            paid = [c for c in candidates if c.tier == 2 and not c.skipped]
+            if paid:
+                leader = max(paid, key=lambda c: (c.score, -c.priority, -(c.row_id or 0)))
+        ordered = [leader] + sorted([c for c in candidates if c is not leader], key=lambda c: (-c.score, c.priority, c.row_id or 0))
+    # A key that is cooling down or out of quota is not removed: when everything else fails it is still better to
+    # try it than to tell the student nothing. It just goes last.
+    return [c for c in ordered if not c.skipped] + [c for c in ordered if c.skipped]
+
+
+def _day_start() -> datetime:
+    return datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def today_usage(db, label: str) -> tuple[int, int]:
+    from sqlalchemy import func, select
+    from ..models import AiCallLog
+    r = db.execute(select(func.count(), func.coalesce(func.sum(AiCallLog.tokens), 0)).where(
+        AiCallLog.provider == label, AiCallLog.ok.is_(True), AiCallLog.created_at >= _day_start())).one()
+    return int(r[0]), int(r[1])
+
+
+def record_call(*, task: str, cand: Candidate, ms: int, error: str, tokens_in: int, tokens_out: int, cost: float,
+                lane: str, difficulty: str, attempt: int, raced: bool, user_id: int | None) -> None:
+    """One row per attempt, in its own session: a student's rolled-back transaction must not erase the usage."""
+    from ..core.db import new_session
+    from ..models import AiCallLog
+    s = new_session()
+    try:
+        s.add(AiCallLog(task=task, provider=cand.label, model=cand.model, ms=ms, ok=not error, error=error,
+                        tokens=int(tokens_in or 0) + int(tokens_out or 0), tokens_in=int(tokens_in or 0),
+                        tokens_out=int(tokens_out or 0), cost_usd=float(cost or 0.0), lane=lane,
+                        difficulty=difficulty, attempt=attempt, raced=raced, user_id=user_id, provider_id=cand.row_id))
+        s.commit()
+    except Exception:  # noqa: BLE001 - logging must never break a student request
+        s.rollback()
+    finally:
+        s.close()
+
+
+def admin_note(code: str, label: str, detail: str) -> None:
+    """A system-level problem for the admin's problem log (no student attached): one open row per provider+code."""
+    from ..core.db import new_session
+    from ..core.errorlog import log_error
+    s = new_session()
+    try:
+        log_error(s, None, "provider", f"{code}:{label}"[:60], detail)
+        s.commit()
+    except Exception:  # noqa: BLE001
+        s.rollback()
+    finally:
+        s.close()
+
+
+def cooldown(cand: Candidate, delta: timedelta) -> None:
+    from ..core.db import new_session
+    from ..models import AiProviderRow
+    if not cand.row_id:
+        return
+    s = new_session()
+    try:
+        row = s.get(AiProviderRow, cand.row_id)
+        if row:
+            row.cooldown_until = datetime.now(timezone.utc) + delta
+            s.commit()
+    except Exception:  # noqa: BLE001
+        s.rollback()
+    finally:
+        s.close()
+
+
+def warn_at_80(cand: Candidate) -> None:
+    """After a good call: tell the admin when this key reached 80% of the daily limit they entered."""
+    if not (cand.daily_requests or cand.daily_tokens):
+        return
+    from ..core.db import new_session
+    s = new_session()
+    try:
+        n, tok = today_usage(s, cand.label)
+    finally:
+        s.close()
+    if (cand.daily_requests and n >= WARN_AT * cand.daily_requests) or (cand.daily_tokens and tok >= WARN_AT * cand.daily_tokens):
+        admin_note("quota_80", cand.label,
+                   f"provider {cand.label} is at {n}/{cand.daily_requests or '-'} requests and {tok}/{cand.daily_tokens or '-'} tokens today (80% warning)")
+
+
+class Router:
+    """Drop-in replacement for the old fallback chain: same ``generate``/``transcribe`` surface, smarter inside."""
+
+    def __init__(self, task: str, candidates: list[Candidate], *, skip: set[str] | None = None, difficulty: str | None = None,
+                 user_id: int | None = None, race_ms: int = 0, retry_transient: int = 1, max_parallel: int = 4,
+                 light_chars: int = 2500, heavy_chars: int = 12000, pinned: bool = True, board: health.Board | None = None):
+        self.task = task
+        self.lane = lanes.lane_of(task)
+        self.difficulty = difficulty or lanes.STANDARD
+        self.user_id = user_id
+        self.race_ms = max(0, int(race_ms or 0))
+        self.retry_transient = max(0, int(retry_transient or 0))
+        self.max_parallel = max(1, int(max_parallel or 1))
+        self.light_chars = max(0, int(light_chars or 0))
+        self.heavy_chars = max(0, int(heavy_chars or 0))
+        self.board = board or health.BOARD
+        for c in candidates:
+            if skip and c.label in skip:
+                c.skipped = True
+        self.pinned = pinned
+        self.candidates = order(candidates, self.difficulty, self.board, pinned)
+        first = self.candidates[0] if self.candidates else None
+        self.primary = first.provider if first else None
+        self.name = getattr(self.primary, "name", "") if first else ""
+        self.model = getattr(self.primary, "model", "") if first else ""
+        self.used = self.name
+        self.raced = False
+
+    # ---- planning -------------------------------------------------------------------------------------------
+    def refine(self, prompt: str, override: str | None = None, light_chars: int = 2500, heavy_chars: int = 12000) -> "Router":
+        """Called once the prompt exists: the real difficulty of this request, then the chain is re-ordered for it."""
+        d = lanes.difficulty_of(self.task, prompt, light_chars, heavy_chars, override)
+        if d != self.difficulty:
+            self.difficulty = d
+            self.candidates = order(self.candidates, d, self.board, self.pinned)
+        return self
+
+    def may_race(self) -> bool:
+        if self.race_ms <= 0 or len(self.candidates) < 2 or getattr(_local, "no_race", False):
+            return False
+        return lanes.lane(self.task).race
+
+    def plan(self) -> list[dict]:
+        """What the admin sees: the order this request would use, and why."""
+        return [{"provider": c.label, "tier": c.tier, "score": round(c.score, 3), "skipped": c.skipped} for c in self.candidates]
+
+    # ---- execution ------------------------------------------------------------------------------------------
+    def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
+        self.refine(prompt, light_chars=self.light_chars, heavy_chars=self.heavy_chars)
+        return self._run("generate", (system, prompt, json_mode), {})
+
+    def transcribe(self, audio: bytes, mime: str) -> GenResult:
+        return self._run("transcribe", (audio, mime), {})
+
+    def estimate_cost(self, tokens_in: int, tokens_out: int, audio: bool = False) -> float:
+        provider = self.primary
+        try:
+            return provider.estimate_cost(tokens_in, tokens_out, audio) if provider else 0.0
+        except Exception:  # noqa: BLE001
+            return 0.0
+
+    def parallel(self, items, fn, workers: int | None = None) -> list:
+        """Runs ``fn(item)`` for every item in parallel, bounded, and returns the results in input order.
+
+        Independent work (the parts of one lecture, several questions) should not wait in a queue behind itself.
+        Workers inside this map do not start their own races: the parallelism is already here.
+        """
+        items = list(items)
+        if not items:
+            return []
+        w = min(workers or self.max_parallel, len(items))
+        w = max(1, min(w, self.max_parallel * max(1, len(self.candidates))))
+        prev = getattr(_local, "no_race", False)
+        _local.no_race = True
+        try:
+            with ThreadPoolExecutor(max_workers=w, thread_name_prefix="ai-map") as ex:
+                futures = [ex.submit(fn, item) for item in items]
+                return [f.result() for f in futures]
+        finally:
+            _local.no_race = prev
+
+    # ---- internals ------------------------------------------------------------------------------------------
+    def _run(self, fn: str, args: tuple, kwargs: dict) -> GenResult:
+        if not self.candidates:
+            raise ProviderError("no_provider")
+        self.raced = False
+        try:
+            if self.may_race():
+                try:
+                    return self._race(fn, args, kwargs)
+                except (ProviderError, TransientProviderError) as e:
+                    # The race reached its end: when the second key never started only the leader is spent, so the
+                    # chain continues from the second key; otherwise both are spent and it continues after them.
+                    rest = self.candidates[2:] if self.raced else self.candidates[1:]
+                    if not rest:
+                        raise
+                    return self._chain(rest, fn, args, kwargs, last=e)
+            return self._chain(self.candidates, fn, args, kwargs)
+        except (ProviderError, TransientProviderError) as e:
+            # One note per task, not one per key: the admin needs to know the service ran out of working keys.
+            if len(self.candidates) > 1:
+                admin_note("all_providers_failed", self.task or "ai",
+                           f"every configured provider failed for task {self.task or '-'}; last error {type(e).__name__}: {e}")
+            raise
+
+    def _chain(self, cands: list[Candidate], fn: str, args: tuple, kwargs: dict, last: Exception | None = None) -> GenResult:
+        for cand in cands:
+            attempt = 0
+            while True:
+                attempt += 1
+                try:
+                    r = self._attempt(cand, fn, args, kwargs, attempt, raced=False)
+                except (ProviderError, TransientProviderError) as e:
+                    last = e
+                    # The cooling-down decision is made in _attempt, where the failure is recorded, so a key that fails
+                    # on either side of a race is cooled down exactly the same way.
+                    if isinstance(e, TransientProviderError) and str(e) != "http_429" and attempt <= self.retry_transient:
+                        continue          # the same key, once more: a dropped connection is not a dead provider
+                    break
+                self.used = cand.label
+                return r
+        assert last is not None, "no provider was tried"
+        raise last
+
+    def _race(self, fn: str, args: tuple, kwargs: dict) -> GenResult:
+        """Two keys, one prompt, first good answer wins. The losing call is still counted: it really was spent."""
+        head, second = self.candidates[0], self.candidates[1]
+        ex = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ai-race")
+        try:
+            f1 = ex.submit(self._attempt, head, fn, args, kwargs, 1, True)
+            try:
+                r = f1.result(timeout=self.race_ms / 1000.0)
+                self.used = head.label
+                return r
+            except FuturesTimeout:
+                pass                       # still thinking: start the second key on the same prompt
+            except (ProviderError, TransientProviderError):
+                raise                      # the leader failed quickly: the normal chain takes over
+            _count("started")
+            self.raced = True
+            f2 = ex.submit(self._attempt, second, fn, args, kwargs, 1, True)
+            last: Exception | None = None
+            for f in as_completed([f1, f2]):          # completion order: the first good answer is the answer
+                try:
+                    r = f.result()
+                except (ProviderError, TransientProviderError) as e:
+                    last = e
+                    continue
+                cand = head if f is f1 else second
+                _count("first_won" if f is f1 else "second_won")
+                self.used = cand.label
+                return r
+            assert last is not None
+            raise last
+        finally:
+            ex.shutdown(wait=False)
+
+    def _attempt(self, cand: Candidate, fn: str, args: tuple, kwargs: dict, attempt: int, raced: bool) -> GenResult:
+        t0 = time.monotonic()
+        self.board.start(cand.label)
+        error, tokens_in, tokens_out, cost = "", 0, 0, 0.0
+        try:
+            r = getattr(cand.provider, fn)(*args, **kwargs)
+            tokens_in = int(getattr(r, "tokens_in", 0) or 0)
+            tokens_out = int(getattr(r, "tokens_out", 0) or 0)
+            try:
+                cost = float(cand.provider.estimate_cost(tokens_in, tokens_out, audio=(fn == "transcribe")))
+            except Exception:  # noqa: BLE001
+                cost = 0.0
+            return r
+        except Exception as e:  # noqa: BLE001 - the class name is what gets logged, then it is re-raised
+            error = type(e).__name__[:40]
+            self._cool_down_after(cand, str(e))
+            raise
+        finally:
+            ms = int((time.monotonic() - t0) * 1000)
+            self.board.finish(cand.label)
+            if error:
+                self.board.fail(cand.label, error)
+            else:
+                self.board.ok(cand.label, ms)
+            record_call(task=self.task, cand=cand, ms=ms, error=error, tokens_in=tokens_in, tokens_out=tokens_out,
+                        cost=cost, lane=self.lane, difficulty=self.difficulty, attempt=attempt, raced=raced,
+                        user_id=self.user_id)
+            if not error and fn == "generate":
+                try:
+                    warn_at_80(cand)          # after the row is written, so this call counts: the admin hears at 80%
+                except Exception:  # noqa: BLE001 - a warning must never break an answer
+                    pass
+
+    @staticmethod
+    def _cool_down_after(cand: Candidate, msg: str) -> None:
+        """A 429 is a quota/rate limit (skip the key for a while), 401/403 a rejected key (skip it longer). Both are
+        recorded for the admin. Anything else is left to the retry/failover logic."""
+        try:
+            if msg == "http_429":
+                cooldown(cand, COOLDOWN_QUOTA)
+                admin_note("quota_out", cand.label,
+                           f"{cand.label} returned http_429 (limit reached); skipped for 15 minutes, requests moved to the next provider")
+            elif msg in ("http_401", "http_403"):
+                cooldown(cand, COOLDOWN_AUTH)
+                admin_note("key_rejected", cand.label, f"{cand.label} rejected the key ({msg}); skipped for 30 minutes")
+        except Exception:  # noqa: BLE001 - bookkeeping must never change the failure the caller sees
+            pass

@@ -1,0 +1,82 @@
+# The AI router: lanes, difficulty, racing, and the numbers
+
+**Status: built on `feat/ai-router`, tested with mocked providers only. No real vendor call was made and no
+production database was touched.** Migration `0037` is additive and has not been applied anywhere.
+
+## Why it exists
+
+The platform used to reach a model through a fixed chain: the route's provider, then the primary, then the
+fallbacks in priority order. That answers "which key when one breaks". It does not answer the owner's actual
+questions: which key should serve *this* kind of work, how do we keep a student from ever feeling the switching,
+and where do the tokens actually go. The router is that answer.
+
+## How a request is routed
+
+1. **Lane** (`app/orchestration/lanes.py`). The family of work, and therefore its traffic:
+
+   | lane | tasks | raced? | notes |
+   |---|---|---|---|
+   | `answer` | `qa`, `explain` | yes | a student is looking at the screen |
+   | `content` | `summary`, `concept_map` | no | bulk material, nobody waits on one call |
+   | `drill` | `quiz`, `flashcards` | no | many small calls |
+   | `video` | `video` | no | heavy by nature |
+   | `admin` | `admin` | no | the platform's own tasks |
+
+   A task name the router does not know is treated as `answer`: that is the lane with the most fallbacks, and
+   dropping a request there would be the visible failure.
+
+2. **Difficulty** (`light` / `standard` / `heavy`). From the task (`video` is heavy by nature) and from the size
+   of the prompt (`ai_router_light_chars` = 2500, `ai_router_heavy_chars` = 12000). The caller can override it.
+   Heavy work is **escalated** to the paid tier when the key that would lead is on the free or local one: that is
+   the case where a cheap model starts inventing facts. Light work is never pulled off the admin's chosen key;
+   difficulty then only orders the rest of the chain.
+
+3. **Order** (`app/orchestration/router.py`). A route the admin pinned for a task leads, always. Otherwise the
+   admin's primary leads, and everyone after it is ordered by a score from `app/orchestration/health.py`:
+   success rate, EWMA latency (1.0 at 0 ms, 0.5 at 2 s), consecutive failures, requests currently in flight,
+   remaining daily quota, the admin's weight, and a bonus for the tier this difficulty asks for. Keys that are
+   cooling down or over a daily limit go last rather than being removed: when everything else fails, trying the
+   cooled key beats telling the student nothing.
+
+4. **Race**. For `answer`-lane work, if the leading key has not answered within `ai_router_race_ms` (default
+   4000 ms), a second healthy key starts the same prompt in parallel and the first good answer is returned. The
+   losing call still finishes and is still counted: it really spent tokens. `ai_router_race_ms = 0` switches the
+   race off without touching anything else.
+
+5. **Failover**. `429` cools the key for 15 minutes, `401/403` for 30 minutes (a rejected key does not fix
+   itself). A transport error or a `5xx` is retried once on the same key before moving on. When every key fails,
+   one `all_providers_failed:<task>` row goes to the admin's problem log, and the caller gets a single provider
+   error, which the existing API layer already turns into the calm "try again in a bit" message.
+
+6. **Parallelism**. `Router.parallel(items, fn)` runs independent work at most `ai_router_max_parallel` (default
+   4) at a time and returns results in input order. Workers inside a map never start their own race: the
+   parallelism is already there.
+
+## What is counted
+
+One row per **attempt** in `ai_call_log`, races and retries included: provider name and id, model, lane,
+difficulty, `tokens_in`, `tokens_out`, `tokens` (the total, for the older screens), `cost_usd` at that provider's
+own price, latency, success, error class (never the prompt), attempt number, `raced`, and `user_id` when the
+request belongs to an account. `usage_ledger` keeps doing what it did: per-student budget reservations.
+
+## Admin surface
+
+- `GET /api/admin/ai/router` — router settings; the lanes; per **key** (requests, tokens in/out, cost, average
+  and worst latency, error rate, raced calls, live health, limits, status); per **account** (requests, tokens,
+  cost today, its limits, whether it is blocked); race counters; the last 25 attempts.
+- `PUT /api/admin/ai/router/settings` — `enabled`, `race_ms`, `retry_transient`, `max_parallel`, `light_chars`,
+  `heavy_chars`. Audited; refuses `light_chars > heavy_chars`.
+- `GET /api/admin/ai/router/plan?task=qa&difficulty=heavy` — the order that task would use right now with the
+  score behind each place. Read-only, makes no AI call.
+
+`ai_router_enabled = 0` returns the previous plain priority chain (`registry.FallbackProvider`), unchanged, for
+one release of safety.
+
+## What is not done
+
+- **No admin screen for the router yet.** The numbers and the switches exist in the API only; the Angular page
+  (`web/src/app/pages/ai-admin.ts`) still shows the per-provider usage it showed before. That is the next step,
+  and it needs the web toolchain installed to build and look at the result.
+- The race is not measured on a real vendor: unit tests use a mocked transport with a deliberate 1.5 s delay.
+- Nothing here decides *quality*: a key that answers fast and wrong still wins a race. The grounding gate and the
+  answer checks stay the place where wrong answers are caught.

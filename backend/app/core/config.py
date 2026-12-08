@@ -38,6 +38,12 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "ai_enabled": "1",
     "ai_preset_auto": "1",        # apply the recommended split by itself as soon as a second provider exists
     "ai_preset_state": "",        # the routes the preset last wrote (JSON); empty = never applied
+    "ai_router_enabled": "1",     # 1 = the router picks the key (lane + difficulty + health); 0 = the plain priority chain
+    "ai_router_race_ms": "4000",  # a student's answer: if the leading key is silent this long, a second key starts the same call in parallel (0 = never race)
+    "ai_router_retry_transient": "1",   # a dropped connection or a 5xx is retried once on the same key before moving on
+    "ai_router_max_parallel": "4",      # independent work (the parts of one lecture) runs at most this many at a time
+    "ai_router_light_chars": "2500",    # a prompt up to this size is light work: the free/local tier leads
+    "ai_router_heavy_chars": "12000",   # a prompt from this size is heavy work: the paid tier leads
     "ai_daily_requests_global": "0",          # 0 = off. Hard stop for ALL students once the platform made this many model calls today (free-tier request caps)
     "ai_daily_requests_per_student": "0",
     "ai_hourly_requests_per_student": "60",   # 0 = off. Per-account abuse cap: model calls in any rolling hour
