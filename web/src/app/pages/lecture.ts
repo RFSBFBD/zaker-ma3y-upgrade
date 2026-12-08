@@ -35,7 +35,7 @@ import { NotesPopup } from './notes-popup';
     @media (max-width:600px){.tab{padding:.3rem .65rem;font-size:.88rem}}
   `],
   template: `
-  <a routerLink="/" class="small">{{ '← محاضراتك' | t:'← Your lectures' }}</a>
+  <a routerLink="/الرئيسية" class="small">{{ '← محاضراتك' | t:'← Your lectures' }}</a>
   @if (d(); as l) {
     <div class="row" style="margin-top:.4rem"><h1 class="grow" style="margin:0">{{ l.title }}</h1>
       <span class="pill" [class]="'pill ' + tone()">{{ label() | t:enLabel() }}</span></div>
@@ -348,7 +348,7 @@ export class LecturePage implements OnInit, OnDestroy {
     } catch { this.chatErr.set('معرفتش أحفظ الاسم.'); }
   }
   async dropChat() { if (!confirm(this.chatActive() ? 'تمسح المحادثة دي بكل رسايلها؟' : 'تفضّي المحادثة الأساسية؟')) return; this.chatErr.set(''); try { this.applyChats(await this.api.deleteChat(+this.id(), this.chatActive())); this.msgs.set((await this.api.chatMessages(+this.id(), this.chatActive())).chat); } catch { this.chatErr.set('معرفتش أمسح المحادثة.'); } }
-  async load() { try { const x = await this.api.lecture(+this.id()); this.d.set(x); this.msgs.set(x.chat); this.loadChats(); if (x.pack) { this.prog.set(await this.api.progress(+this.id())); await this.refreshNext(); } } catch { this.router.navigate(['/']); } }
+  async load() { try { const x = await this.api.lecture(+this.id()); this.d.set(x); this.msgs.set(x.chat); this.loadChats(); if (x.pack) { this.prog.set(await this.api.progress(+this.id())); await this.refreshNext(); } } catch { this.router.navigate(['/الرئيسية']); } }
   async rate(m: Msg, rating: string) { try { await this.api.rate(m.id, rating, rating === 'down' ? 'wrong' : ''); this.msgs.update(a => a.map(x => x.id === m.id ? { ...x, rating } : x)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); } }
   async ask() {
     const text = this.q.trim(); this.q = ''; this.err.set(''); this.asking.set(true);
@@ -391,5 +391,5 @@ export class LecturePage implements OnInit, OnDestroy {
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
     finally { this.asking.set(false); }
   }
-  async del() { if (confirm('مسح المحاضرة نهائيًا؟')) { await this.api.remove(+this.id()); this.router.navigate(['/']); } }
+  async del() { if (confirm('مسح المحاضرة نهائيًا؟')) { await this.api.remove(+this.id()); this.router.navigate(['/الرئيسية']); } }
 }

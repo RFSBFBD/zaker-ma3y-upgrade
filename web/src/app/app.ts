@@ -9,7 +9,7 @@ import { Prefs, T } from './i18n';
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Logo, T],
   template: `
     <header class="top">
-      <a routerLink="/" class="brand" aria-label="ذاكر معي">
+      <a [routerLink]="api.me() ? '/الرئيسية' : '/'" class="brand" aria-label="ذاكر معي">
         <nb-logo [size]="28" />
         <span class="words"><b>{{ 'ذاكر معي' | t:"Zaker Ma'aya" }}</b><small>Zaker Ma'aya</small></span>
       </a>

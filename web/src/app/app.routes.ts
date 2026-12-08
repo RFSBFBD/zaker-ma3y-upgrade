@@ -3,8 +3,8 @@ import { Router, Routes } from '@angular/router';
 import { Api } from './api';
 
 const authed = () => inject(Api).me() ? true : inject(Router).createUrlTree(['/login']);
-const guest = () => inject(Api).me() ? inject(Router).createUrlTree(['/']) : true;
-const admin = () => inject(Api).me()?.user.role === 'admin' ? true : inject(Router).createUrlTree(['/']);
+const guest = () => inject(Api).me() ? inject(Router).createUrlTree(['/الرئيسية']) : true;
+const admin = () => inject(Api).me()?.user.role === 'admin' ? true : inject(Router).createUrlTree(['/الرئيسية']);
 
 export const routes: Routes = [
   { path: 'login', canActivate: [guest], loadComponent: () => import('./pages/auth').then(m => m.LoginPage) },
@@ -14,7 +14,9 @@ export const routes: Routes = [
   { path: 'دخول', redirectTo: 'login' },
   { path: 'نسيت-كلمة-السر', redirectTo: 'forgot-password' },
   { path: 'تسجيل', redirectTo: 'signup' },
-  { path: '', canActivate: [authed], loadComponent: () => import('./pages/home').then(m => m.HomePage) },
+  { path: '', loadComponent: () => import('./pages/landing').then(m => m.LandingPage) },
+  { path: 'الرئيسية', canActivate: [authed], loadComponent: () => import('./pages/home').then(m => m.HomePage) },
+  { path: 'app', redirectTo: 'الرئيسية' },
   { path: 'محاضرة/:id', canActivate: [authed], loadComponent: () => import('./pages/lecture').then(m => m.LecturePage) },
   { path: 'النوتبوك', canActivate: [authed], loadComponent: () => import('./pages/notebook').then(m => m.NotebookPage) },
   { path: 'الخطة', canActivate: [authed], loadComponent: () => import('./pages/plan').then(m => m.PlanPage) },

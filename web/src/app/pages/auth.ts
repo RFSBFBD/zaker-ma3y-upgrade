@@ -48,7 +48,7 @@ export class LoginPage {
   phone = ''; pw = ''; busy = signal(false); err = signal('');
   async go() {
     this.busy.set(true); this.err.set('');
-    try { await this.api.login({ phone: this.phone, password: this.pw }); this.router.navigate(['/']); }
+    try { await this.api.login({ phone: this.phone, password: this.pw }); this.router.navigate(['/الرئيسية']); }
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مفيش اتصال بالسيرفر.'); }
     this.busy.set(false);
   }
@@ -114,7 +114,7 @@ export class SignupPage implements OnInit {
   }
   async go() {
     this.busy.set(true); this.err.set('');
-    try { await this.api.signup({ ...this.f, faculty_other: this.isOther() ? this.f.faculty_other : null }); this.router.navigate(['/']); }
+    try { await this.api.signup({ ...this.f, faculty_other: this.isOther() ? this.f.faculty_other : null }); this.router.navigate(['/الرئيسية']); }
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مفيش اتصال بالسيرفر.'); }
     this.busy.set(false);
   }
