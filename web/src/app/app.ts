@@ -144,16 +144,17 @@ import { Prefs, T } from './i18n';
     main.bare{max-width:none;padding:0;margin:0}
     .foot{text-align:center;padding:1.5rem 1rem 2rem;max-width:720px;margin:0 auto}
     @media (max-width:900px){
-      .bar{min-height:56px;padding:.35rem clamp(.9rem,4vw,1.2rem);gap:.35rem}
-      /* التلات سويتشات بتفضل ظاهرة على الموبايل مع كلمة قصيرة، عشان محدش يفرّق بينهم بالنقطة اللون بس */
-      .prefs{gap:.28rem}
+      .bar{min-height:56px;padding:.3rem clamp(.8rem,4vw,1.2rem);gap:.3rem}
+      /* التلات سويتشات بتفضل ظاهرة بكلامها ومساحة لمس 44px، من غير ما الهيدر ينزل صف تاني */
+      .prefs{gap:.3rem}
       .prefs .lbl{display:inline;font-size:.66rem;font-weight:700;line-height:1}
-      .prefs .icon{padding:0 .35rem}
-      .prefs .icon{min-width:32px;height:32px;padding:0 .3rem;gap:0}
-      .prefs .seg button{padding:0 .42rem;min-height:30px}
+      .prefs .icon{min-width:40px;height:44px;padding:0 .3rem;gap:.25rem}
+      .prefs .seg{min-height:44px}
+      .prefs .seg button{padding:0 .4rem;min-height:44px}
       .words{display:none}
-      .burger{display:inline-flex;order:1}
+      .burger{display:inline-flex;order:1;min-width:44px;height:44px}
       .acct{order:3}
+      .acct-btn{width:44px;height:44px;min-width:44px}
       .nav{display:none}
       .nav.open{display:flex;flex-direction:column;position:absolute;inset-inline:0;top:100%;
         margin:0;padding:.4rem .9rem .7rem;gap:.1rem;background:var(--card);border-bottom:1px solid var(--line);
