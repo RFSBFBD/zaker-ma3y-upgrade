@@ -150,3 +150,61 @@ describe('Prefs and the t pipe', () => {
   });
 });
 
+
+describe('NotebookPage AI review, stickers and the workspace', () => {
+  let api: Api;
+  const note: NoteCard = { ...NOTE, id: 5, body: 'القلب 4 حجرات' };
+  beforeEach(() => { TestBed.configureTestingModule({ providers: [provideRouter([])] }); api = TestBed.inject(Api); });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('the review reads the saved note and shows what came back', async () => {
+    const c = TestBed.runInInjectionContext(() => new NotebookPage());
+    const r = { summary: 'كويس', strengths: ['منظم'], gaps: ['الصمامات'], corrections: [{ text: '3 حجرات', issue: 'عدد', fix: '4 حجرات' }],
+                questions: ['إيه وظيفة الأذين؟'], flagged: [], chunks: 1, truncated: false };
+    const spy = vi.spyOn(api, 'reviewNote').mockResolvedValue(r);
+    c.cur.set(note); c.body.set(note.body);
+    await c.review();
+    expect(spy).toHaveBeenCalledWith(5); expect(c.rv()).toEqual(r); expect(c.rvErr()).toBe(''); expect(c.rvBusy()).toBe(false);
+  });
+  it('a note that was never saved is not sent for review', async () => {
+    const c = TestBed.runInInjectionContext(() => new NotebookPage());
+    const spy = vi.spyOn(api, 'reviewNote');
+    c.cur.set({ ...note, id: 0 }); c.body.set('x');
+    await c.review();
+    expect(spy).not.toHaveBeenCalled(); expect(c.rvErr()).toContain('احفظ');
+  });
+  it('an empty note is not sent either', async () => {
+    const c = TestBed.runInInjectionContext(() => new NotebookPage());
+    const spy = vi.spyOn(api, 'reviewNote');
+    c.cur.set({ ...note, body: '' }); c.body.set('');
+    await c.review();
+    expect(spy).not.toHaveBeenCalled(); expect(c.rvErr()).toContain('فاضية');
+  });
+  it('an AI that is not connected gives a calm line, and the busy flag always clears', async () => {
+    const c = TestBed.runInInjectionContext(() => new NotebookPage());
+    vi.spyOn(api, 'reviewNote').mockRejectedValue(new ApiError(409, 'ai_not_connected', 'x'));
+    c.cur.set(note); c.body.set(note.body);
+    await c.review();
+    expect(c.rvErr()).toContain('مش متوصل'); expect(c.rvBusy()).toBe(false);
+  });
+  it('one of the student pictures becomes a sticker they can reuse', async () => {
+    const c = TestBed.runInInjectionContext(() => new NotebookPage());
+    const spy = vi.spyOn(api, 'setImageKind').mockResolvedValue({ ...note, images: [{ id: 9, kind: 'sticker', bytes: 1, url: 'u' }] });
+    c.cur.set(note);
+    await c.makeSticker({ id: 9, kind: 'image', bytes: 1, url: 'u' });
+    expect(spy).toHaveBeenCalledWith(5, 9, 'sticker'); expect(c.msg()).toContain('استيكر');
+  });
+  it('the drawing is saved as a sticker when the student asks for that', async () => {
+    const c = TestBed.runInInjectionContext(() => new NotebookPage());
+    const up = vi.spyOn(api, 'addNoteImage').mockResolvedValue(note);
+    c.cur.set(note);
+    (c as any).cv = { nativeElement: { width: 640, height: 320, toBlob: (cb: (b: Blob) => void) => cb(new Blob([new Uint8Array([1])], { type: 'image/png' })),
+      getContext: () => ({ fillRect() { /* noop */ }, beginPath() { /* noop */ }, moveTo() { /* noop */ }, lineTo() { /* noop */ }, stroke() { /* noop */ }, fillStyle: '', strokeStyle: '', lineWidth: 0, lineCap: '' }) } };
+    await c.attachDrawing('sticker');
+    expect(up).toHaveBeenCalledWith(5, 'sticker', expect.any(Blob), 'sticker.png');
+  });
+  it('the workspace opens and closes', () => {
+    const c = TestBed.runInInjectionContext(() => new NotebookPage());
+    expect(c.ws()).toBe(false); c.ws.set(true); expect(c.ws()).toBe(true);
+  });
+});

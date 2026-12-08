@@ -199,7 +199,7 @@ export class Api {
   createNote(title: string, body: string, lecture_id: number | null = null) { return this.call<NoteCard>('POST', '/api/notes', { title, body, lecture_id }); }
   saveNote(id: number, title: string, body: string, lecture_id: number | null = null, tags?: string[]) { return this.call<NoteCard>('PUT', `/api/notes/${id}`, { title, body, lecture_id, ...(tags ? { tags } : {}) }); }
   deleteNote(id: number) { return this.call('DELETE', `/api/notes/${id}`); }
-  addNoteImage(id: number, kind: 'drawing' | 'image', file: Blob, name: string) {
+  addNoteImage(id: number, kind: 'drawing' | 'image' | 'sticker', file: Blob, name: string) {
     const f = new FormData(); f.append('kind', kind); f.append('file', file, name);
     return this.call<NoteCard>('POST', `/api/notes/${id}/images`, undefined, f);
   }
@@ -228,6 +228,10 @@ export class Api {
   addSnapshot(noteId: number, itemId: number, blob: Blob) { const f = new FormData(); f.append('file', blob, 'model.png'); return this.call<NoteCard>('POST', `/api/notes/${noteId}/library/${itemId}/snapshot`, undefined, f); }
   saveScene(noteId: number, objects: SceneObj[]) { return this.call<{ id: number; scene: SceneObj[] }>('PUT', `/api/notes/${noteId}/scene`, { objects }); }
   addSticker(noteId: number, itemId: number) { return this.call<NoteCard>('POST', `/api/notes/${noteId}/library/${itemId}`); }
+  myStickers() { return this.call<MySticker[]>('GET', '/api/my-stickers'); }
+  reuseSticker(noteId: number, imageId: number) { return this.call<NoteCard>('POST', `/api/notes/${noteId}/stickers/${imageId}`); }
+  setImageKind(noteId: number, imageId: number, kind: 'drawing' | 'image' | 'sticker') { return this.call<NoteCard>('PATCH', `/api/notes/${noteId}/images/${imageId}/kind`, { kind }); }
+  reviewNote(id: number, requestId = crypto.randomUUID()) { return this.call<NoteReview>('POST', `/api/notes/${id}/review`, { request_id: requestId }); }
   setLayout(noteId: number, imageId: number, l: Layout) { return this.call<NoteCard>('PATCH', `/api/notes/${noteId}/images/${imageId}/layout`, l); }
   setLabels(noteId: number, imageId: number, regions: Region[]) { return this.call<NoteCard>('PUT', `/api/notes/${noteId}/images/${imageId}/labels`, { regions }); }
   deleteNoteImage(id: number, imageId: number) { return this.call('DELETE', `/api/notes/${id}/images/${imageId}`); }
@@ -290,12 +294,15 @@ export const STATUS: Record<string, { label: string; tone: string; busy: boolean
 export function mb(n: number) { const en = typeof document !== 'undefined' && document.documentElement.lang === 'en'; return n < 1048576 ? (n / 1024).toFixed(0) + (en ? ' KB' : ' ك.ب') : (n / 1048576).toFixed(n < 1048576 * 10 ? 1 : 0) + (en ? ' MB' : ' م.ب'); }
 
 export interface Layout { x: number; y: number; scale: number; rot: number }
+export interface MySticker { id: number; note_id: number; bytes: number; url: string }
+/** What the AI review of one note returns: nothing is stored, it is shown and then gone. */
+export interface NoteReview { summary: string; strengths: string[]; gaps: string[]; corrections: { text: string; issue: string; fix: string }[]; questions: string[]; flagged: string[]; chunks: number; truncated: boolean; provider?: string }
 export interface NoteImg { id: number; kind: 'drawing' | 'image' | 'sticker'; bytes: number; url: string; attribution?: string | null; layout?: Layout | null; labels?: Region[] }
 export interface Region { x: number; y: number; w: number; h: number; text: string }
 export interface MySubjectsState { chosen: string[]; available: string[] }
 export interface LibItem { id: number; title: string; title_en: string; kind: 'image' | 'model3d'; subjects: string[]; topic: string; preview_url: string; model_url: string | null; model_bytes: number; attribution: string; license_name: string }
 export interface FlashCard { id: number; front: string; back: string; lecture_id: number | null; source: string; reps: number; interval_days: number; due_at: string }
-export interface SceneObj { id: string; type: 'stroke' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'frame' | 'comment' | 'model3d' | 'image'; x: number; y: number; w: number; h: number; color: string; text?: string; points?: number[][]; item_id?: number | null; image_id?: number | null; z?: 'above' | 'below'; replies?: Reply[]; resolved?: boolean }
+export interface SceneObj { id: string; type: 'stroke' | 'marker' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'frame' | 'comment' | 'model3d' | 'image'; x: number; y: number; w: number; h: number; color: string; text?: string; points?: number[][]; item_id?: number | null; image_id?: number | null; z?: 'above' | 'below'; replies?: Reply[]; resolved?: boolean; width?: number; alpha?: number }
 export interface Reply { id: string; text: string; at: string }
 export interface AiUsage { requests_used: number; requests_limit: number | null; tokens_used: number; tokens_limit: number | null; blocked: boolean; trial_questions_left: number | null; answers_from_cache_today: number; resets_at: string; ai_enabled: boolean }
 export interface ChatList { active: number; chats: { id: number; title: string; count: number }[] }
