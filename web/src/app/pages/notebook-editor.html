@@ -64,7 +64,7 @@
       }
     </aside>
 
-    <main class="nbx-stagewrap">
+    <main class="nbx-stagewrap" #wrap>
       <svg #stage class="nbx-stage" [attr.viewBox]="view().x + ' ' + view().y + ' ' + view().w + ' ' + view().h"
            [style.cursor]="tool() === 'hand' ? 'grab' : tool() === 'select' ? 'default' : 'crosshair'"
            (pointerdown)="down($event)" (pointermove)="move($event)" (pointerup)="up()" (pointercancel)="up()"
@@ -120,6 +120,16 @@
                   <rect [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w" [attr.height]="rectOf(el).h"
                         rx="6" fill="none" [attr.stroke]="el.content.color || '#1B1B1F'" [attr.stroke-width]="el.content.width || 2" />
                 }
+              }
+              @case ('model3d') {
+                <rect [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w"
+                      [attr.height]="rectOf(el).h" rx="10" fill="#EEF2F1" stroke="#C9D3D0" stroke-dasharray="6 5" />
+                <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + 24" fill="#3A4A47" font-size="14">
+                  {{ 'مجسم' | t:'3D model' }} #{{ el.content.asset_id }} · v{{ el.content.asset_version }}
+                </text>
+                <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + 44" fill="#6B7C78" font-size="12">
+                  {{ el.content.structure || ('اختار ترکيب' | t:'pick a structure') }} · {{ cameraLabel(el) }}
+                </text>
               }
               @case ('image') {
                 <image [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w"
@@ -224,7 +234,18 @@
           </div>
         </div>
       }
-      <input #file type="file" accept="image/png,image/jpeg,image/webp" hidden (change)="onFile($event)" />
+      @if (modelEl(); as mel) {
+        @if (overlayRect(mel); as r) {
+          <div class="nbx-model" [style.left.px]="r.left" [style.top.px]="r.top"
+               [style.width.px]="r.width" [style.height.px]="r.height">
+            <nb-model [src]="assetUrl(mel.content.asset_id ?? 0)" [camera]="mel.content.camera || null"
+                      [frozen]="isFrozen(mel)" [structure]="mel.content.structure || null"
+                      [hidden]="mel.content.hidden || []"
+                      (cameraChange)="onCamera(mel.id, $event)" (structures)="onStructures($event)" />
+          </div>
+        }
+      }
+      <input #file type="file" accept="image/png,image/jpeg,image/webp,.glb,model/gltf-binary" hidden (change)="onFile($event)" />
       <div class="nbx-foot no-print">
         <span>{{ 'عجلة الماوس = زوم · مسافة + سحب = تحريك · Ctrl+Z تراجع · Delete مسح' | t:'Wheel = zoom · Space+drag = pan · Ctrl+Z undo · Delete removes' }}</span>
       </div>
@@ -240,6 +261,23 @@
         <div class="nbx-row"><span>{{ 'طول' | t:'H' }}</span><b>{{ (el.geometry.h * 100).toFixed(1) }}%</b></div>
         @if (el.type === 'image') {
           <div class="nbx-row"><span>{{ 'الأصل' | t:'Asset' }}</span><b>#{{ el.content.asset_id }} · v{{ el.content.asset_version }}</b></div>
+        }
+        @if (el.type === 'model3d') {
+          <div class="nbx-row"><span>{{ 'المجسم' | t:'Model' }}</span><b>#{{ el.content.asset_id }} · v{{ el.content.asset_version }}</b></div>
+          <div class="nbx-row"><span>{{ 'الكاميرا' | t:'Camera' }}</span><b dir="ltr">{{ cameraLabel(el) }}</b></div>
+          <div class="nbx-row nbx-marks">
+            <button type="button" [class.on]="isFrozen(el)" (click)="toggleFreeze()">{{ isFrozen(el) ? ('المنظر مثبّت' | t:'View frozen') : ('ثبّت المنظر' | t:'Freeze view') }}</button>
+          </div>
+          <h2>{{ 'التركيبات' | t:'Structures' }}</h2>
+          @if (!structures().length) {
+            <p class="nbx-muted">{{ 'اختار المجسم على البورد عشان تظهر تركيباته.' | t:'Select the model on the board to list its structures.' }}</p>
+          }
+          @for (s of structures(); track s) {
+            <div class="nbx-row">
+              <button type="button" [class.on]="el.content.structure === s" (click)="pickStructure(s)">{{ s }}</button>
+              <button type="button" (click)="toggleHiddenMesh(s)">{{ isHidden(el, s) ? ('إظهار' | t:'Show') : ('إخفاء' | t:'Hide') }}</button>
+            </div>
+          }
         }
         <label class="nbx-row">
           <span>{{ 'دوران' | t:'Rotation' }}</span>

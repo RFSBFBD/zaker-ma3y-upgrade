@@ -3,6 +3,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Api, ApiError, NbAsset, NbCard, NbDocument, NbElement, NbElementType, NbStyle } from '../api';
 import { HIGHLIGHTERS, MARKERS, PAPER, PEN_WIDTHS, PENS } from '../ds-tokens';
 import { T } from '../i18n';
+import { NotebookModel } from './notebook-model';
 
 type Tool = 'select' | 'hand' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'sticky' | 'arrow' | 'line' | 'rect' | 'ellipse';
 
@@ -32,7 +33,7 @@ const STASH_MS = 900;
  */
 @Component({
   selector: 'nb-editor',
-  imports: [T, RouterLink],
+  imports: [T, RouterLink, NotebookModel],
   templateUrl: './notebook-editor.html',
   styleUrl: './notebook-editor.css',
 })
@@ -42,6 +43,7 @@ export class NotebookEditor implements OnInit, OnDestroy {
 
   @ViewChild('stage') stage?: ElementRef<SVGSVGElement>;
   @ViewChild('file') fileInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('wrap') wrap?: ElementRef<HTMLElement>;
 
   readonly id = signal(0);
   readonly title = signal('');
@@ -65,6 +67,7 @@ export class NotebookEditor implements OnInit, OnDestroy {
   readonly assets = signal<NbAsset[]>([]);
   readonly pickerOpen = signal(false);
   readonly uploading = signal(false);
+  readonly structures = signal<string[]>([]);
   readonly futureLen = signal(0);
 
   readonly pens = PENS;
@@ -91,6 +94,10 @@ export class NotebookEditor implements OnInit, OnDestroy {
     return this.elements().filter(e => ids.includes(e.id));
   });
   readonly single = computed(() => (this.selected().length === 1 ? this.selected()[0] : null));
+  readonly modelEl = computed(() => {
+    const one = this.single();
+    return one && one.type === 'model3d' ? one : null;
+  });
   readonly bbox = computed(() => this.bboxOf(this.selected()));
   readonly zoomPct = computed(() => Math.round((W / this.view().w) * 100));
 
@@ -981,8 +988,9 @@ export class NotebookEditor implements OnInit, OnDestroy {
     }
   }
 
-  /** An image element is placed at its real aspect ratio, pinned to the asset's id and version. */
+  /** An image is placed at its real aspect ratio; a model gets a 3D element with a saved camera. */
   insertAsset(a: NbAsset) {
+    if (a.kind === 'model3d') return this.insertModel(a);
     const H = this.H();
     const w = 0.34;
     const aspect = a.width && a.height ? a.height / a.width : 0.75;
@@ -999,5 +1007,85 @@ export class NotebookEditor implements OnInit, OnDestroy {
     this.pushOp('add', [], [el]);
     this.tool.set('select');
     this.sel.set([el.id]);
+  }
+
+  // ---------------------------------------------------------------- 3D models
+
+  private insertModel(a: NbAsset) {
+    const H = this.H();
+    const w = 0.36;
+    const h = Math.min(0.9, (w * W * 0.75) / H);
+    const x = this.clamp01((this.view().x + this.view().w / 2) / W - w / 2);
+    const y = this.clamp01((this.view().y + this.view().h / 2) / H - h / 2);
+    const el: NbElement = {
+      id: this.uid(), type: 'model3d', geometry: { x, y, w, h },
+      content: { asset_id: a.id, asset_version: a.version, camera: { position: [0, 0, 2.6], target: [0, 0, 0], zoom: 1 } },
+      style: {}, z: this.nextZ(), locked: false,
+      refs: [{ kind: 'upload', id: a.id, version: a.version }],
+    };
+    this.elements.update(list => [...list, el]);
+    this.pushOp('add', [], [el]);
+    this.tool.set('select');
+    this.sel.set([el.id]);
+  }
+
+  /** Where the live 3D canvas sits over the board: the element's box in screen pixels inside the stage. */
+  overlayRect(el: NbElement) {
+    const svg = this.stage?.nativeElement;
+    const wrap = this.wrap?.nativeElement;
+    if (!svg || !wrap) return null;
+    const m = svg.getScreenCTM();
+    if (!m) return null;
+    const r = this.rectOf(el);
+    const a = new DOMPoint(r.x, r.y).matrixTransform(m);
+    const b = new DOMPoint(r.x + r.w, r.y + r.h).matrixTransform(m);
+    const wr = wrap.getBoundingClientRect();
+    return {
+      left: Math.round(a.x - wr.left), top: Math.round(a.y - wr.top),
+      width: Math.max(40, Math.round(b.x - a.x)), height: Math.max(40, Math.round(b.y - a.y)),
+    };
+  }
+
+  onStructures(list: string[]) { this.structures.set(list); }
+
+  /** The camera is part of the document, but turning the model is not an undoable edit: it saves without a step. */
+  onCamera(id: string, cam: { position?: number[]; target?: number[]; zoom?: number }) {
+    this.elements.update(list => list.map(e => (e.id === id ? { ...e, content: { ...e.content, camera: cam } } : e)));
+    this.queueSave();
+  }
+
+  pickStructure(name: string) {
+    const one = this.single();
+    if (!one) return;
+    const before: NbElement = { ...one, content: { ...one.content } };
+    const next = one.content.structure === name ? null : name;
+    this.patchEl(before, { ...one, content: { ...one.content, structure: next ?? undefined } }, 'structure');
+  }
+
+  toggleHiddenMesh(name: string) {
+    const one = this.single();
+    if (!one) return;
+    const before: NbElement = { ...one, content: { ...one.content, hidden: [...(one.content.hidden ?? [])] } };
+    const hidden = new Set(one.content.hidden ?? []);
+    if (hidden.has(name)) hidden.delete(name); else hidden.add(name);
+    this.patchEl(before, { ...one, content: { ...one.content, hidden: [...hidden] } }, 'hidden');
+  }
+
+  toggleFreeze() {
+    const one = this.single();
+    if (!one) return;
+    const before: NbElement = { ...one, content: { ...one.content, meta: { ...(one.content.meta ?? {}) } } };
+    const frozen = !one.content.meta?.['frozen'];
+    this.patchEl(before, { ...one, content: { ...one.content, meta: { ...(one.content.meta ?? {}), frozen } } }, 'freeze');
+  }
+
+  isFrozen(el: NbElement) { return !!el.content.meta?.['frozen']; }
+
+  isHidden(el: NbElement, name: string) { return (el.content.hidden ?? []).includes(name); }
+
+  cameraLabel(el: NbElement) {
+    const c = el.content.camera;
+    if (!c?.position?.length) return '—';
+    return c.position.map(n => n.toFixed(1)).join(', ');
   }
 }

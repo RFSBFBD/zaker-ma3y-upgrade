@@ -93,3 +93,22 @@ image straight away at its real aspect ratio; the properties panel shows the ass
 Not done yet: no image transforms or thumbnails (the picker loads the original), no per-asset version bump (a new
 version of the same asset is a new asset row), no object-store vendor, and no 3D-specific validation beyond the
 glTF-binary sniff.
+
+## The 3D element
+
+A `model3d` element points at an uploaded glTF-binary asset (same boundary as images: id + version + checksum)
+and carries the view with it:
+
+- `content.camera` = `{position, target, zoom}`, written whenever the student stops turning the model. Turning the
+  model is not an undoable edit, so the camera saves without pushing a history step.
+- `content.structure` = the selected structure. There is no separate atlas table: the structure id is the model's
+  own mesh name, listed by the viewer from the loaded file. That is the minimal anchor an annotation needs, and it
+  costs no invented atlas.
+- `content.hidden` = meshes the student hid; `content.meta.frozen` = the view is pinned, and the viewer stops
+  responding to the pointer while still rendering the saved camera.
+- The live viewport is a three.js canvas positioned over the element's box in screen pixels, imported only when a
+  model is on screen. Only the selected model renders live; the others draw a card with the model id, the selected
+  structure and the camera, so a board full of models does not open a dozen WebGL contexts.
+
+Not done yet: no per-structure annotation list on the model (the structure id is stored and highlighted, but the
+annotation UI belongs with the atlas work), no clipping planes or exploded views, no model version bump.
