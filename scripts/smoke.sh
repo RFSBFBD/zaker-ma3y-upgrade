@@ -24,6 +24,8 @@ curl -fsI "localhost:$WEB_PORT/fonts/cairo-latin-700.woff2" | head -1 | grep -q 
 $C exec -T db psql -U "${POSTGRES_USER:-msp}" -d "${POSTGRES_DB:-msp}" -c "insert into settings(key,value) values ('require_phone_verification','0') on conflict (key) do update set value='0'"
 JAR=$(mktemp)
 ME=$(curl -fs -c "$JAR" -H 'content-type: application/json' "localhost:$WEB_PORT/api/auth/signup" -d '{"name":"Smoke","phone":"01011112222","password":"smoke-pass-12345","faculty_id":"pharmacy","level":1,"stage":"basic"}')
+# signup answers 202 with no session on purpose (it never hints whether the phone exists), so the session comes from an explicit login
+ME=$(curl -fs -b "$JAR" -c "$JAR" -H 'content-type: application/json' "localhost:$WEB_PORT/api/auth/login" -d '{"phone":"01011112222","password":"smoke-pass-12345"}')
 CSRF=$(echo "$ME" | python3 -c 'import sys,json;print(json.load(sys.stdin)["csrf"])')
 SID=$(curl -fs -b "$JAR" -H "x-csrf-token: $CSRF" -H 'content-type: application/json' "localhost:$WEB_PORT/api/subjects" -d '{"name":"Smoke subject"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
 printf 'Smoke lecture text. %.0s' $(seq 1 200) > /tmp/smoke.txt

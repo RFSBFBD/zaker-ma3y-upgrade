@@ -45,7 +45,9 @@ def test_summary_rejects_bad_options_other_users_and_ungrounded(db, monkeypatch)
     assert c.post(f"/api/lectures/{lec.id}/summary", json={"depth": "x", "request_id": "a"}, headers=h).status_code == 422
     assert o.post(f"/api/lectures/{lec.id}/summary", json={"request_id": "a"}, headers=oh).status_code == 404
     r = c.post(f"/api/lectures/{lec.id}/summary", json={"request_id": "b"}, headers=h)
-    assert r.status_code == 200 and r.json()["abstained"] is True
+    # An ungrounded summary is a refusal, not a summary: the page gets the error shape carrying the same Arabic sentence,
+    # so it can offer a retry instead of showing the refusal as if it were the lecture's summary.
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "no_summary" and r.json()["detail"]["message"]
 
 
 def test_quiz_types_count_and_difficulty(db, monkeypatch):

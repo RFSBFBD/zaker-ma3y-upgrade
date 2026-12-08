@@ -113,6 +113,8 @@ import { NotesPopup } from './notes-popup';
               <div class="card" style="margin-top:1rem;border-color:var(--teal)">
                 <h3>{{ 'سؤال عن' | t:'Question about' }} «{{ z.concept }}»</h3>
                 <p>{{ z.question }}</p>
+                @if (quizAnchor()) { <p class="small muted" data-quizanchor>{{ 'السؤال على الموضوع: ' | t:'Question on the topic: ' }}«{{ quizAnchor() }}»</p> }
+                @if (quizNote()) { <p class="small muted" data-quiznote>{{ quizNote() }}</p> }
                 <div style="display:grid;gap:.5rem">
                   @for (o of z.options; track $index) {
                     <button class="btn ghost" style="text-align:start;white-space:normal" [disabled]="!!result()" (click)="choose($index)"
@@ -196,6 +198,7 @@ import { NotesPopup } from './notes-popup';
               @if (m.role !== 'user' && !m.abstained && m.id > 0 && (m.source === 'lecture' || !m.source)) { <button class="btn ghost small moreweb" style="margin-top:.4rem" (click)="moreFromWeb($index)" [disabled]="asking()">{{ 'تفاصيل أكتر من النت' | t:'More detail from the web' }}</button> }
               @if (m.abstained && m.role !== 'user' && m.source !== 'web') { <button class="btn ghost small askweb" style="margin-top:.4rem" (click)="moreFromWeb($index)" [disabled]="asking()">{{ 'مش في المحتوى. تسمح أبحث في النت (بحث عميق) لسؤال ده بس؟' | t:'Not in your content. Allow a deep web search for this question only?' }}</button> } </div> }
             @if (asking()) { <div class="bub ai pulse">{{ 'بيفكر…' | t:'Thinking…' }}</div> }
+            @if (err()) { <div class="bub ai fail" role="alert" data-askfail><span>{{ err() }}</span> <button class="btn ghost small" (click)="retryAsk()" [disabled]="asking()" data-askretry>{{ 'جرّب تاني' | t:'Try again' }}</button></div> }
           </div>
           @for (b of p.brainstorm; track $index) { <div class="idea"><i>؟</i><button class="btn ghost small" (click)="q = b">{{ b }}</button></div> }
           <details class="srcpick small" [open]="srcOpen()" (toggle)="srcOpen.set($any($event.target).open); loadSources()">
@@ -228,7 +231,7 @@ import { NotesPopup } from './notes-popup';
 export class LecturePage implements OnInit, OnDestroy {
   id = input.required<string>();
   private api = inject(Api); private router = inject(Router); private prefs = inject(Prefs);
-  d = signal<Detail | null>(null); msgs = signal<Msg[]>([]); tab = signal('sum'); asking = signal(false); err = signal(''); shown = signal(0); mode = signal<'auto' | 'sources' | 'web' | 'sourced'>('sources'); srcs = signal<number[]>([]); srcOpen = signal(false); others = signal<{ id: number; title: string }[]>([]); ref = signal<{ title: string; text: string; time: string | null; n: number } | null>(null);
+  d = signal<Detail | null>(null); msgs = signal<Msg[]>([]); tab = signal('sum'); asking = signal(false); err = signal(''); lastQ = signal(''); quizNote = signal(''); quizAnchor = signal(''); shown = signal(0); mode = signal<'auto' | 'sources' | 'web' | 'sourced'>('sources'); srcs = signal<number[]>([]); srcOpen = signal(false); others = signal<{ id: number; title: string }[]>([]); ref = signal<{ title: string; text: string; time: string | null; n: number } | null>(null);
   q = ''; mbv = mb; private t: any;
   tabs = [{ id: 'sum', name: 'الملخص', en: 'Summary' }, { id: 'exp', name: 'الشرح', en: 'Explanation' }, { id: 'map', name: 'خريطة المحتوى', en: 'Content map' }, { id: 'ask', name: 'اسأل وفكّر', en: 'Ask and think' }, { id: 'prog', name: 'راجع تقدمك', en: 'Review progress' }, { id: 'exams', name: 'امتحانات سابقة', en: 'Past exams' }];
   busy() { return STATUS[this.d()?.status ?? '']?.busy ?? false; }
@@ -296,8 +299,11 @@ export class LecturePage implements OnInit, OnDestroy {
     try {
       const r = await this.api.quiz(+this.id(), concept, { qtype: this.qtype, difficulty: this.qdiff || null, count: this.qcount });
       const all = 'items' in r ? r.items : [r];
-      if (!all.length || !all[0]) { this.quizErr.set('مقدرتش أطلع سؤال مدعوم بنص المحاضرة للمفهوم ده. جرّب مفهوم تاني أو جرّب تاني بعد شوية.'); return; }
+      if (!all.length || !all[0]) { this.quizErr.set('مفيش سؤال رجع دلوقتي. جرّب تاني بعد شوية.'); return; }
       this.quizErr.set(''); this.quiz.set(all[0]); this.queue.set(all.slice(1));
+      const meta = ('items' in r ? r : all[0]) as { note?: string | null; anchor?: string | null; anchor_kind?: string | null };
+      this.quizNote.set(meta?.note ?? '');
+      this.quizAnchor.set(meta?.anchor_kind && meta.anchor_kind !== 'concept' ? (meta.anchor ?? '') : '');
     } catch (e) {
       this.quizErr.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.');
     } finally { this.quizBusy.set(false); this.revealQuiz(); }
@@ -415,7 +421,7 @@ export class LecturePage implements OnInit, OnDestroy {
     if (s.url) window.open(s.url, '_blank', 'noopener');
   }
   async ask() {
-    const text = this.q.trim(); this.q = ''; this.err.set(''); this.asking.set(true);
+    const text = this.q.trim(); this.q = ''; this.err.set(''); this.asking.set(true); this.lastQ.set(text);
     this.msgs.update(m => [...m, { id: -Date.now(), role: 'user', content: text, cites: [], abstained: false }]);
     try {
       const md = this.mode();
@@ -431,6 +437,8 @@ export class LecturePage implements OnInit, OnDestroy {
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
     this.asking.set(false);
   }
+  /** The failed question is kept, so the retry re-sends the same words instead of an empty box. */
+  retryAsk() { if (this.asking()) return; this.q = this.lastQ(); if (this.q.trim()) this.ask(); }
   /** The question a follow-up button belongs to. The answer is not always right after the user turn (a greeting line, an
    *  abstain line, two answers in a row), so walk back to the nearest question instead of assuming i-1: that assumption
    *  made the button look dead, with no request and no message. */

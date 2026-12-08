@@ -19,7 +19,7 @@ export interface Pack {
   summary: Cited[]; explanation: Section[]; brainstorm: string[]; dropped?: number; lang_sections?: Record<string, Record<string, { text: string; cites: number[] }>>;
   map: { root: string; nodes: { id: string; label: string; parent: string }[] };
 }
-export interface Msg { id: number; role: string; content: string; cites: number[]; abstained: boolean; source?: string; web_sources?: { title: string; url: string; licence: string }[]; saved?: boolean; cite_refs?: { g: number; lecture_id: number; n: number; title: string }[]; cached?: boolean; reviewed?: boolean; rating?: string | null; label?: string; intent?: string; action?: string; concept?: string; sentences?: SourcedSentence[]; sources?: SourcedRef[]; terms?: SourcedTerm[]; dropped?: number }
+export interface Msg { id: number; role: string; content: string; cites: number[]; abstained: boolean; source?: string; web_sources?: { title: string; url: string; licence: string }[]; saved?: boolean; cite_refs?: { g: number; lecture_id: number; n: number; title: string }[]; cached?: boolean; reviewed?: boolean; rating?: string | null; label?: string; intent?: string; action?: string; concept?: string; sentences?: SourcedSentence[]; sources?: SourcedRef[]; terms?: SourcedTerm[]; dropped?: number; failed?: boolean }
 
 /** One citable place behind a sourced answer: a segment of the student's own lecture, or a chunk of an approved source. */
 export interface SourcedRef { number: number; kind: 'lecture' | 'source'; label: string; title: string; page: string; url: string; licence: string; attribution: string; n: number | null; lecture_id?: number; source_id?: number }
@@ -40,7 +40,9 @@ export interface ProgressOverview {
 }
 export interface PlanTask { id: number; subject_id: number | null; lecture_id: number | null; title: string; due_date: string; priority: number; minutes: number; kind: string; done: boolean; overdue: boolean; today: boolean }
 export interface PlanList { today: string; tasks: PlanTask[]; overdue: number; done: number; total: number }
-export interface Quiz { id: number; concept: string; question: string; options: string[] }
+export interface Quiz { id: number; concept: string; question: string; options: string[]; anchor?: string | null; anchor_kind?: string | null; note?: string | null }
+/** The quiz route answers with one item or a batch; the anchor fields sit on the batch, so they are read from either. */
+export interface QuizBatch { items: Quiz[]; requested: number; anchor?: string | null; anchor_kind?: string | null; note?: string | null }
 
 export const CALL_TIMEOUT_MS = 90_000;
 export const FRIENDLY = 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.';
@@ -202,7 +204,7 @@ export class Api {
   emphasis(id: number) { return this.call<Emphasis>('GET', `/api/lectures/${id}/emphasis`); }
   progress(id: number) { return this.call<Progress>('GET', `/api/lectures/${id}/progress`); }
   mark(id: number, concept: string, correct: boolean) { return this.call<Progress>('POST', `/api/lectures/${id}/progress`, { concept, correct }); }
-  quiz(id: number, concept: string, opts: { qtype?: string; difficulty?: string | null; count?: number } = {}) { return this.call<Quiz | { items: Quiz[]; requested: number }>('POST', `/api/lectures/${id}/quiz`, { concept, request_id: crypto.randomUUID(), qtype: opts.qtype ?? 'mcq', difficulty: opts.difficulty || null, count: opts.count ?? 1 }); }
+  quiz(id: number, concept: string, opts: { qtype?: string; difficulty?: string | null; count?: number } = {}) { return this.call<Quiz | QuizBatch>('POST', `/api/lectures/${id}/quiz`, { concept, request_id: crypto.randomUUID(), qtype: opts.qtype ?? 'mcq', difficulty: opts.difficulty || null, count: opts.count ?? 1 }); }
   summary(id: number, mode: string, depth: string, lang = '') { return this.call<{ content: string; cites: number[]; abstained: boolean; mode: string; depth: string }>('POST', `/api/lectures/${id}/summary`, { mode, depth, lang, request_id: crypto.randomUUID() }); }
   answerQuiz(qid: number, choice: number) { return this.call<{ correct: boolean; answer_idx: number; explanation: string; cites: number[] }>('POST', `/api/quiz/${qid}/answer`, { choice }); }
   aiUsage() { return this.call<AiUsage>('GET', '/api/ai-usage'); }
@@ -222,7 +224,7 @@ export class Api {
   dueCards() { return this.call<FlashCard[]>('GET', '/api/flashcards/due?limit=20'); }
   cardStats() { return this.call<{ total: number; due: number; reviewed_today: number }>('GET', '/api/flashcards/stats'); }
   addCard(front: string, back: string) { return this.call<FlashCard>('POST', '/api/flashcards', { front, back }); }
-  genCards(lectureId: number, concept: string) { return this.call<{ saved: number }>('POST', `/api/lectures/${lectureId}/flashcards/generate`, { concept, request_id: crypto.randomUUID() }); }
+  genCards(lectureId: number, concept: string) { return this.call<{ saved: number; anchor?: string | null; anchor_kind?: string | null; note?: string | null }>('POST', `/api/lectures/${lectureId}/flashcards/generate`, { concept, request_id: crypto.randomUUID() }); }
   progressOverview() { return this.call<ProgressOverview>('GET', '/api/progress/overview'); }
   progressHistory(days = 14) { return this.call<{ date: string; answered: number; correct: number; cards: number }[]>('GET', `/api/progress/history?days=${days}`); }
   planExams() { return this.call<{ subject_id: number; exam_date: string }[]>('GET', '/api/plan/exams'); }

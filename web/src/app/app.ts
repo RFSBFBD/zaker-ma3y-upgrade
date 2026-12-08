@@ -23,6 +23,7 @@ import { Prefs, T } from './i18n';
             <a routerLink="/النوتبوك" routerLinkActive="on">{{ 'النوتبوك' | t:'Notebook' }}</a>
             <a routerLink="/الخطة" routerLinkActive="on">{{ 'خطتي' | t:'Plan' }}</a>
             <a routerLink="/التقدم" routerLinkActive="on">{{ 'تقدمي' | t:'Progress' }}</a>
+            <button class="logout" type="button" (click)="signOut()" data-logout>{{ 'تسجيل الخروج' | t:'Log out' }}</button>
             <a routerLink="/البطاقات" routerLinkActive="on">{{ 'البطاقات' | t:'Flashcards' }}</a>
             <a routerLink="/أجوبة-مراجعة" routerLinkActive="on">{{ 'أجوبة مراجَعة' | t:'Reviewed Q&A' }}</a>
           </nav>
@@ -116,6 +117,9 @@ import { Prefs, T } from './i18n';
     }
     .nav a.on{color:var(--teal);font-weight:700;background:transparent;
       box-shadow:inset 0 -2px 0 0 var(--teal)}
+    .nav .logout{text-decoration:none;color:var(--ink2);font-size:var(--fs-2);padding:.45rem .7rem;
+      border-radius:var(--r-sm);background:transparent;border:0;cursor:pointer;font-family:inherit;text-align:start;
+      white-space:nowrap}
     .icon{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:var(--r-sm);
       min-width:var(--ctl-sm);height:var(--ctl-sm);padding:0 .4rem;cursor:pointer;font-size:.88rem;
       display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
@@ -174,6 +178,8 @@ export class App {
   api = inject(Api);
   prefs = inject(Prefs);
   navOpen = signal(false);
+  /** Signing out clears the server session, then lands on the public page so no cached view stays on screen. */
+  async signOut() { try { await this.api.logout(); } finally { this.navOpen.set(false); await this.router.navigateByUrl('/'); } }
   private router = inject(Router);
   /** The landing page owns the whole window: no app header and no app footer on top of it. */
   bare = signal(this.isLanding());

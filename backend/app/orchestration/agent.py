@@ -773,6 +773,11 @@ def run_goal(db: Session, provider: AiProvider | None, user: User, goal: str, id
             if lecture and goal == "study_pack":
                 lecture.status = "needs_ai" if e.code == "ai_not_connected" else "failed"
                 lecture.error = e.code
+                if e.code == "lecture_too_long":
+                    # The content was refused for size, so it is not kept and not charged: the same rule a duplicate
+                    # upload follows. Without this the student paid quota for a lecture they never got.
+                    lecture.transcript, lecture.md_bytes = "", 0
+                    lecture.pack, lecture.pack_bytes = None, 0
             return _finish(db, run, "failed", e.code)
         db.commit()
     return _finish(db, run, "done")

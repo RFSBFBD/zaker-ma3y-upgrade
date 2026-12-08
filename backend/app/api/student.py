@@ -611,6 +611,15 @@ def summary(lecture_id: int, body: SummaryBody, db: Session = Depends(get_db), u
     last = msgs[-1] if msgs else None
     if last is None:
         raise HTTPException(409, "retry_with_new_request_id")
+    if run.status == "abstained":
+        # An abstain is not a summary. It used to come back as HTTP 200 whose body was a refusal line, which the page
+        # showed as if it were the summary; the student now gets the same error shape as any other failure, carrying
+        # the same Arabic sentence as the message, so the page can offer a retry instead of a fake success.
+        text = last.content
+        for m in msgs:
+            db.delete(m)
+        db.commit()
+        raise HTTPException(422, {"code": "no_summary", "message": text})
     out = {"content": last.content, "cites": last.cites or [], "abstained": last.abstained, "mode": body.mode, "depth": body.depth}
     for m in msgs:
         db.delete(m)

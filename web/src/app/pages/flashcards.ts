@@ -70,7 +70,7 @@ export class FlashcardsPage implements OnInit {
     if (this.genLecture == null) { this.genErr.set('اختار المحاضرة الأول.'); return; }
     if (!concept) { this.genErr.set('اكتب المفهوم الأول، وبعدين اضغط اعمل بطاقات.'); return; }
     this.busy.set(true);
-    try { const r = await this.api.genCards(this.genLecture, concept); this.genMsg.set(r.saved ? `اتضافت ${r.saved} بطاقة.` : 'البطاقات دي موجودة قبل كده.'); await this.load(); }
+    try { const r = await this.api.genCards(this.genLecture, concept); const tail = r.note ? ' ' + r.note : (r.anchor_kind && r.anchor_kind !== 'concept' && r.anchor ? ` البطاقات على الموضوع «${r.anchor}».` : ''); this.genMsg.set((r.saved ? `اتضافت ${r.saved} بطاقة.` : 'البطاقات دي موجودة قبل كده.') + tail); await this.load(); }
     catch (e) { this.genErr.set(e instanceof ApiError ? e.message : 'مقدرناش نعمل البطاقات.'); }
     finally { this.busy.set(false); }
   }

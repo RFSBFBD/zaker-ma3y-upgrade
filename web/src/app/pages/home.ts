@@ -289,9 +289,15 @@ export class HomePage implements OnInit, OnDestroy {
     fd.set('subject_id', String(this.subjects()[0].id)); fd.set('title', this.title);
     fd.set('accept_loss', String(acceptLoss)); fd.set('file', file, name);
     this.err.set(''); this.note.set(''); this.uploading.set(name); this.upPct.set(0); this.attempt.set(0);
+    const seen = new Set(this.lectures().map(l => l.id));
     try { const r = await this.api.upload(fd, (p, a) => { this.upPct.set(p); this.attempt.set(a); }); if (r.duplicate) this.note.set(r.duplicate_ar ?? ''); this.title = ''; await this.load(); await this.api.refresh(); }
     catch (e) {
-      this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.');
+      // One failure gets one message: a rejected upload can leave a lecture row behind, and that row already carries the
+      // reason and its retry button, so the banner stays quiet instead of saying the same thing a second time.
+      const msg = e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.';
+      try { await this.load(); } catch { /* the list keeps its old rows; the banner still reports the failure */ }
+      const row = this.lectures().find(l => !seen.has(l.id) && (l.error || l.status === 'failed' || l.status === 'needs_ai'));
+      this.err.set(row ? '' : msg);
     }
     this.uploading.set('');
   }
