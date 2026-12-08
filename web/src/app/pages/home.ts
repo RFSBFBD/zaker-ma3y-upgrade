@@ -41,7 +41,7 @@ import { MySubjects } from './my-subjects';
         <p class="muted small sub">{{ m.user.faculty | t:(m.user.faculty_id === 'other-medical' ? undefined : EN[m.user.faculty_id]) }} · {{ 'الفرقة' | t:'Year' }} {{ m.user.level }}</p>
       </div>
       @if (m.access.state !== 'locked') {
-        <button class="btn" type="button" id="new-lecture" [attr.aria-expanded]="panelOpen()" (click)="panelOpen.set(!panelOpen())">
+        <button class="btn" type="button" id="new-lecture" [class.ghost]="panelOpen()" [attr.aria-expanded]="panelOpen()" (click)="panelOpen.set(!panelOpen())">
           {{ panelOpen() ? ('إغلاق' | t:'Close') : ('محاضرة جديدة' | t:'New lecture') }}
         </button>
       }
@@ -99,14 +99,14 @@ import { MySubjects } from './my-subjects';
                 <div class="row" style="justify-content:center">
                   <label class="btn ghost" tabindex="0">{{ 'اختار ملف' | t:'Choose a file' }}<input type="file" hidden accept="audio/*,image/jpeg,image/png,image/webp,.pdf,.txt,.md" multiple (change)="pick($event)"></label>
                   @if (!cam()) { <button class="btn ghost" id="cam-open" (click)="startCam()">{{ 'صوّر بالكاميرا' | t:'Use the camera' }}</button> }
-                  @if (!recording()) { <button class="btn coral" (click)="startRec()">{{ 'سجّل دلوقتي' | t:'Record now' }}</button> }
+                  @if (!recording()) { <button class="btn" (click)="startRec()">{{ 'سجّل دلوقتي' | t:'Record now' }}</button> }
                   @else { <button class="btn" (click)="stopRec()"><span class="rec"><i class="recdot pulse"></i>{{ 'وقّف' | t:'Stop' }} ({{ secs() }}{{ 'ث' | t:'s' }})</span></button> }
                 </div>
                 @if (cam()) {
                   <div id="cam-panel" style="margin-top:.8rem">
                     <video id="camv" autoplay playsinline muted style="width:100%;max-height:50vh;border-radius:.5rem;background:#000"></video>
                     <div class="row" style="justify-content:center;margin-top:.5rem">
-                      <button class="btn coral" id="cam-shot" (click)="shot()">{{ 'التقط صورة' | t:'Take photo' }}</button>
+                      <button class="btn" id="cam-shot" (click)="shot()">{{ 'التقط صورة' | t:'Take photo' }}</button>
                       <button class="btn teal" id="cam-done" [disabled]="!shots().length" (click)="finishShots()">{{ 'خلّص وارفع' | t:'Done, upload' }} ({{ shots().length }})</button>
                       <button class="btn ghost" (click)="stopCam()">{{ 'إلغاء' | t:'Cancel' }}</button>
                     </div>
@@ -293,4 +293,5 @@ export class HomePage implements OnInit, OnDestroy {
     await this.api.remove(l.id); await this.load(); await this.api.refresh();
   }
 }
+
 

@@ -98,14 +98,14 @@ import { Prefs, T } from './i18n';
     .words{display:flex;flex-direction:column;line-height:1}
     .words small{font-size:.58rem;letter-spacing:.08em;color:var(--ink2);font-weight:500;margin-top:2px}
     .nav{display:flex;gap:.15rem;margin-inline-start:.6rem;min-width:0}
-    .nav a{text-decoration:none;color:var(--ink2);font-size:.94rem;padding:.45rem .7rem;border-radius:8px;
+    .nav a{text-decoration:none;color:var(--ink2);font-size:var(--fs-2);padding:.45rem .7rem;border-radius:var(--r-sm);
       white-space:nowrap;background:transparent}
     @media (hover:hover){
       .nav a:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 6%,transparent)}
     }
     .nav a.on{color:var(--teal);font-weight:700;background:transparent;
       box-shadow:inset 0 -2px 0 0 var(--teal)}
-    .icon{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:8px;
+    .icon{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:var(--r-sm);
       min-width:34px;height:34px;padding:0 .4rem;cursor:pointer;font-size:.88rem;
       display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
     .icon:hover{border-color:var(--ink2)}
@@ -113,7 +113,7 @@ import { Prefs, T } from './i18n';
     .burger{display:none}
     .acct{position:relative;flex:0 0 auto}
     .acct-btn{width:34px;height:34px;min-width:34px;padding:0;list-style:none;
-      font-weight:700;font-size:.9rem;border-radius:8px}
+      font-weight:700;font-size:var(--fs-2);border-radius:var(--r-sm)}
     .acct-btn::-webkit-details-marker{display:none}
     .acct-btn::marker{content:''}
     .ini{line-height:1}
@@ -123,7 +123,7 @@ import { Prefs, T } from './i18n';
     .who{font-weight:700;font-size:.95rem;max-width:14rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .who-box small{color:var(--ink2);font-size:.78rem}
     .menu a,.menu .linkish{display:block;text-align:start;text-decoration:none;color:var(--ink);
-      background:none;border:0;padding:.5rem .6rem;border-radius:6px;font:inherit;font-size:.92rem;cursor:pointer}
+      background:none;border:0;padding:.5rem .6rem;border-radius:var(--r-sm);font:inherit;font-size:var(--fs-2);cursor:pointer}
     .menu a:hover,.menu .linkish:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
     .menu hr{border:0;border-top:1px solid var(--line);margin:.3rem 0}
     main{max-width:1100px;margin:0 auto;padding:1.2rem clamp(1rem,4vw,2rem) 3rem}
