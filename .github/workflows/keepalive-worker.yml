@@ -1,6 +1,8 @@
 name: keepalive-worker
 # Deploys the Cloudflare Worker that keeps the Render service warm (see infra/keepalive-worker/README.md).
-# Uses the same CLOUDFLARE_API_TOKEN the Pages deploy uses; it needs "Workers Scripts: Edit" on that account.
+# Token: prefers CLOUDFLARE_WORKERS_TOKEN (a token with Workers Scripts: Edit). The Pages token (CLOUDFLARE_API_TOKEN)
+# is Pages-scoped only: deploying a Worker with it fails with "No access to the specified resource", so a dedicated
+# token is used when it exists and the Pages token is only a fallback.
 on:
   push:
     branches: [main, deploy/render-cloudflare]
@@ -21,14 +23,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: cloudflare/wrangler-action@v3
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          apiToken: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: infra/keepalive-worker
           command: deploy
       - name: Store the internal key as a Worker secret
         working-directory: infra/keepalive-worker
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           NIBRAS_INTERNAL_KEY: ${{ secrets.NIBRAS_INTERNAL_KEY }}
         run: printf '%s' "$NIBRAS_INTERNAL_KEY" | npx wrangler secret put NIBRAS_INTERNAL_KEY --name nibras-keepalive

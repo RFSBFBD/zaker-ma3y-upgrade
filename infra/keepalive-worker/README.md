@@ -13,8 +13,9 @@ longer depends on GitHub's cron.
 ## Deploy
 
 Pushing a change under `infra/keepalive-worker/**` to `main` or `deploy/render-cloudflare` runs
-`.github/workflows/keepalive-worker.yml`, which deploys with the repository secrets `CLOUDFLARE_API_TOKEN` (needs
-**Workers Scripts: Edit**) and `CLOUDFLARE_ACCOUNT_ID`. The same workflow stores `NIBRAS_INTERNAL_KEY` as a Worker
+`.github/workflows/keepalive-worker.yml`, which deploys with `CLOUDFLARE_WORKERS_TOKEN` (a token with
+**Workers Scripts: Edit**) and `CLOUDFLARE_ACCOUNT_ID`. The existing `CLOUDFLARE_API_TOKEN` is Pages-scoped: deploying
+a Worker with it fails with `No access to the specified resource`, which is why a dedicated token is used. The same workflow stores `NIBRAS_INTERNAL_KEY` as a Worker
 secret so the tick call is authenticated; if that secret is missing the Worker only pings `/api/health`.
 
 Manual deploy, from `infra/keepalive-worker`:
