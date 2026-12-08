@@ -40,6 +40,15 @@ def test_track_never_fails_the_page(db):
     assert row.kind == "pageview" and row.name == ""      # the name is dropped when the kind is not an event
 
 
+def test_track_is_rate_limited_per_ip_and_still_answers_204(db):
+    """One address cannot flood the table: the burst cap holds, and the page still gets its 204."""
+    c = _anon()
+    for _ in range(65):
+        assert c.post("/api/track", json={"events": [_view()]}).status_code == 204
+    rows = db.scalars(select(PageEvent)).all()
+    assert len(rows) == 60            # the first 60 of the minute were stored, the rest were dropped silently
+
+
 def test_signed_in_tracking_links_the_account(db):
     u = make_user(db, phone="01012390001")
     c, h = login("01012390001")

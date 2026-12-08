@@ -71,7 +71,11 @@ def track(body: TrackBody, request: Request, db: Session = Depends(get_db)) -> N
     if not body.events:
         return
     ip = client_ip(request)
-    if not rate_limit(db, f"track:{ip}", 240, 3600):
+    # Two ceilings: a burst cap so one page cannot hammer the endpoint in a single minute, and the hourly ceiling.
+    if not rate_limit(db, f"track:{ip}", 60, 60):
+        db.commit()
+        return
+    if not rate_limit(db, f"trackh:{ip}", 240, 3600):
         db.commit()
         return
     got = resolve_session(db, request.cookies.get(COOKIE))
