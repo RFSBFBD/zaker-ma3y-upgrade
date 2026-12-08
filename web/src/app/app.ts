@@ -1,5 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter } from 'rxjs';
 import { Api } from './api';
 import { Logo } from './logo';
 import { Prefs, T } from './i18n';
@@ -8,6 +9,7 @@ import { Prefs, T } from './i18n';
   selector: 'app-root',
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Logo, T],
   template: `
+    @if (!bare()) {
     <header class="top">
       <div class="bar">
         <a [routerLink]="api.me() ? '/الرئيسية' : '/'" class="brand" aria-label="ذاكر معي">
@@ -84,8 +86,11 @@ import { Prefs, T } from './i18n';
         }
       </div>
     </header>
-    <main><router-outlet /></main>
+    }
+    <main [class.bare]="bare()"><router-outlet /></main>
+    @if (!bare()) {
     <footer class="foot muted small">{{ 'ذاكر معي أداة مذاكرة بالذكاء الاصطناعي. مش دكتور ومش بديل عن المراجع. راجع المعلومة الطبية من مصدرك قبل ما تعتمد عليها.' | t:"Zaker Ma'aya is an AI study tool. It is not a doctor and not a substitute for references. Check medical facts against your own sources before relying on them." }}</footer>
+    }
   `,
   styles: [`
     .top{position:sticky;top:0;z-index:10;
@@ -127,6 +132,7 @@ import { Prefs, T } from './i18n';
     .menu a:hover,.menu .linkish:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
     .menu hr{border:0;border-top:1px solid var(--line);margin:.3rem 0}
     main{max-width:1100px;margin:0 auto;padding:1.2rem clamp(1rem,4vw,2rem) 3rem}
+    main.bare{max-width:none;padding:0;margin:0}
     .foot{text-align:center;padding:1.5rem 1rem 2rem;max-width:720px;margin:0 auto}
     @media (max-width:900px){
       .bar{min-height:56px;padding:.35rem clamp(.9rem,4vw,1.2rem);gap:.4rem}
@@ -146,6 +152,12 @@ export class App {
   prefs = inject(Prefs);
   navOpen = signal(false);
   private router = inject(Router);
+  /** The landing page owns the whole window: no app header and no app footer on top of it. */
+  bare = signal(this.isLanding());
+  constructor() {
+    this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(() => this.bare.set(this.isLanding()));
+  }
+  private isLanding() { const u = (this.router.url || '/').split('?')[0].split('#')[0]; return u === '/' || u === ''; }
   initial(n: string) { return ((n || '').trim().charAt(0) || '؟').toUpperCase(); }
   async out() { await this.api.logout(); this.router.navigate(['/login']); }
 }
