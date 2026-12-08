@@ -64,23 +64,28 @@ describe('layoutMap', () => {
     }
   });
 
-  it('draws every edge from a parent bottom to a child top, inside the empty band between two rows', () => {
+  it('draws every edge from a parent left edge to a child right edge, in the gap between two columns', () => {
     const laid = layoutMap(bigMap());
-    const byId = new Map(laid.nodes.map(n => [n.id, n]));
     expect(laid.edges.length).toBe(laid.nodes.length - 1);
     for (const e of laid.edges) {
-      const m = e.d.match(/^M([\d.-]+) ([\d.-]+) C/);
-      expect(m).toBeTruthy();
-      const x1 = +m![1], y1 = +m![2];
+      const m = e.d.match(/^M([\d.-]+) ([\d.-]+) C/)!;
+      const x1 = +m[1], y1 = +m[2];
       const end = e.d.match(/([\d.-]+) ([\d.-]+)$/)!;
       const x2 = +end[1], y2 = +end[2];
-      expect(y1).toBeLessThan(y2);
-      // the start sits on a box's bottom edge, the end on a box's top edge
-      const from = [...byId.values()].find(n => Math.abs(n.x - x1) < 0.2 && Math.abs(n.y + NODE_H / 2 - y1) < 0.2);
-      const to = [...byId.values()].find(n => Math.abs(n.x - x2) < 0.2 && Math.abs(n.y - NODE_H / 2 - y2) < 0.2);
-      expect(from, 'edge starts on a box bottom').toBeTruthy();
-      expect(to, 'edge ends on a box top').toBeTruthy();
+      // the root is on the right, so a parent's left edge sits to the right of its child's right edge
+      expect(x1).toBeGreaterThan(x2);
+      const from = laid.nodes.find(n => Math.abs(n.x - n.w / 2 - x1) < 0.2 && Math.abs(n.y - y1) < 0.2);
+      const to = laid.nodes.find(n => Math.abs(n.x + n.w / 2 - x2) < 0.2 && Math.abs(n.y - y2) < 0.2);
+      expect(from, 'edge starts on a box left edge').toBeTruthy();
+      expect(to, 'edge ends on a box right edge').toBeTruthy();
     }
+  });
+
+  it('stays close to square, so the labels keep their size when the map is scaled into the card', () => {
+    const laid = layoutMap(bigMap());
+    // A long single row made the viewBox 2224x230 and the 17px labels rendered at about 7.6px.
+    expect(laid.W).toBeLessThanOrEqual(900);
+    expect(laid.H).toBeGreaterThan(300);
   });
 
   it('covers every box inside the viewBox', () => {

@@ -10,7 +10,7 @@ export const NODE_H = 38;
 export const FONT = 17;
 export const PAD_X = 14;
 export const H_GAP = 16;
-export const V_GAP = 46;
+export const V_GAP = 26;
 export const MARGIN = 12;
 /** The widest a label may get before it is cut, so the map stays readable on a phone. */
 export const MAX_TEXT = 168;
@@ -63,9 +63,11 @@ export function boxWidth(fitted: string): number {
 const round = (n: number) => Math.round(n * 10) / 10;
 
 /**
- * Tidy tree layout: the root on top, each level on its own row, every parent centred over its children.
- * Rows are V_GAP apart, siblings H_GAP apart, and a parent's slot is as wide as its whole subtree, so two boxes
- * cannot overlap and an edge cannot cross a box. Children are placed right to left, which reads naturally in Arabic.
+ * Horizontal mind map: the root on the right, one column per level going left, children stacked under their branch.
+ * Columns are H_GAP apart and boxes in a column V_GAP apart, so nothing can overlap; edges run from a parent's left
+ * edge to a child's right edge, so they live in the gap between two columns and can never cross a box. Because the
+ * map grows sideways in a few narrow columns instead of one long row, the whole thing stays close to square and the
+ * labels keep their real size when it is scaled to the card.
  */
 export function layoutMap(data: MapInput): Layout {
   const rootLabel = String(data?.root ?? '');
@@ -85,70 +87,93 @@ export function layoutMap(data: MapInput): Layout {
   }
 
   const box = (label: string) => { const fitted = fitLabel(label, MAX_TEXT); return { fitted, w: boxWidth(fitted) }; };
-  const rootBox = box(rootLabel);
-  const slot = new Map<string, number>();      // width of the whole subtree under a key
-  const depth = new Map<string, number>();
   const boxOf = new Map<string, { fitted: string; w: number }>();
-  const visited = new Set<string>();
+  const boxFor = (id: string) => { let b = boxOf.get(id); if (!b) { b = box(labelOf.get(id) ?? ''); boxOf.set(id, b); } return b; };
+  const rootBox = box(rootLabel);
 
-  const measure = (key: string, d: number): number => {
-    const own = key === ROOT ? rootBox.w : (boxOf.get(key) ?? boxOf.set(key, box(labelOf.get(key) ?? '')).get(key)!).w;
-    const children = (kids.get(key) ?? []).filter(c => !visited.has(c));
-    let sum = 0;
-    children.forEach((c, i) => { visited.add(c); sum += measure(c, d + 1) + (i ? H_GAP : 0); });
-    if (key !== ROOT) depth.set(key, d);
-    const w = Math.max(own, sum);
-    slot.set(key, w);
-    return w;
+  // Depth of every reachable node, level by level, with a visited guard so a loop in the data cannot hang the page.
+  const depth = new Map<string, number>();
+  const level: string[][] = [];
+  const seen = new Set<string>();
+  let frontier: string[] = [];
+  for (const c of kids.get(ROOT) ?? []) { seen.add(c); frontier.push(c); }
+  let d = 1;
+  while (frontier.length) {
+    level[d - 1] = frontier;
+    for (const id of frontier) depth.set(id, d);
+    const next: string[] = [];
+    for (const id of frontier) for (const c of kids.get(id) ?? []) if (!seen.has(c)) { seen.add(c); next.push(c); }
+    frontier = next; d++;
+  }
+  const orphans = ids.filter(id => !seen.has(id));   // only a loop in the data leaves a node unreached
+
+  // Stack the leaves, then put every parent in the middle of its children.
+  const yOf = new Map<string, number>();
+  const placed = new Set<string>();
+  let cursor = 0;
+  const stackY = (id: string): number => {
+    const cs = (kids.get(id) ?? []).filter(c => seen.has(c) && !placed.has(c));
+    if (!cs.length) { const y = cursor + NODE_H / 2; cursor += NODE_H + V_GAP; yOf.set(id, y); return y; }
+    const ys = cs.map(c => { placed.add(c); return stackY(c); });
+    const y = (ys[0] + ys[ys.length - 1]) / 2;
+    yOf.set(id, y);
+    return y;
   };
-  measure(ROOT, 0);
+  const rootKids = (kids.get(ROOT) ?? []).filter(c => seen.has(c));
+  rootKids.forEach(c => placed.add(c));
+  const kidY = rootKids.map(c => stackY(c));
+  const rootY = kidY.length ? (kidY[0] + kidY[kidY.length - 1]) / 2 : NODE_H / 2;
+  orphans.forEach((id, i) => { yOf.set(id, cursor + NODE_H / 2 + i * (NODE_H + V_GAP)); });
+  const tallest = cursor + (orphans.length ? orphans.length * (NODE_H + V_GAP) : 0);
 
-  const orphans = ids.filter(id => !visited.has(id));   // only a loop in the data can leave a node unreached
-  const rows = Math.max(1, ...[...depth.values()].map(d => d + 1), orphans.length ? [...depth.values()].reduce((a, b) => Math.max(a, b), 0) + 2 : 0);
-  const yOf = (d: number) => MARGIN + d * (NODE_H + V_GAP) + NODE_H / 2;
+  // Column widths: the widest box on each level, plus the root's own column on the right.
+  const colW = [rootBox.w, ...level.map((ids2, i) => Math.max(0, ...ids2.map(id => boxFor(id).w)))];
+  const W = MARGIN * 2 + colW.reduce((a, b) => a + b, 0) + H_GAP * (colW.length - 1);
+  const rightEdge: number[] = [];
+  let x = W - MARGIN;
+  for (let i = 0; i < colW.length; i++) { rightEdge[i] = x; x -= colW[i] + H_GAP; }
 
   const nodes: LaidNode[] = [];
   const edges: LaidEdge[] = [];
-  const put = (id: string, label: string, full: string, x: number, y: number, w: number, isRoot: boolean, c: string) =>
-    nodes.push({ id, label, full, x: round(x), y: round(y), w: round(w), h: NODE_H, root: isRoot, c });
+  const put = (id: string, b: { fitted: string; w: number }, full: string, cx: number, cy: number, isRoot: boolean, c: string) =>
+    nodes.push({ id, label: b.fitted, full, x: round(cx), y: round(cy), w: round(b.w), h: NODE_H, root: isRoot, c });
+  put(ROOT, rootBox, rootLabel, rightEdge[0] - rootBox.w / 2, rootY, true, '#10202f');
 
-  const place = (key: string, left: number, d: number, color: string | null, guard: Set<string>): { x: number; y: number } => {
-    const width = slot.get(key) ?? 0;
-    const isRoot = key === ROOT;
-    const b = isRoot ? rootBox : boxOf.get(key)!;
-    const x = left + width / 2, y = yOf(d);
-    put(isRoot ? ROOT : key, b.fitted, isRoot ? rootLabel : (labelOf.get(key) ?? ''), x, y, b.w, isRoot, color ?? '#10202f');
-    const children = (kids.get(key) ?? []).filter(c => !guard.has(c));
-    let cursor = left + width;
-    children.forEach((c, i) => {
-      guard.add(c);
-      const cw = slot.get(c) ?? 0;
-      const cc = color ?? COLORS[i % COLORS.length];
-      const child = place(c, cursor - cw, d + 1, cc, guard);
-      // A cubic from the parent's bottom edge to the child's top edge: it lives in the empty band between two rows,
-      // so it can never cut through a box or its text.
-      const y1 = y + NODE_H / 2, y2 = child.y - NODE_H / 2, mid = (y1 + y2) / 2;
-      edges.push({ d: `M${round(x)} ${round(y1)} C${round(x)} ${round(mid)} ${round(child.x)} ${round(mid)} ${round(child.x)} ${round(y2)}`, c: cc });
-      cursor -= cw + H_GAP;
+  const centerOf = new Map<string, { x: number; y: number }>();
+  centerOf.set(ROOT, { x: rightEdge[0] - rootBox.w / 2, y: rootY });
+  level.forEach((ids2, i) => {
+    const col = i + 1;
+    ids2.forEach((id, k) => {
+      const b = boxFor(id);
+      const cx = rightEdge[col] - b.w / 2;
+      const cy = yOf.get(id) ?? NODE_H / 2;
+      put(id, b, labelOf.get(id) ?? '', cx, cy, false, COLORS[k % COLORS.length]);
+      centerOf.set(id, { x: cx, y: cy });
     });
-    return { x, y };
-  };
-  place(ROOT, MARGIN, 0, null, new Set());
-
-  // A loop in the data leaves nodes unreached; they still get one row of their own at the bottom instead of vanishing.
-  let extraRight = MARGIN;
-  orphans.forEach((id, i) => {
-    const b = boxOf.get(id) ?? box(labelOf.get(id) ?? '');
-    const w = b.w;
-    if (i) extraRight += H_GAP;
-    put(id, b.fitted, labelOf.get(id) ?? '', extraRight + w / 2, yOf(rows - 1), w, false, COLORS[i % COLORS.length]);
-    extraRight += w;
+  });
+  orphans.forEach((id, k) => {
+    const b = boxFor(id);
+    const cx = rightEdge[colW.length - 1] - b.w / 2;
+    const cy = yOf.get(id) ?? NODE_H / 2;
+    put(id, b, labelOf.get(id) ?? '', cx, cy, false, COLORS[(k + 2) % COLORS.length]);
+    centerOf.set(id, { x: cx, y: cy });
   });
 
-  const right = Math.max(MARGIN, ...nodes.map(n => n.x + n.w / 2)) + MARGIN;
-  const W = Math.ceil(Math.max(right, rootBox.w + 2 * MARGIN));
-  const H = Math.ceil(Math.max(...nodes.map(n => n.y + NODE_H / 2)) + MARGIN);
-  return { nodes, edges, W, H };
+  // One edge per parent→child, from the parent's left edge to the child's right edge.
+  const owner = new Map<string, string>();
+  for (const [p, list] of kids) for (const c of list) if (seen.has(c)) owner.set(c, p);
+  for (const [child, parent] of owner) {
+    const a = centerOf.get(parent), b = centerOf.get(child);
+    if (!a || !b) continue;
+    const bw = parent === ROOT ? rootBox.w : boxFor(parent).w;
+    const cw = boxFor(child).w;
+    const x1 = a.x - bw / 2, x2 = b.x + cw / 2, mid = (x1 + x2) / 2;
+    const color = nodes.find(n => n.id === child)?.c ?? COLORS[0];
+    edges.push({ d: `M${round(x1)} ${round(a.y)} C${round(mid)} ${round(a.y)} ${round(mid)} ${round(b.y)} ${round(x2)} ${round(b.y)}`, c: color });
+  }
+
+  const H = Math.ceil(Math.max(tallest, rootY + NODE_H / 2) + MARGIN);
+  return { nodes, edges, W: Math.ceil(W), H };
 }
 
 /** Content map drawn by our own code from validated labels. Labels are plain text nodes, never HTML. */
