@@ -2,6 +2,9 @@ name: cf-probe
 # Temporary diagnostic: which Cloudflare account does CLOUDFLARE_API_TOKEN belong to, and can it manage R2/Workers?
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/cf-probe.yml"
 jobs:
   probe:
     runs-on: ubuntu-latest
