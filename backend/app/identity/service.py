@@ -13,9 +13,17 @@ SESSION_DAYS = 14
 
 
 class SignupError(Exception):
-    def __init__(self, message: str):
+    def __init__(self, message: str, code: str | None = None):
         super().__init__(message)
         self.message = message
+        self.code = code or message
+
+
+# One message for "this number already has an account" and for any other rejected signup: the caller
+# must not be able to use signup to find out which numbers are registered. The admin still sees the
+# attempt (audit log) and the student is pointed at sign-in or at the admin's WhatsApp.
+DUPLICATE_MESSAGE = ("مش قادرين نكمل التسجيل بالبيانات دي. لو الرقم ده ليك بالفعل، سجّل دخول بنفس كلمة السر، "
+                     "أو كلّم الأدمن على واتساب.")
 
 
 @dataclass
@@ -36,7 +44,7 @@ def signup(db: Session, i: SignupInput) -> User:
     phone = normalize_phone(i.phone)
     if not phone:
         raise SignupError("رقم التليفون مش صحيح (موبايل مصري)")
-    if (p := password_problem(i.password)):
+    if (p := password_problem(i.password, phone)):
         raise SignupError(p)
     f = FACULTIES.get(i.faculty_id)
     if not f:
@@ -48,6 +56,10 @@ def signup(db: Session, i: SignupInput) -> User:
         raise SignupError("اختار الفرقة")
     if i.stage not in STAGES:
         raise SignupError("اختار المرحلة")
+    # The plain duplicate is caught here, before the insert: a full rollback in the race path below would also
+    # wipe the rate-limit events this request already wrote, so the per-number cap would never count a repeat.
+    if db.scalar(select(User).where(User.phone == phone)) is not None:
+        raise SignupError(DUPLICATE_MESSAGE, code="phone_taken")
     tomb = db.scalar(select(User).where(User.phone == tombstone_key(phone), User.role == "deleted"))
     user = User(name=name, phone=phone, password_hash=hash_password(i.password), faculty_id=i.faculty_id,
                 faculty_other=other if f.free_text_name else None, level=i.level, stage=i.stage)
@@ -60,7 +72,7 @@ def signup(db: Session, i: SignupInput) -> User:
         db.flush()
     except IntegrityError:
         db.rollback()
-        raise SignupError("الرقم ده مسجل قبل كده")
+        raise SignupError(DUPLICATE_MESSAGE, code="phone_taken")
     return user
 
 
@@ -92,7 +104,9 @@ def resolve_session(db: Session, token: str | None) -> tuple[User, SessionRow] |
     if not row or row.expires_at < datetime.now(timezone.utc):
         return None
     user = db.get(User, row.user_id)
-    return (user, row) if user else None
+    if not user or user.deleted_at is not None:   # a deleted account keeps no live session
+        return None
+    return (user, row)
 
 
 def destroy_session(db: Session, token: str) -> None:

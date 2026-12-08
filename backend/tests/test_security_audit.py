@@ -48,3 +48,57 @@ def test_production_requires_real_tombstone_secret():
     with pytest.raises(RuntimeError):
         check_production_secrets(Settings(secure_cookies=True))
     check_production_secrets(Settings(secure_cookies=True, tombstone_secret="x" * 32))
+
+
+# ---------------------------------------------------------------- accounts and limits
+
+def test_forged_forwarded_ip_from_a_public_peer_is_ignored(monkeypatch):
+    """The Render URL is public: without the peer check, anyone could pick their own rate-limit key."""
+    from starlette.requests import Request
+    from app.core import config
+    from app.api.deps import client_ip
+
+    def req(peer, cf):
+        return Request({"type": "http", "headers": [(b"cf-connecting-ip", cf.encode())], "client": (peer, 1234), "method": "GET", "path": "/"})
+    monkeypatch.setattr(config.get_settings(), "trust_proxy", True)
+    assert client_ip(req("8.8.8.8", "1.2.3.4")) == "8.8.8.8"        # public peer: the header is a forgery, ignored
+    assert client_ip(req("172.18.0.5", "1.2.3.4")) == "1.2.3.4"     # the bundled nginx / Docker network
+    assert client_ip(req("104.16.1.1", "1.2.3.4")) == "1.2.3.4"     # a Cloudflare edge address
+
+
+def test_password_rules_block_the_three_obvious_passwords():
+    from app.core.security import password_problem
+    assert password_problem("01012345678", "01012345678")   # the student's own number
+    assert password_problem("12345678901")                  # digits only
+    assert password_problem("aaaaaaaaaa")                   # one character repeated
+    assert password_problem("password123") is None
+
+
+def test_duplicate_signup_does_not_confirm_the_number(db):
+    """Before: 422 «الرقم ده مسجل قبل كده» told anyone which numbers have accounts."""
+    from fastapi.testclient import TestClient
+    from sqlalchemy import func, select
+    from app.main import app
+    from app.models import AuditLog, User
+
+    body = dict(name="سارة", phone="01098765001", password="correct horse 9", faculty_id="dentistry", level=2, stage="basic")
+    with TestClient(app, base_url="http://testserver") as c:
+        assert c.post("/api/auth/signup", json=body).status_code == 201
+        r = c.post("/api/auth/signup", json={**body, "name": "شخص تاني"})
+    assert r.status_code == 422
+    assert "مسجل قبل كده" not in r.text, "the answer still confirms the number is registered"
+    assert "سجّل دخول" in r.json()["detail"]
+    assert db.scalar(select(func.count()).select_from(User).where(User.phone == "01098765001")) == 1
+    log = db.scalars(select(AuditLog).where(AuditLog.action == "signup_duplicate_attempt")).all()
+    assert len(log) == 1 and "01098765001" not in str(log[0].detail), "the audit row keeps a hash, not the number"
+
+
+def test_signup_attempts_are_capped_per_number(db):
+    """A per-number cap is what makes signup useless as a mass enumeration oracle."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    body = dict(name="سارة", phone="01098765002", password="correct horse 9", faculty_id="dentistry", level=2, stage="basic")
+    with TestClient(app, base_url="http://testserver") as c:
+        codes = [c.post("/api/auth/signup", json=body).status_code for _ in range(4)]
+    assert codes[0] == 201 and codes[3] == 429

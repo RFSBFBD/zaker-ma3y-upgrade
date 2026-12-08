@@ -41,7 +41,7 @@ def test_long_lecture_is_split_merged_and_cites_point_at_real_segments(db):
     assert lec.pack["brainstorm"].count("سؤال مشترك؟") == 1          # duplicate dropped
     ids = [n["id"] for n in lec.pack["map"]["nodes"]]
     assert len(ids) == len(set(ids)) == 3
-    assert "الفقرة رقم 25" in p.prompts[1] and "الفقرة رقم 1 " not in p.prompts[1].split("<lecture_segments>")[1]  # each call sees only its own window
+    assert "الفقرة رقم 25" in p.prompts[1] and "الفقرة رقم 1 " not in p.prompts[1].split("<lecture_segments id=")[1]  # each call sees only its own window
     assert len(db.scalars(select(LedgerEntry)).all()) == 3
 
 

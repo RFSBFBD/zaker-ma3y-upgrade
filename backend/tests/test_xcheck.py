@@ -37,7 +37,7 @@ def test_script_and_anchors():
 def test_faithful_cross_language_paraphrase_passes_with_judge(db):
     r, p, _ = run(db, [ans("الوارفارين بيمنع انزيم vitamin K epoxide reductase، والـ INR المستهدف 2.5 لأغلب المرضى"), JUDGE_OK], key="f1")
     assert r.status == "done" and p.calls == 2
-    assert "<answer>" in p.prompts[1] and "Warfarin inhibits" in p.prompts[1]   # judge sees answer and cited source as data
+    assert "<answer id=" in p.prompts[1] and "Warfarin inhibits" in p.prompts[1]   # judge sees answer and cited source as data
 
 
 def test_fabricated_number_abstains_before_judge_call(db):

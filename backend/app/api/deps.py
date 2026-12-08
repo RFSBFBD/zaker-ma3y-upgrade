@@ -1,5 +1,6 @@
 from __future__ import annotations
 import hmac
+import ipaddress
 from typing import Iterator
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -25,16 +26,36 @@ def get_db() -> Iterator[Session]:
         s.close()
 
 
+def _peer_is_proxy(host: str) -> bool:
+    """True when the socket peer is one of the configured proxy networks (Cloudflare, the bundled nginx, loopback)."""
+    try:
+        ip = ipaddress.ip_address((host or "").split("%")[0])
+    except ValueError:
+        return False
+    for raw in get_settings().trusted_proxy_cidrs.split(","):
+        cidr = raw.strip()
+        if not cidr:
+            continue
+        try:
+            if ip in ipaddress.ip_network(cidr, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def client_ip(request: Request) -> str:
     """The real client address.
 
     Behind Cloudflare -> Render (and behind the bundled nginx locally) the socket peer is a proxy, so every
     IP-based rate limit would be shared by all students: one busy hour of logins locks everybody out and one
     attacker can trip it. Cloudflare writes CF-Connecting-IP for the original client and our Pages bridge
-    overwrites X-Forwarded-For from it, so both are read only when MSP_TRUST_PROXY is on; the last
-    X-Forwarded-For hop is the one our own proxy appended. Otherwise the socket peer is the answer.
+    overwrites X-Forwarded-For from it, so both are read only when MSP_TRUST_PROXY is on AND the socket peer is
+    a known proxy network. The peer check is what stops a direct hit on the public Render URL from choosing its
+    own rate-limit key by sending a forged CF-Connecting-IP. Otherwise the socket peer is the answer.
     """
-    if get_settings().trust_proxy:
+    peer = request.client.host if request.client else ""
+    if get_settings().trust_proxy and peer and _peer_is_proxy(peer):
         cf = (request.headers.get("cf-connecting-ip") or "").strip()
         if cf:
             return cf[:64]
@@ -42,7 +63,7 @@ def client_ip(request: Request) -> str:
         last = xff.split(",")[-1].strip()
         if last:
             return last[:64]
-    return request.client.host if request.client else "unknown"
+    return peer or "unknown"
 
 
 def current(request: Request, db: Session = Depends(get_db)) -> tuple[User, SessionRow]:
