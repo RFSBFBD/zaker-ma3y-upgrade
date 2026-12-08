@@ -39,6 +39,7 @@ import { NotesPopup } from './notes-popup';
   @if (d(); as l) {
     <div class="row" style="margin-top:.4rem"><h1 class="grow" style="margin:0">{{ l.title }}</h1>
       <span class="pill" [class]="'pill ' + tone()">{{ label() | t:enLabel() }}</span></div>
+    @if (locked()) { <div class="note" role="status" id="locked"><b>{{ 'حسابك مقفول:' | t:'Your account is locked:' }}</b> {{ lockReason() }} {{ 'المحتوى المحفوظ ظاهر للقراءة، وأدوات الذكاء الاصطناعي بترجع لما الحساب يتفتح تاني.' | t:'Saved content stays readable; the AI tools come back when the account is active again.' }}</div> }
     @if (busy()) { <div class="note pulse" role="status">{{ 'بنجهّز المحاضرة في الخلفية. تقدر تقفل الصفحة وترجع، مش هتضيع.' | t:'We are preparing the lecture in the background. You can close the page and come back, nothing is lost.' }}</div> }
     @if (l.error_ar) { <div class="err">{{ l.error_ar }}</div> }
     @if (l.status === 'needs_ai') { <div class="note">{{ 'النص جاهز، لكن خدمة الذكاء الاصطناعي لسه مش متوصلة عند الإدارة. الملخص هيتعمل أول ما تتوصل.' | t:'The text is ready, but the AI service is not connected by the admin yet. The summary will be made as soon as it is.' }}</div> }
@@ -83,7 +84,7 @@ import { NotesPopup } from './notes-popup';
           @if (!illustrationsOn()) { <div class="note" role="status" style="margin-top:1rem"><b>{{ 'رسومات توضيحية مولّدة:' | t:'Generated illustrations:' }}</b> {{ 'مش متاحة دلوقتي. الخريطة اللي فوق مرسومة بالكود من محتوى المحاضرة ومش بديل عن رسم طبي حقيقي. رجّع للمراجع المعتمدة في أي شكل أو تشريح.' | t:'not available right now. The map above is drawn by code from the lecture content and is not a substitute for a real medical drawing. Use approved references for any figure or anatomy.' }}</div> }
         }
         @case ('prog') {
-          @if (nextHint(); as nx) { <div class="note" role="status"><b>{{ 'الأنسب دلوقتي:' | t:'Best next:' }}</b> {{ nx.concept }} <span class="small muted">({{ reasonText(nx.reason) }} · {{ 'مستوى' | t:'level' }} {{ levelText(nx.level) }})</span> <button class="btn ghost small" (click)="startQuiz(nx.concept)">{{ 'اختبرني فيه' | t:'Quiz me on it' }}</button></div> }
+          @if (nextHint(); as nx) { <div class="note" role="status"><b>{{ 'الأنسب دلوقتي:' | t:'Best next:' }}</b> {{ nx.concept }} <span class="small muted">({{ reasonText(nx.reason) }} · {{ 'مستوى' | t:'level' }} {{ levelText(nx.level) }})</span> <button class="btn ghost small" (click)="startQuiz(nx.concept)" [disabled]="quizBusy()" [attr.aria-busy]="quizBusy() ? 'true' : null">{{ quizBusy() ? ('بنجهّز السؤال…' | t:'Preparing the question…') : ('اختبرني فيه' | t:'Quiz me on it') }}</button></div> }
           @if (prog(); as g) {
             <p>{{ 'قيّمت نفسك إنك فاهم' | t:'You rated yourself as understanding' }} <b>{{ g.mastered }}</b> {{ 'من' | t:'of' }} {{ g.total }} {{ 'مفهوم. ده تقييم ذاتي منك، مش قياس لمستواك. المفاهيم اللي محتاجة مراجعة بتظهر الأول.' | t:'concepts. This is your own rating, not a measure of your level. Concepts that need review show first.' }}</p>
             <div class="bar" role="progressbar" aria-label="المفاهيم اللي فهمتها" [attr.aria-valuenow]="g.total ? 100 * g.mastered / g.total : 0" aria-valuemin="0" aria-valuemax="100" style="margin-bottom:1rem"><i [style.width.%]="g.total ? 100 * g.mastered / g.total : 0"></i></div>
@@ -93,7 +94,7 @@ import { NotesPopup } from './notes-popup';
                 <div class="small muted">{{ i.due ? ('محتاجة مراجعة' | t:'Needs review') : ('مؤجّلة' | t:'Postponed') }} · {{ 'مستوى' | t:'level' }} {{ i.box }} {{ 'من' | t:'of' }} 4</div>
                 <div class="cbtn"><button class="btn small teal" (click)="mark(i.concept, true)">{{ 'أنا فاهمها' | t:'I understand it' }}</button>
                 <button class="btn small ghost" (click)="mark(i.concept, false)">{{ 'مش فاهمها' | t:'I do not understand it' }}</button>
-                <button class="btn small" (click)="startQuiz(i.concept)" [disabled]="quizBusy() || !aiOn()">{{ 'اختبرني' | t:'Quiz me' }}</button></div>
+                <button class="btn small" id="quizbtn" (click)="startQuiz(i.concept)" [disabled]="quizBusy()" [attr.aria-busy]="quizBusy() ? 'true' : null">{{ quizBusy() ? ('بنجهّز السؤال…' | t:'Preparing the question…') : ('اختبرني' | t:'Quiz me') }}</button></div>
               </div>
             }
             <div class="row small" id="quizopts"><label for="qt">{{ 'نوع السؤال' | t:'Question type' }}</label>
@@ -103,7 +104,8 @@ import { NotesPopup } from './notes-popup';
               <label for="qc">{{ 'عدد الأسئلة' | t:'Questions' }}</label>
               <select id="qc" [(ngModel)]="qcount" name="qc"><option [ngValue]="1">1</option><option [ngValue]="3">3</option><option [ngValue]="5">5</option></select></div>
             @if (quizBusy()) { <div class="note pulse" role="status">{{ 'بنجهّز سؤال من نص المحاضرة…' | t:'Preparing a question from the lecture text…' }}</div> }
-            @if (quizErr()) { <div class="err" role="alert">{{ quizErr() }}</div> }
+            @if (quizErr()) { <div class="err" role="alert" id="quizerr">{{ quizErr() }}
+              @if (lastC()) { <button class="btn small ghost" id="quizretry" style="margin-top:.4rem" (click)="startQuiz(lastC())" [disabled]="quizBusy()">{{ 'جرّب تاني' | t:'Try again' }}</button> }</div> }
             @if (quiz(); as z) {
               <div class="card" style="margin-top:1rem;border-color:var(--teal)">
                 <h3>{{ 'سؤال عن' | t:'Question about' }} «{{ z.concept }}»</h3>
@@ -236,10 +238,24 @@ export class LecturePage implements OnInit, OnDestroy {
     try { this.sumOut.set(await this.api.summary(+this.id(), this.sumMode, this.sumDepth, this.xlang())); } catch (e) { this.sumErr.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
     this.sumBusy.set(false);
   }
+  lastC = signal('');
+  /** One click always ends in one of three visible states: a question, a clear error with a retry, or a loading line. It used to
+   *  hang with no message and leave the button disabled, so the second click sent nothing at all. */
   async startQuiz(c: string) {
-    this.quizBusy.set(true); this.quizErr.set(''); this.result.set(null); this.quiz.set(null); this.queue.set([]);
-    try { const r = await this.api.quiz(+this.id(), c, { qtype: this.qtype, difficulty: this.qdiff || null, count: this.qcount }); const all = 'items' in r ? r.items : [r]; this.quiz.set(all[0] ?? null); this.queue.set(all.slice(1)); } catch (e) { this.quizErr.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
-    this.quizBusy.set(false);
+    const concept = (c ?? '').trim();
+    this.lastC.set(concept);
+    this.quizErr.set('');
+    if (!concept) { this.quizErr.set('اكتب المفهوم الأول، وبعدين اضغط اختبرني.'); return; }
+    if (!this.aiOn()) { this.quizErr.set('الذكاء الاصطناعي متوقف مؤقتًا، فمش هينفع أولّد سؤال دلوقتي. النص والملخصات المحفوظة لسه متاحة.'); return; }
+    this.quizBusy.set(true); this.result.set(null); this.quiz.set(null); this.queue.set([]);
+    try {
+      const r = await this.api.quiz(+this.id(), concept, { qtype: this.qtype, difficulty: this.qdiff || null, count: this.qcount });
+      const all = 'items' in r ? r.items : [r];
+      if (!all.length || !all[0]) { this.quizErr.set('مقدرتش أطلع سؤال مدعوم بنص المحاضرة للمفهوم ده. جرّب مفهوم تاني أو جرّب تاني بعد شوية.'); return; }
+      this.quiz.set(all[0]); this.queue.set(all.slice(1));
+    } catch (e) {
+      this.quizErr.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.');
+    } finally { this.quizBusy.set(false); }
   }
   nextQ() { const q = this.queue(); if (!q.length) return; this.result.set(null); this.quiz.set(q[0]); this.queue.set(q.slice(1)); }
   async choose(i: number) {
@@ -249,6 +265,13 @@ export class LecturePage implements OnInit, OnDestroy {
   illustrationsOn() { return !!this.api.me()?.capabilities?.illustrations; }
   /** The admin's emergency stop shows up in /api/me as capabilities.ai = false: every AI control closes with it. */
   aiOn() { return this.api.me()?.capabilities?.ai !== false; }
+  /** A locked account reads what it already has, but the AI controls close here as well as on the server. */
+  locked() { return this.api.me()?.access?.state === 'locked'; }
+  lockReason() {
+    const r = this.api.me()?.access?.reason;
+    const ar: Record<string, string> = { trial_ended: 'الفترة التجريبية خلصت.', subscription_ended: 'الاشتراك خلص.', admin: 'الإدارة وقفت الحساب.', phone_unverified: 'رقم الموبايل لسه ما اتأكدش.', deleted: 'الحساب متمسح.' };
+    return ar[r ?? ''] ?? 'الوصول متوقف دلوقتي.';
+  }
   intentLabel(i: string) { return INTENT_LABEL[i] ?? i; }
   nextHint = signal<{ concept: string; reason: string; level: string } | null>(null);
   reasonText(r: string) { if (this.prefs.lang() === 'en') return ({ never_seen: 'not started yet', missed_recently: 'missed recently', due_for_review: 'due for review', all_caught_up: 'all reviewed' } as Record<string, string>)[r] ?? r; return ({ never_seen: 'لسه ما بدأتش فيه', missed_recently: 'غلطت فيه قريب', due_for_review: 'جه ميعاد مراجعته', all_caught_up: 'كل حاجة متراجعة' } as Record<string, string>)[r] ?? r; }

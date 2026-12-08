@@ -48,6 +48,27 @@ describe('LecturePage quiz and ask states', () => {
     expect(c.quizErr()).toContain('متوقفة');
   });
 
+  it('an empty concept never sends a request, and says so where the button is', async () => {
+    const { api, c } = await mount();
+    const sp = vi.spyOn(api, 'quiz');
+    await c.startQuiz('   ');
+    expect(sp).not.toHaveBeenCalled();
+    expect(c.quizErr()).toContain('اكتب المفهوم');
+    expect(c.quizBusy()).toBe(false);
+  });
+
+  it('a request that runs out of time frees the button, shows the reason and keeps the concept for a retry', async () => {
+    const { f, api, c } = await mount();
+    const sp = vi.spyOn(api, 'quiz').mockRejectedValueOnce(new ApiError(0, 'timeout', 'الطلب خد وقت أطول من المتوقع. جرّب تاني.'));
+    await c.startQuiz('ج'); f.detectChanges();
+    expect(c.quizBusy()).toBe(false);
+    expect(c.quizErr()).toContain('وقت أطول');
+    expect(c.lastC()).toBe('ج');
+    sp.mockResolvedValue({ id: 11, concept: 'ج', question: 'س؟', options: ['1', '2'] });
+    await c.startQuiz(c.lastC()); f.detectChanges();
+    expect(c.quiz()?.id).toBe(11); expect(c.quizErr()).toBe('');
+  });
+
   it('choosing an answer stores the graded result and refreshes progress', async () => {
     const { api, c } = await mount();
     vi.spyOn(api, 'quiz').mockResolvedValue({ id: 9, concept: 'ج', question: 'س؟', options: ['1', '2'] });

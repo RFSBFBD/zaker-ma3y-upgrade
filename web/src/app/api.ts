@@ -34,6 +34,7 @@ export interface PlanTask { id: number; subject_id: number | null; lecture_id: n
 export interface PlanList { today: string; tasks: PlanTask[]; overdue: number; done: number; total: number }
 export interface Quiz { id: number; concept: string; question: string; options: string[] }
 
+export const CALL_TIMEOUT_MS = 90_000;
 export const FRIENDLY = 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.';
 export const RETRY_DELAYS_MS = { v: [1500, 4000, 9000] };
 
@@ -79,12 +80,20 @@ export class Api {
     });
   }
 
-  private async call<T>(method: string, url: string, body?: unknown, form?: FormData): Promise<T> {
+  private async call<T>(method: string, url: string, body?: unknown, form?: FormData, timeoutMs = CALL_TIMEOUT_MS): Promise<T> {
     const headers: Record<string, string> = {};
     const m = this.me();
     if (m && method !== 'GET') headers['x-csrf-token'] = m.csrf;
     if (body !== undefined) headers['content-type'] = 'application/json';
-    const r = await fetch(url, { method, headers, body: form ?? (body !== undefined ? JSON.stringify(body) : undefined), credentials: 'same-origin' });
+    // A deadline on every JSON call. Without one a stuck request left the control disabled with no message at all.
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    let r: Response;
+    try {
+      r = await fetch(url, { method, headers, body: form ?? (body !== undefined ? JSON.stringify(body) : undefined), credentials: 'same-origin', signal: ctl.signal });
+    } catch {
+      throw ctl.signal.aborted ? new ApiError(0, 'timeout', MESSAGES['timeout']) : new ApiError(0, 'network', FRIENDLY);
+    } finally { clearTimeout(timer); }
     if (r.status === 204) return undefined as T;
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
@@ -222,6 +231,15 @@ const MESSAGES: Record<string, string> = {
   quota_exceeded: 'مساحتك مش مكفية. امسح حاجة قديمة.', bad_kind: 'نوع غير صالح.',
   exam_title: 'عنوان الامتحان لازم يكون من حرفين لـ120 حرف.', exam_body_size: 'نص الامتحان لازم يكون من 20 لـ60 ألف حرف.', too_many_exams: 'وصلت للحد الأقصى من الامتحانات (20).', exam_not_found: 'الامتحان مش موجود.', subject_not_found: 'المادة مش موجودة.', unknown_section: 'الجزء ده مش موجود.', unknown_language: 'اللغة دي مش متاحة.',
   unknown_concept: 'المفهوم ده مش في خريطة المحاضرة.',
+  account_locked: 'حسابك مقفول دلوقتي، فمش هينفع أشغّل الذكاء الاصطناعي. المحتوى المحفوظ لسه متاح للقراءة.',
+  timeout: 'الطلب خد وقت أطول من المتوقع. جرّب تاني.',
+  network: 'النت قطع شوية. اتأكد من الاتصال وجرّب تاني.',
+  ai_not_connected: 'الذكاء الاصطناعي لسه مش متوصّل. الإدارة بتضيف المفتاح دلوقتي.',
+  ai_disabled: 'خدمة الذكاء الاصطناعي متوقفة حاليًا من الإدارة.',
+  provider_error: 'مزوّد الذكاء الاصطناعي مردّش. جرّب تاني بعد شوية.',
+  no_grounded_question: 'مقدرتش أطلع سؤال مدعوم بنص المحاضرة للمفهوم ده.',
+  no_grounded_cards: 'مقدرتش أطلع بطاقات مدعومة بنص المحاضرة للمفهوم ده.',
+  bad_quiz_options: 'اختيارات السؤال مش مظبوطة. رجّعها زي ما كانت وجرّب تاني.',
 };
 
 export const STATUS: Record<string, { label: string; tone: string; busy: boolean }> = {

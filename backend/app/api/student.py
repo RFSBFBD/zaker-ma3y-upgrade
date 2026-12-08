@@ -120,6 +120,15 @@ def _ask_web(db: Session, user: User, lec: Lecture, q: str, rid: str) -> dict:
     return _web_payload(last)
 
 
+
+def require_ai(db: Session = Depends(get_db), user: User = Depends(current_user)) -> User:
+    """A locked account keeps its saved content readable but gets no AI work. The student page closes these controls too;
+    this is the check that actually holds when a request is sent straight to the API."""
+    if get_access(db, user).state == "locked":
+        raise HTTPException(403, "account_locked")
+    return user
+
+
 @router.get("/subjects")
 def subjects(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict]:
     return [{"id": s.id, "name": s.name} for s in db.scalars(select(Subject).where(Subject.user_id == user.id).order_by(Subject.id))]
@@ -214,7 +223,7 @@ def delete(lecture_id: int, db: Session = Depends(get_db), user: User = Depends(
 
 
 @router.post("/lectures/{lecture_id}/ask-external")
-def ask_external(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def ask_external(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     """Opt-in: the student asks for a general-knowledge answer after the lecture could not support one. Always labelled as external,
     never cited, never mixed with lecture answers. Costs one AI question."""
     from ..orchestration.agent import EXTERNAL_LABEL
@@ -238,7 +247,7 @@ def ask_external(lecture_id: int, body: AskBody, db: Session = Depends(get_db), 
 
 
 @router.post("/lectures/{lecture_id}/ask")
-def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     if not rate_limit(db, f"ask:{user.id}", 30, 60):
         db.commit()
         raise HTTPException(429, "rate_limited")
@@ -359,7 +368,7 @@ class IllustrationBody(BaseModel):
 
 
 @router.post("/lectures/{lecture_id}/illustration")
-def illustration(lecture_id: int, body: IllustrationBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def illustration(lecture_id: int, body: IllustrationBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
@@ -408,7 +417,7 @@ def _public(q) -> dict:
 
 
 @router.post("/lectures/{lecture_id}/quiz")
-def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     from ..models import QuizItem
     if not rate_limit(db, f"quiz:{user.id}", 20, 60):
         db.commit()
@@ -450,7 +459,7 @@ class CardsGenBody(BaseModel):
 
 
 @router.post("/lectures/{lecture_id}/flashcards/generate")
-def make_cards(lecture_id: int, body: CardsGenBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def make_cards(lecture_id: int, body: CardsGenBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     """AI cards for one concept of a ready lecture. Counts as one AI question (trial cap, budget, limits). Abstains rather than invent."""
     if not rate_limit(db, f"cards:{user.id}", 20, 60):
         db.commit()
@@ -494,7 +503,7 @@ class ClarifyBody(BaseModel):
 
 
 @router.post("/lectures/{lecture_id}/clarify")
-def clarify(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def clarify(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     """The student marks one explanation section as unclear. The section text comes from the stored pack, never
     from the client. Effects: the closest concept is marked not-understood (self-rating), a simpler grounded
     re-explanation is asked through the normal answer path (cited, abstains if unsupported), and the client
@@ -530,7 +539,7 @@ class SummaryBody(BaseModel):
 
 
 @router.post("/lectures/{lecture_id}/summary")
-def summary(lecture_id: int, body: SummaryBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def summary(lecture_id: int, body: SummaryBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     """A grounded, cited summary of the whole lecture in one of 4 modes and 3 depths. Not stored in the chat. Abstains if unsupported."""
     from ..learning import lang as lang_mod
     from ..learning.modes import DEPTHS, SUMMARY_MODES
@@ -559,7 +568,7 @@ def summary(lecture_id: int, body: SummaryBody, db: Session = Depends(get_db), u
 
 
 @router.post("/lectures/{lecture_id}/explain")
-def explain_section(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def explain_section(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     """Re-explain one stored explanation section in the language the student chose. Grounded, cited, abstains if unsupported.
     Does not touch mastery. Needs a connected AI provider; without one it fails with ai_not_connected."""
     from ..learning import lang as lang_mod

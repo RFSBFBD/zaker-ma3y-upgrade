@@ -41,8 +41,11 @@ describe('FlashcardsPage', () => {
     c.genConcept = 'الزورب'; await c.generate(); f.detectChanges();
     expect(gen).toHaveBeenCalledWith(7, 'الزورب'); expect(el.querySelector('#genmsg')!.textContent).toContain('2');
     const { ApiError } = await import('../api');
-    gen.mockRejectedValueOnce(new ApiError(422, 'no_grounded_cards', 'x')); await c.generate(); f.detectChanges();
-    expect(el.querySelector('#err')!.textContent).toContain('مدعومة');
-    c.genConcept = ' '; await c.generate(); expect(gen).toHaveBeenCalledTimes(2);
+    gen.mockRejectedValueOnce(new ApiError(422, 'no_grounded_cards', 'مقدرتش أطلع بطاقات مدعومة بنص المحاضرة للمفهوم ده.')); await c.generate(); f.detectChanges();
+    expect(el.querySelector('#generr')!.textContent).toContain('مدعومة');
+    c.genConcept = ' '; await c.generate(); f.detectChanges();
+    expect(gen).toHaveBeenCalledTimes(2);
+    // the empty concept message sits next to the button, not at the top of the page
+    expect(el.querySelector('#generr')!.textContent).toContain('اكتب المفهوم');
   });
 });
