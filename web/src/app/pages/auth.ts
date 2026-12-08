@@ -367,10 +367,15 @@ export class SignupPage implements OnInit {
     if (this.busy()) return;
     this.busy.set(true); this.err.set('');
     try {
-      await this.api.signup({ ...this.f, faculty_other: this.isOther() ? this.f.faculty_other : null });
-      // 202 من غير جلسة: بندخل على طول بنفس الرقم والباسورد اللي الطالب لسه كاتبهم، عشان ميمشيش على شاشة زيادة
-      await this.api.login({ phone: this.f.phone, password: this.f.password });
-      this.router.navigate(['/الرئيسية']);
+      const r = await this.api.signup({ ...this.f, faculty_other: this.isOther() ? this.f.faculty_other : null });
+      try {
+        // 202 من غير جلسة: بندخل على طول بنفس الرقم والباسورد اللي الطالب لسه كاتبهم، عشان ميمشيش على شاشة زيادة
+        await this.api.login({ phone: this.f.phone, password: this.f.password });
+        this.router.navigate(['/الرئيسية']);
+      } catch {
+        // الحساب لسه مستني تفعيل الأدمن: رسالة واحدة واضحة بدل ما يفضل واقف من غير تفسير
+        this.err.set(r?.message || 'طلبك تحت المراجعة، هنبلغك أول ما الحساب يتفتح.');
+      }
     }
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مفيش اتصال بالسيرفر.'); }
     this.busy.set(false);

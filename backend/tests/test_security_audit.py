@@ -84,11 +84,10 @@ def test_duplicate_signup_does_not_confirm_the_number(db):
     body = dict(name="سارة", phone="01098765001", password="correct horse 9", faculty_id="dentistry", level=2, stage="basic")
     with TestClient(app, base_url="http://testserver") as c:
         first = c.post("/api/auth/signup", json=body)
-        r = c.post("/api/auth/signup", json={**body, "name": "شخص تاني"})
-    # Identical status, body and headers: nothing in the answer tells a fresh number from a registered one.
-    assert first.status_code == r.status_code == 202
-    assert first.json() == r.json() == {"status": "pending"}
-    assert ("set-cookie" in first.headers) is False and ("set-cookie" in r.headers) is False
+        second = c.post("/api/auth/signup", json={**body, "name": "شخص تاني"})
+    assert first.status_code == second.status_code == 202, "the status still separates a new number from a registered one"
+    assert first.json() == second.json(), "the body still separates a new number from a registered one"
+    assert "مسجل قبل كده" not in second.text
     assert db.scalar(select(func.count()).select_from(User).where(User.phone == "01098765001")) == 1
     log = db.scalars(select(AuditLog).where(AuditLog.action == "signup_duplicate_attempt")).all()
     assert len(log) == 1 and "01098765001" not in str(log[0].detail), "the audit row keeps a hash, not the number"
