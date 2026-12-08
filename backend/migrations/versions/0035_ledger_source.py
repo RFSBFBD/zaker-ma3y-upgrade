@@ -3,13 +3,13 @@
 The hourly abuse cap now counts the student's own calls only, so a lecture being processed cannot eat the
 allowance the student then needs for questions. Existing rows are classified from their run's goal.
 
-NOTE: the storage branch (feat/storage-phase1) also claims revision 0034. Whichever merges second renumbers.
+Applied after 0034_stored_files (the storage work): one linear chain, storage first, then this column.
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0034"
-down_revision = "0033"
+revision = "0035"
+down_revision = "0034"
 branch_labels = None
 depends_on = None
 
