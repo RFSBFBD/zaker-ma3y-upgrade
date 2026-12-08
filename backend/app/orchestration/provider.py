@@ -209,6 +209,58 @@ class OpenAICompatProvider(CloudflareProvider):
         return (tokens_in * self.CEILING[0] + tokens_out * self.CEILING[1]) / 1e6
 
 
+ANTHROPIC_VERSION = "2023-06-01"
+
+
+class ClaudeProvider:
+    """Anthropic Messages API (https://docs.anthropic.com/en/api/messages). The shape differs from the OpenAI one: the key goes in
+    x-api-key, an anthropic-version header is required, the system prompt is a top-level field, max_tokens is mandatory, and the
+    answer is a list of content blocks of which only the text blocks are read. stop_reason "max_tokens" means the answer was cut
+    off: that is an error here, never a partial answer. Vendor prices change per model, so none are hardcoded: estimate_cost uses a
+    deliberately high ceiling and the budget gate stays conservative. json_mode is not a request field here; a task that needs JSON
+    asks for it in the prompt. No real Anthropic call has been made from this repo yet: unit tests use a mocked transport."""
+    name = "anthropic"
+    CEILING = (6.0, 30.0)   # USD per 1M tokens (input, output): a conservative stand-in, not a vendor quote
+
+    def __init__(self, api_key: str, model: str = "claude-sonnet-4-5", client: httpx.Client | None = None):
+        if not model:
+            raise ValueError("model_required")
+        self.model, self._key = model, api_key
+        self._client = client or httpx.Client(timeout=120)
+
+    def estimate_cost(self, tokens_in: int, tokens_out: int, audio: bool = False) -> float:
+        return (tokens_in * self.CEILING[0] + tokens_out * self.CEILING[1]) / 1e6
+
+    def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
+        body: dict = {"model": self.model, "max_tokens": 4000, "system": system,
+                      "messages": [{"role": "user", "content": prompt}]}
+        try:
+            r = self._client.post("https://api.anthropic.com/v1/messages", json=body,
+                                  headers={"x-api-key": self._key, "anthropic-version": ANTHROPIC_VERSION})
+        except httpx.TransportError as e:
+            raise TransientProviderError("transport") from e
+        if r.status_code == 429 or r.status_code >= 500:
+            raise TransientProviderError(f"http_{r.status_code}")
+        if r.status_code != 200:
+            raise ProviderError(f"http_{r.status_code}")
+        try:
+            d = r.json()
+            if d.get("stop_reason") == "max_tokens":
+                raise ProviderError("truncated")
+            blocks = d.get("content") or []
+            text = "".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
+            u = d.get("usage") or {}
+            tokens_in, tokens_out = int(u.get("input_tokens", 0) or 0), int(u.get("output_tokens", 0) or 0)
+        except (ValueError, KeyError, TypeError) as e:
+            raise ProviderError("bad_response_shape") from e
+        if not isinstance(text, str) or not text.strip():
+            raise ProviderError("bad_response_shape")
+        return GenResult(text, tokens_in, tokens_out)
+
+    def transcribe(self, audio: bytes, mime: str) -> GenResult:
+        raise ProviderError("transcribe_not_supported")   # no speech-to-text endpoint is wired for this vendor
+
+
 def get_provider() -> AiProvider | None:
     """None when no key is configured: the app then says 'AI not connected' and fabricates nothing."""
     s = get_settings()

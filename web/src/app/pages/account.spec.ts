@@ -31,7 +31,7 @@ describe('AccountPage', () => {
     const del = vi.spyOn(api, 'deleteAccount').mockResolvedValue(undefined);
     const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     c.delPw = 'pw'; c.delConfirm = 'احذف حسابي'; await c.del();
-    expect(del).toHaveBeenCalledWith('pw', 'احذف حسابي'); expect(nav).toHaveBeenCalledWith(['/دخول']);
+    expect(del).toHaveBeenCalledWith('pw', 'احذف حسابي'); expect(nav).toHaveBeenCalledWith(['/login']);
   });
   it('a refused deletion stays on the page with the error', async () => {
     vi.spyOn(api, 'deleteAccount').mockRejectedValue(new ApiError(422, 'confirm_phrase', 'اكتب «احذف حسابي» بالظبط للتأكيد.'));

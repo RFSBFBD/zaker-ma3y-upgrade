@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Api, ApiError } from '../api';
 import { T } from '../i18n';
 
-export interface Prov { id: number; name: string; kind: string; base_url: string; model: string; account_id: string; enabled: boolean; role: string; key: string; priority?: number; daily_requests?: number; daily_tokens?: number }
+export interface Prov { id: number; name: string; kind: string; base_url: string; model: string; account_id: string; enabled: boolean; role: string; key: string; priority?: number; weight?: number; daily_requests?: number; daily_tokens?: number }
 export interface Route { provider_id: number | null; model: string }
 const TASKS: [string, string, string][] = [
   ['summary', 'تلخيص المحاضرات', 'Lecture summaries'], ['explain', 'الشرح', 'Explanations'], ['qa', 'أسئلة وأجوبة', 'Q&A'], ['quiz', 'توليد الاختبارات', 'Quiz generator'],
@@ -71,11 +71,12 @@ const TASKS: [string, string, string][] = [
     <h3>{{ form.id ? ('تعديل مزود' | t:'Edit provider') : ('إضافة مزود' | t:'Add provider') }}</h3>
     <div class="grid">
       <label>{{ 'الاسم' | t:'Name' }}<input id="pn" [(ngModel)]="form.name" maxlength="60" dir="ltr"></label>
-      <label>{{ 'النوع' | t:'Type' }}<select id="pk" [(ngModel)]="form.kind"><option value="gemini">Gemini</option><option value="cloudflare">Cloudflare Workers AI</option><option value="openai_compat">OpenAI-compatible</option></select></label>
+      <label>{{ 'النوع' | t:'Type' }}<select id="pk" [(ngModel)]="form.kind"><option value="gemini">Gemini</option><option value="cloudflare">Cloudflare Workers AI</option><option value="openai_compat">OpenAI-compatible</option><option value="anthropic">Claude (Anthropic)</option></select></label>
       <label>{{ 'الموديل' | t:'Model' }}<input id="pm" [(ngModel)]="form.model" maxlength="100" dir="ltr"></label>
-      <label>Base URL<input id="pu" [(ngModel)]="form.base_url" maxlength="200" dir="ltr" placeholder="https://"></label>
+      <label>Base URL<input id="pu" [(ngModel)]="form.base_url" maxlength="200" dir="ltr" [placeholder]="form.kind === 'openai_compat' ? 'https://openrouter.ai/api/v1' : 'https://'"></label>
       @if (form.kind === 'cloudflare') { <label>Account ID<input id="pa" [(ngModel)]="form.account_id" maxlength="80" dir="ltr"></label> }
       <label>{{ 'الأولوية (الأقل الأول)' | t:'Priority (lower first)' }}<input id="pp" type="number" min="1" [(ngModel)]="form.priority"></label>
+      <label>{{ 'الوزن (توزيع الطلبات بين مفاتيح نفس الأولوية)' | t:'Weight (traffic share among keys at the same priority)' }}<input id="pw" type="number" min="1" [(ngModel)]="form.weight"></label>
       <label>{{ 'حد الطلبات اليومي عند المزود (0 = مجهول)' | t:'Provider daily request limit (0 = unknown)' }}<input id="pdr" type="number" min="0" [(ngModel)]="form.daily_requests"></label>
       <label>{{ 'حد التوكنز اليومي عند المزود (0 = مجهول)' | t:'Provider daily token limit (0 = unknown)' }}<input id="pdt" type="number" min="0" [(ngModel)]="form.daily_tokens"></label>
       <label>{{ 'مفتاح الـAPI' | t:'API key' }}<input id="pkey" type="password" autocomplete="new-password" [(ngModel)]="form.api_key" maxlength="400" dir="ltr" [placeholder]="form.id ? ('سيبه فاضي عشان يفضل القديم' | t:'Leave empty to keep the stored key') : ''"></label>
@@ -129,8 +130,8 @@ export class AiAdminPage implements OnInit {
   err = signal(''); msg = signal(''); busy = signal(false);
   settings: Record<string, string> = {}; limReq = 0; limTok = 0; limHour = 60; limShare = 80;
   emReason = ''; aiOn = signal('1');
-  form: { id: number | null; name: string; kind: string; model: string; base_url: string; account_id: string; api_key: string; enabled: boolean; priority: number; daily_requests: number; daily_tokens: number } = this.blank();
-  private blank() { return { id: null, name: '', kind: 'gemini', model: '', base_url: '', account_id: '', api_key: '', enabled: true, priority: 100, daily_requests: 0, daily_tokens: 0 }; }
+  form: { id: number | null; name: string; kind: string; model: string; base_url: string; account_id: string; api_key: string; enabled: boolean; priority: number; weight: number; daily_requests: number; daily_tokens: number } = this.blank();
+  private blank() { return { id: null, name: '', kind: 'gemini', model: '', base_url: '', account_id: '', api_key: '', enabled: true, priority: 100, weight: 100, daily_requests: 0, daily_tokens: 0 }; }
   reset() { this.form = this.blank(); }
   async ngOnInit() { await this.load(); }
   async load() {
@@ -165,11 +166,11 @@ export class AiAdminPage implements OnInit {
   off(t: string) { return !!this.offs[t]; }
   private fail(e: unknown) { this.err.set(e instanceof ApiError ? this.map(e.code) : 'حصل خطأ. جرب تاني.'); }
   private map(c: string) { return ({ name_taken: 'الاسم ده مستخدم.', base_url_must_be_https: 'الرابط لازم يبدأ بـ https.', base_url_required: 'الرابط مطلوب للنوع ده.', secret_key_not_configured: 'مفتاح التشفير الرئيسي مش متظبط على السيرفر.', provider_disabled: 'المزود موقوف.' } as Record<string, string>)[c] ?? 'حصل خطأ: ' + c; }
-  edit(p: Prov) { this.form = { id: p.id, name: p.name, kind: p.kind, model: p.model, base_url: p.base_url, account_id: p.account_id, api_key: '', enabled: p.enabled, priority: p.priority ?? 100, daily_requests: p.daily_requests ?? 0, daily_tokens: p.daily_tokens ?? 0 }; }
+  edit(p: Prov) { this.form = { id: p.id, name: p.name, kind: p.kind, model: p.model, base_url: p.base_url, account_id: p.account_id, api_key: '', enabled: p.enabled, priority: p.priority ?? 100, weight: p.weight ?? 100, daily_requests: p.daily_requests ?? 0, daily_tokens: p.daily_tokens ?? 0 }; }
   async save() {
     this.err.set(''); this.msg.set(''); this.busy.set(true);
     try {
-      const f = this.form; const body = { name: f.name, kind: f.kind, model: f.model, base_url: f.base_url, account_id: f.account_id, api_key: f.api_key, enabled: f.enabled, priority: +f.priority || 100, daily_requests: +f.daily_requests || 0, daily_tokens: +f.daily_tokens || 0 };
+      const f = this.form; const body = { name: f.name, kind: f.kind, model: f.model, base_url: f.base_url, account_id: f.account_id, api_key: f.api_key, enabled: f.enabled, priority: +f.priority || 100, weight: +f.weight || 100, daily_requests: +f.daily_requests || 0, daily_tokens: +f.daily_tokens || 0 };
       if (f.id) await this.api.admin('PUT', `/ai/providers/${f.id}`, body); else await this.api.admin('POST', '/ai/providers', body);
       this.reset(); this.msg.set('اتحفظ.'); await this.load();
     } catch (e) { this.fail(e); } finally { this.busy.set(false); }   // the typed key is dropped from the form either way

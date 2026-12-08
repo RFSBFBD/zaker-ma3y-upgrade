@@ -18,13 +18,14 @@ TASKS = ("summary", "explain", "qa", "quiz", "flashcards", "concept_map", "video
 
 class ProviderBody(BaseModel):
     name: str = Field(min_length=2, max_length=60)
-    kind: Literal["gemini", "cloudflare", "openai_compat"]
+    kind: Literal["gemini", "cloudflare", "openai_compat", "anthropic"]
     base_url: str = Field(default="", max_length=200)
     model: str = Field(default="", max_length=100)
     account_id: str = Field(default="", max_length=80)
     api_key: str = Field(default="", max_length=400)       # write-only: empty on edit keeps the stored key
     enabled: bool = True
     priority: int = Field(default=100, ge=1, le=1000)      # among fallbacks: lower is tried first
+    weight: int = Field(default=100, ge=1, le=1000)        # keys at the same priority split the traffic by this weight
     daily_requests: int = Field(default=0, ge=0, le=10000000)   # the provider's own daily limit as the admin knows it (0 = unknown): drives the early warning
     daily_tokens: int = Field(default=0, ge=0, le=10000000000)
 
@@ -40,7 +41,7 @@ class RouteBody(BaseModel):
 
 def _view(p: AiProviderRow) -> dict:
     return {"id": p.id, "name": p.name, "kind": p.kind, "base_url": p.base_url, "model": p.model, "account_id": p.account_id,
-            "enabled": p.enabled, "role": p.role, "priority": p.priority, "daily_requests": p.daily_requests, "daily_tokens": p.daily_tokens,
+            "enabled": p.enabled, "role": p.role, "priority": p.priority, "weight": p.weight, "daily_requests": p.daily_requests, "daily_tokens": p.daily_tokens,
             "key": ("••••" + p.key_last4) if p.key_enc else ""}   # the key itself is never returned
 
 
@@ -83,7 +84,7 @@ def add(body: ProviderBody, db: Session = Depends(get_db), admin: User = Depends
     if db.scalar(select(AiProviderRow.id).where(AiProviderRow.name == body.name)):
         raise HTTPException(409, "name_taken")
     p = AiProviderRow(name=body.name, kind=body.kind, base_url=body.base_url, model=body.model, account_id=body.account_id, enabled=body.enabled,
-                      priority=body.priority, daily_requests=body.daily_requests, daily_tokens=body.daily_tokens)
+                      priority=body.priority, weight=body.weight, daily_requests=body.daily_requests, daily_tokens=body.daily_tokens)
     if body.api_key:
         try:
             p.key_enc, p.key_last4, p.key_set_at = secrets.encrypt(body.api_key), body.api_key[-4:], datetime.now(timezone.utc)
@@ -107,7 +108,7 @@ def edit(pid: int, body: ProviderBody, db: Session = Depends(get_db), admin: Use
         except secrets.SecretsUnavailable:
             raise HTTPException(503, "secret_key_not_configured")
     p.name, p.kind, p.base_url, p.model, p.account_id, p.enabled = body.name, body.kind, body.base_url, body.model, body.account_id, body.enabled
-    p.priority, p.daily_requests, p.daily_tokens = body.priority, body.daily_requests, body.daily_tokens
+    p.priority, p.weight, p.daily_requests, p.daily_tokens = body.priority, body.weight, body.daily_requests, body.daily_tokens
     if rotated:
         p.cooldown_until = None   # a new key: try it again right away
     if not p.enabled and p.role != "none":

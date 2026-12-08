@@ -121,5 +121,5 @@ export class App {
   prefs = inject(Prefs);
   navOpen = signal(false);
   private router = inject(Router);
-  async out() { await this.api.logout(); this.router.navigate(['/دخول']); }
+  async out() { await this.api.logout(); this.router.navigate(['/login']); }
 }
