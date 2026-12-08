@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -18,6 +19,18 @@ from ..orchestration.provider import get_image_provider, get_provider
 from .deps import current_user, get_db
 
 router = APIRouter(prefix="/api")
+
+_COUNTER_PREFIX = re.compile(r"^\d{1,3}\s*[-_]+\s*")
+
+
+def derived_title(filename: str | None) -> str:
+    """The title taken from the file name, without the download counter a browser or a download manager puts in
+    front of it ("17-same-style-5.txt" is the lecture "same-style-5"). Nothing else is invented: a name that is
+    left as it is stays as it is."""
+    name = filename or ""
+    stem = name.rsplit(".", 1)[0] if "." in name else name
+    return _COUNTER_PREFIX.sub("", stem).strip() or "محاضرة"
+
 
 UPLOAD_EXT = {"mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "weba", "webm", "mp4", "m4v", "mov", "mkv",
               "pdf", "txt", "md", "srt", "vtt", "rtf"}
@@ -168,7 +181,7 @@ async def upload(request: Request, subject_id: int = Form(...), title: str = For
     limit = int(get_num(db, "max_upload_mb") * storage.MB)
     sp = await storage.spool_upload(file, limit)        # streamed to disk in 1 MB pieces, never the whole file in RAM
     try:
-        lec, new = service.ingest_spooled(db, user, subject_id, title or (file.filename or "محاضرة").rsplit(".", 1)[0], sp, accept_loss)
+        lec, new = service.ingest_spooled(db, user, subject_id, title or derived_title(file.filename), sp, accept_loss)
     except service.IngestError as e:
         raise HTTPException(422, {"code": e.code, "message": ERROR_AR.get(e.code, e.code)})
     out = {**lecture_card(db, lec), "new": new}
