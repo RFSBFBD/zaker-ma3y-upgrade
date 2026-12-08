@@ -6,7 +6,7 @@ twice. Failed or abstained work releases its reservation.
 """
 from __future__ import annotations
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -26,7 +26,15 @@ REASON_AR = {
     "daily_tokens": "وصلت لحد الاستهلاك اليومي المسموح. جرب بكرة.",
     "daily_global_requests": "الحد اليومي لطلبات الذكاء الاصطناعي في المنصة خلص. جرب بكرة.",
     "daily_user": "وصلت للحد اليومي بتاعك. جرب بكرة.",
+    "hourly_requests": "وصلت حد الاستخدام دلوقتي، جرّب بعد شوية.",
 }
+
+
+# Reasons that mean "too much, too fast" rather than "your request is wrong": the API answers them with 429.
+CAP_CODES = frozenset({
+    "hourly_requests", "daily_requests", "daily_tokens", "daily_user",
+    "daily_global", "daily_global_requests", "question_cap", "recording_cap", "per_recording_cap",
+})
 
 
 @dataclass
@@ -42,7 +50,7 @@ def _day_start(now: datetime) -> datetime:
 
 
 def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, idem_key: str,
-            run_id: int | None = None, now: datetime | None = None) -> Reservation:
+            run_id: int | None = None, now: datetime | None = None, source: str = "user") -> Reservation:
     now = now or datetime.now(timezone.utc)
     db.execute(text("SELECT pg_advisory_xact_lock(7001)"))
     dup = db.scalar(select(LedgerEntry).where(LedgerEntry.idem_key == idem_key))
@@ -92,8 +100,17 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
         u_cap = get_num(db, "user_daily_budget_usd")   # 0 = no cap
         if u_cap and mine + est_cost > u_cap:
             return Reservation(False, reason="daily_user")
+        hour_cap = int(get_num(db, "ai_hourly_requests_per_student"))   # 0 = no cap
+        if hour_cap:
+            # Only calls the student actually asked for. Processing their lecture is our work, not their usage:
+            # it must not eat the hourly allowance they then need for questions.
+            used_h = db.scalar(select(func.count()).select_from(LedgerEntry).where(
+                LedgerEntry.user_id == user.id, LedgerEntry.created_at >= now - timedelta(hours=1), live,
+                LedgerEntry.cache_hit.is_(False), LedgerEntry.source == "user")) or 0
+            if used_h + 1 > hour_cap:
+                return Reservation(False, reason="hourly_requests")
     entry = LedgerEntry(user_id=user.id, run_id=run_id, kind=kind, units=units, cost_usd=est_cost,
-                        idem_key=idem_key, status="reserved", created_at=now)
+                        idem_key=idem_key, status="reserved", created_at=now, source=source)
     db.add(entry)
     db.flush()
     return Reservation(True, entry.id)

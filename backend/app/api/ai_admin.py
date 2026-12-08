@@ -196,7 +196,7 @@ def usage(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> d
     errs = db.execute(select(C.error, func.count()).where(C.created_at >= month, C.ok.is_(False)).group_by(C.error).order_by(func.count().desc()).limit(10)).all()
     recent = db.execute(select(C.created_at, C.task, C.provider, C.model, C.ms, C.error).where(C.ok.is_(False)).order_by(C.id.desc()).limit(20)).all()
     latency = [{"provider": r[0], "calls": r[1], "avg_ms": int(r[2]), "ok": int(r[3] or 0)} for r in calls]
-    from ..core.settings_store import get_num
+    from ..core.settings_store import get_num, get_setting
     alerts = []
     if get_num(db, "daily_global_budget_usd") and tot(day)["cost_usd"] >= 0.8 * get_num(db, "daily_global_budget_usd"):
         alerts.append({"code": "daily_budget_80", "cost_usd": tot(day)["cost_usd"], "budget_usd": get_num(db, "daily_global_budget_usd")})
@@ -216,6 +216,26 @@ def usage(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> d
                           "cooldown_until": pr.cooldown_until.isoformat() if cooling and pr.cooldown_until else None, "status": status})
         if pr.enabled and pr.role != "none" and status != "ok":
             alerts.append({"code": "provider_" + status, "provider": pr.name, "percent_used": worst})
+    hour_cap = int(get_num(db, "ai_hourly_requests_per_student"))
+    share = get_num(db, "ai_alert_share_pct")
+    burst = int(get_num(db, "ai_alert_burst_per_min"))
+    if hour_cap or burst:
+        live_rows = (L.status != "released", L.cache_hit.is_(False))
+        by_student = db.execute(select(L.user_id, func.count()).where(
+            L.created_at >= now - timedelta(hours=1), *live_rows).group_by(L.user_id)).all()
+        for uid, n in by_student:
+            if hour_cap and share and n >= hour_cap * share / 100:
+                u = db.get(User, uid)
+                alerts.append({"code": "student_hourly_at_cap" if n >= hour_cap else "student_hourly_near_cap",
+                               "user_id": uid, "student": (u.name if u else ""), "requests_last_hour": n, "cap": hour_cap})
+        if burst:
+            per_min = db.execute(select(L.user_id, func.count()).where(
+                L.created_at >= now - timedelta(minutes=1), *live_rows).group_by(L.user_id)).all()
+            for uid, n in per_min:
+                if n >= burst:
+                    u = db.get(User, uid)
+                    alerts.append({"code": "student_burst", "user_id": uid, "student": (u.name if u else ""),
+                                   "requests_last_minute": n, "limit_per_minute": burst})
     live = [p for p in prov_rows if p["enabled"] and p["role"] != "none"]
     if live and all(p["status"] in ("out", "cooling_down") for p in live):
         alerts.append({"code": "all_providers_exhausted"})
@@ -227,6 +247,7 @@ def usage(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> d
             alerts.append({"code": "rotate_key", "provider": pr.name, "age_days": age})
     return {"alerts": alerts, "providers": prov_rows, "latency": latency, "errors": [{"error": e, "count": n} for e, n in errs],
             "recent_errors": [{"at": r[0].isoformat(), "task": r[1], "provider": r[2], "model": r[3], "ms": r[4], "error": r[5]} for r in recent],
+            "ai_enabled": get_setting(db, "ai_enabled"), "hourly_cap": hour_cap,
             "today": tot(day), "month": tot(month), "by_service": group(L.kind), "by_model": group(L.model), "by_student": [{**r, "name": (db.get(User, r["key"]).name if r["key"] and db.get(User, r["key"]) else "")} for r in group(L.user_id)]}
 
 
@@ -245,3 +266,18 @@ def student_limits(uid: int, body: LimitsBody, db: Session = Depends(get_db), ad
     u.ai_limits = {k: v for k, v in {"requests": body.requests or None, "tokens": body.tokens or None, "blocked": body.blocked or None}.items() if v} or None
     _audit(db, admin, "ai_student_limits", {"user_id": uid, "limits": u.ai_limits})
     return {"user_id": uid, "limits": u.ai_limits}
+
+
+class EmergencyBody(BaseModel):
+    off: bool = True
+    reason: str = Field(default="", max_length=200)
+
+
+@router.post("/emergency")
+def emergency(body: EmergencyBody, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    """Emergency stop (or restart) for all AI work. Only the on/off switch moves: providers, keys, limits and routes stay as they are."""
+    from ..core.settings_store import get_setting, set_setting
+    set_setting(db, "ai_enabled", "0" if body.off else "1")
+    _audit(db, admin, "ai_emergency", {"off": body.off, "reason": body.reason})
+    db.commit()
+    return {"ai_enabled": get_setting(db, "ai_enabled")}

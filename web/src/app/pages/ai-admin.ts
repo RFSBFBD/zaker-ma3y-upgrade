@@ -34,6 +34,15 @@ const TASKS: [string, string, string][] = [
     <p class="warn" role="status" [attr.data-alert]="a.code">{{ alertText(a) }}</p>
   }
 
+  <section class="card" id="emergency" style="margin-top:1rem"><h2>{{ 'إيقاف طارئ' | t:'Emergency stop' }}</h2>
+    <p class="small muted">{{ 'بيقفل الـAI كله فورًا من غير ما يلمس المفاتيح ولا الحدود ولا التوجيه. نفس الزرار بيرجّعه.' | t:'Stops all AI at once without touching keys, limits or routing. The same button turns it back on.' }}</p>
+    <div class="row">
+      <span class="pill2" [class.warn]="aiOn() !== '1'" id="emstate">{{ aiOn() === '1' ? ('شغال' | t:'Running') : ('واقف' | t:'Stopped') }}</span>
+      <input id="emreason" [(ngModel)]="emReason" maxlength="200" [placeholder]="'سبب الإيقاف (اختياري)' | t:'Reason (optional)'">
+      <button class="btn small" id="emswitch" (click)="emergency(aiOn() === '1')">{{ aiOn() === '1' ? ('وقّف الـAI مؤقتًا' | t:'Stop AI now') : ('رجّع التشغيل' | t:'Turn AI back on') }}</button>
+    </div>
+  </section>
+
   <section class="card" id="provider-usage"><h2>{{ 'استهلاك كل مزود النهارده' | t:'Per-provider usage today' }}</h2>
     @for (q of provUsage(); track q.id) {
       <div class="row" [attr.data-pu]="q.name"><b dir="ltr">{{ q.name }}</b>
@@ -92,6 +101,8 @@ const TASKS: [string, string, string][] = [
     <div class="grid">
       <label>{{ 'أقصى طلبات AI في اليوم لكل طالب (0 = من غير حد)' | t:'Max AI requests per student per day (0 = no limit)' }}<input id="lreq" type="number" min="0" [(ngModel)]="limReq" dir="ltr"></label>
       <label>{{ 'أقصى Tokens في اليوم لكل طالب (0 = من غير حد)' | t:'Max tokens per student per day (0 = no limit)' }}<input id="ltok" type="number" min="0" [(ngModel)]="limTok" dir="ltr"></label>
+      <label>{{ 'أقصى طلبات AI في الساعة لكل حساب (0 = من غير حد)' | t:'Max AI requests per account per hour (0 = no limit)' }}<input id="lhour" type="number" min="0" [(ngModel)]="limHour" dir="ltr"></label>
+      <label>{{ 'نسبة التنبيه من سقف الساعة (%)' | t:'Alert at this share of the hourly cap (%)' }}<input id="lshare" type="number" min="0" max="100" [(ngModel)]="limShare" dir="ltr"></label>
     </div>
     <button class="btn teal" id="lsave" (click)="saveLimits()">{{ 'حفظ الحدود' | t:'Save limits' }}</button>
     <p class="small muted">{{ 'حد لطالب معين أو إيقاف الـAI عنده: لسه مفيش شاشة، موجود في الـAPI بس.' | t:'Limits or a block for one student: API only so far, no screen yet.' }}</p>
@@ -114,9 +125,10 @@ export class AiAdminPage implements OnInit {
   private api = inject(Api);
   tasks = TASKS;
   provs = signal<Prov[]>([]); routes = signal<Record<string, Route>>({}); canStore = signal(true);
-  usage = signal<any>(null); alerts = signal<{ code: string; provider?: string; age_days?: number; percent_used?: number | null }[]>([]); provUsage = signal<any[]>([]);
+  usage = signal<any>(null); alerts = signal<{ code: string; provider?: string; age_days?: number; percent_used?: number | null; student?: string; requests_last_hour?: number; requests_last_minute?: number; cap?: number; limit_per_minute?: number }[]>([]); provUsage = signal<any[]>([]);
   err = signal(''); msg = signal(''); busy = signal(false);
-  settings: Record<string, string> = {}; limReq = 0; limTok = 0;
+  settings: Record<string, string> = {}; limReq = 0; limTok = 0; limHour = 60; limShare = 80;
+  emReason = ''; aiOn = signal('1');
   form: { id: number | null; name: string; kind: string; model: string; base_url: string; account_id: string; api_key: string; enabled: boolean; priority: number; daily_requests: number; daily_tokens: number } = this.blank();
   private blank() { return { id: null, name: '', kind: 'gemini', model: '', base_url: '', account_id: '', api_key: '', enabled: true, priority: 100, daily_requests: 0, daily_tokens: 0 }; }
   reset() { this.form = this.blank(); }
@@ -127,12 +139,13 @@ export class AiAdminPage implements OnInit {
       const u: any = await this.api.admin('GET', '/ai/usage');
       const o: any = await this.api.admin('GET', '/overview'); this.settings = o.settings ?? {};
       const d = o.setting_defaults ?? {}; this.limReq = +(this.settings['ai_daily_requests_per_student'] ?? d['ai_daily_requests_per_student'] ?? 0); this.limTok = +(this.settings['ai_daily_tokens_per_student'] ?? d['ai_daily_tokens_per_student'] ?? 0);
+      this.limHour = +(this.settings['ai_hourly_requests_per_student'] ?? d['ai_hourly_requests_per_student'] ?? 60); this.limShare = +(this.settings['ai_alert_share_pct'] ?? d['ai_alert_share_pct'] ?? 80);
       this.offs = Object.fromEntries(TASKS.map(t => [t[0], (this.settings['ai_off_' + t[0]] ?? d['ai_off_' + t[0]] ?? '0') === '1']));
       // plain fields are assigned first; the signals last, because setting a signal is what re-renders the page
-      this.usage.set(u); this.provUsage.set(u.providers ?? []); this.alerts.set(u.alerts); this.canStore.set(r.can_store_keys); this.routes.set(r.routes); this.provs.set(r.providers);
+      this.aiOn.set(u.ai_enabled ?? '1'); this.usage.set(u); this.provUsage.set(u.providers ?? []); this.alerts.set(u.alerts); this.canStore.set(r.can_store_keys); this.routes.set(r.routes); this.provs.set(r.providers);
     } catch (e) { this.fail(e); }
   }
-  alertText(a: { code: string; provider?: string; age_days?: number; percent_used?: number | null }): string {
+  alertText(a: { code: string; provider?: string; age_days?: number; percent_used?: number | null; student?: string; requests_last_hour?: number; requests_last_minute?: number; cap?: number; limit_per_minute?: number }): string {
     const n = a.provider ?? '';
     switch (a.code) {
       case 'rotate_key': return 'غيّر مفتاح ' + n + ' (' + a.age_days + ' يوم)';
@@ -141,6 +154,9 @@ export class AiAdminPage implements OnInit {
       case 'provider_cooling_down': return 'المزود ' + n + ' واقف مؤقتاً (حد أو مفتاح مرفوض). الطلبات بتروح للمزود اللي بعده.';
       case 'all_providers_exhausted': return 'كل المزودين خلصوا أو واقفين. الطلاب هيشوفوا رسالة "جرّب كمان شوية". أضف مفتاح جديد.';
       case 'no_backup_provider': return 'عندك مزود واحد بس (' + n + '). ضيف مزود احتياطي عشان التبديل التلقائي يشتغل.';
+      case 'student_hourly_near_cap': return 'الحساب ' + (a.student || '') + ' قرّب من سقف الساعة: ' + a.requests_last_hour + '/' + a.cap + '.';
+      case 'student_hourly_at_cap': return 'الحساب ' + (a.student || '') + ' وصل سقف الساعة (' + a.requests_last_hour + '/' + a.cap + ') — طلباته بترفض لحد ما الساعة تعدي.';
+      case 'student_burst': return 'معدل شاذ: الحساب ' + (a.student || '') + ' عمل ' + a.requests_last_minute + ' طلب في دقيقة (الحد ' + a.limit_per_minute + ').';
       default: return 'الصرف اليومي عدى 80% من السقف';
     }
   }
@@ -171,8 +187,13 @@ export class AiAdminPage implements OnInit {
     try { await this.api.admin('PUT', `/ai/routes/${task}`, { provider_id: provider === '' || provider === null ? null : +(provider as string), model: model ?? '' }); await this.load(); } catch (e) { this.fail(e); }
   }
   async switchOff(task: string, on: boolean) { this.err.set(''); try { await this.api.admin('PUT', '/settings', { values: { ['ai_off_' + task]: on ? '1' : '0' } }); await this.load(); } catch (e) { this.fail(e); } }
+  async emergency(off: boolean) {
+    if (off && !confirm('توقف الـAI لكل الطلبة دلوقتي؟')) return;
+    this.err.set(''); this.msg.set('');
+    try { await this.api.admin('POST', '/ai/emergency', { off, reason: this.emReason }); this.msg.set(off ? 'الـAI اتوقف مؤقتًا.' : 'الـAI رجع يشتغل.'); this.emReason = ''; await this.load(); } catch (e) { this.fail(e); }
+  }
   async saveLimits() {
     this.err.set(''); this.msg.set('');
-    try { await this.api.admin('PUT', '/settings', { values: { ai_daily_requests_per_student: String(Math.max(0, +this.limReq || 0)), ai_daily_tokens_per_student: String(Math.max(0, +this.limTok || 0)) } }); this.msg.set('اتحفظت الحدود.'); await this.load(); } catch (e) { this.fail(e); }
+    try { await this.api.admin('PUT', '/settings', { values: { ai_daily_requests_per_student: String(Math.max(0, +this.limReq || 0)), ai_daily_tokens_per_student: String(Math.max(0, +this.limTok || 0)), ai_hourly_requests_per_student: String(Math.max(0, +this.limHour || 0)), ai_alert_share_pct: String(Math.min(100, Math.max(0, +this.limShare || 0))) } }); this.msg.set('اتحفظت الحدود.'); await this.load(); } catch (e) { this.fail(e); }
   }
 }
