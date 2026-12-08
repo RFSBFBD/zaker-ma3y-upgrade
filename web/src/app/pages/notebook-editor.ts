@@ -10,7 +10,13 @@ type Tool = 'select' | 'hand' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'sti
 
 interface View { x: number; y: number; w: number; h: number }
 /** One undoable change, stored as the elements it touched: before and after. Not a copy of the document. */
-interface Op { label: string; before: NbElement[]; after: NbElement[] }
+interface Op {
+  label: string;
+  before: NbElement[];
+  after: NbElement[];
+  /** A page move is history too, but it changes no element: the snapshots stay empty and this carries the slots. */
+  page?: { from: number; to: number };
+}
 interface TextLine { text: string; dir: 'rtl' | 'ltr'; x: number; y: number; anchor: string }
 interface Draft { tool: Tool; points: number[][]; rect: { x: number; y: number; w: number; h: number } }
 type DragKind = 'move' | 'resize' | 'rotate' | 'pan' | 'marquee' | 'erase';
@@ -299,6 +305,30 @@ export class NotebookEditor implements OnInit, OnDestroy {
     this.loadPage(at);
   }
 
+  /** Move the current page one slot earlier or later. The same page stays selected, and nothing on it is touched:
+   *  element ids, annotations and each 3D element's camera travel with the page. Undoable through the normal stack. */
+  movePage(dir: -1 | 1) {
+    if (this.mode() !== 'page') return;
+    const from = this.pageIdx();
+    const to = from + dir;
+    if (to < 0 || to >= this.pageCount()) return;
+    this.pages.set(this.pagesWithBuffer());
+    this.pages.update(l => {
+      const copy = [...l];
+      const [moved] = copy.splice(from, 1);
+      copy.splice(to, 0, moved);
+      return copy;
+    });
+    this.pageIdx.set(to);
+    this.ops.push({ label: 'page', before: [], after: [], page: { from, to } });
+    if (this.ops.length > HISTORY) this.ops.shift();
+    this.future = [];
+    this.histLen.set(this.ops.length);
+    this.futureLen.set(0);
+    this.queueSave();
+    this.status.set(`صفحة ${to + 1} من ${this.pageCount()}`);
+  }
+
   delPage() {
     if (this.mode() !== 'page' || this.pageCount() <= 1) return;
     this.pages.set(this.pagesWithBuffer());
@@ -463,10 +493,28 @@ export class NotebookEditor implements OnInit, OnDestroy {
     });
   }
 
+  /** Puts a moved page back in its slot and keeps it selected. */
+  private applyPageMove(op: Op, inverse: boolean) {
+    const move = op.page;
+    if (!move) return;
+    const from = inverse ? move.to : move.from;
+    const to = inverse ? move.from : move.to;
+    this.pages.set(this.pagesWithBuffer());
+    this.pages.update(l => {
+      if (from < 0 || from >= l.length || to < 0 || to >= l.length) return l;
+      const copy = [...l];
+      const [moved] = copy.splice(from, 1);
+      copy.splice(to, 0, moved);
+      return copy;
+    });
+    this.pageIdx.set(to);
+    this.elements.set((this.pages()[to]?.elements ?? []).map(e => ({ ...e })));
+  }
+
   undo() {
     const op = this.ops.pop();
     if (!op) return;
-    this.applyOp(op, true);
+    if (op.page) this.applyPageMove(op, true); else this.applyOp(op, true);
     this.future.push(op);
     this.histLen.set(this.ops.length);
     this.futureLen.set(this.future.length);
@@ -477,7 +525,7 @@ export class NotebookEditor implements OnInit, OnDestroy {
   redo() {
     const op = this.future.pop();
     if (!op) return;
-    this.applyOp(op, false);
+    if (op.page) this.applyPageMove(op, false); else this.applyOp(op, false);
     this.ops.push(op);
     this.histLen.set(this.ops.length);
     this.futureLen.set(this.future.length);

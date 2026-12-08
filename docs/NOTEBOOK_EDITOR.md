@@ -33,7 +33,7 @@ The drawing surface that sits on top of the versioned document from B1. It reads
 - The eraser removes whole strokes and elements, not part of a stroke.
 - Undo history does not survive a reload, and it is per-tab (no shared history across devices).
 - No collaboration, presence or merge: two tabs editing the same notebook end in a conflict, resolved by a person.
-- Page mode is a single A4 page. Multi-page documents need a page model on top of this one.
+- No page thumbnails. The page strip is a counter with buttons, so pages are reordered by slot, not by dragging a preview.
 - No image export, no print layout, no PDF.
 
 ## The locked-account switch
@@ -124,9 +124,15 @@ Page mode is a stack of pages, and the document is written as schema version 2: 
 own element list (see `NOTEBOOK_DOCUMENT_SCHEMA.md`). A version 1 document still opens: it is read as a single
 page, and it becomes version 2 the first time a page is added.
 
-The strip in the top bar shows `صفحة N / M` with previous, next, add, duplicate and delete. Delete is refused on
-the last page, and board mode is one page: switching to board while more than one page exists is refused with a
-message instead of quietly dropping pages.
+The strip in the top bar shows `صفحة N / M` with previous, next, add, duplicate, delete, and **قدّم / أخّر** to move
+the current page one slot earlier or later. Delete is refused on the last page, and board mode is one page: switching
+to board while more than one page exists is refused with a message instead of quietly dropping pages.
+
+A page move is undoable through the same stack as an edit, and it touches nothing on the page: the same page stays
+selected, and its elements keep their ids, their annotations and each 3D element's stored camera, because the page
+block moves as a whole. The undo entry stores the two slots rather than element snapshots, so a move never re-writes
+the elements it moved past. Page thumbnails are not built: a real preview needs a render of every page (3D canvases
+and shaped Arabic included), which is a job of its own.
 
 Two behaviours worth knowing:
 

@@ -20,6 +20,10 @@
         <button type="button" class="nbx-ghost" (click)="dupPage()" [title]="'انسخ الصفحة' | t:'Duplicate page'">⧉</button>
         <button type="button" class="nbx-ghost" (click)="delPage()" [disabled]="pageCount() <= 1"
                 [title]="'امسح الصفحة' | t:'Delete page'">🗑</button>
+        <button type="button" class="nbx-ghost" (click)="movePage(-1)" [disabled]="pageIdx() === 0"
+                [title]="'قدّم الصفحة قبل اللي قبلها' | t:'Move this page earlier'">{{ 'قدّم' | t:'Earlier' }}</button>
+        <button type="button" class="nbx-ghost" (click)="movePage(1)" [disabled]="pageIdx() >= pageCount() - 1"
+                [title]="'أخّر الصفحة بعد اللي بعدها' | t:'Move this page later'">{{ 'أخّر' | t:'Later' }}</button>
       </div>
     }
     @if (pdfMode() === 'raster') {
