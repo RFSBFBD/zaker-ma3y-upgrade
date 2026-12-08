@@ -83,7 +83,7 @@ def _ingest_spooled(db: Session, user: User, subject_id: int, title: str, sp: "s
     up.lecture_id, up.accept_loss = lec.id, accept_loss
     up.temp_path = storage.adopt_spool(up, sp)
     up.status = "stored"
-    enqueue(db, "convert_lecture", {"upload_id": up.id, "lecture_id": lec.id}, f"convert:{up.id}")
+    enqueue(db, "convert_lecture", {"upload_id": up.id, "lecture_id": lec.id}, f"convert:lec{lec.id}")
     db.flush()
     return lec, True
 
@@ -134,7 +134,7 @@ def ingest_images(db: Session, user: User, subject_id: int, title: str, images: 
         up.lecture_id, up.accept_loss = lec.id, accept_loss
         up.temp_path = storage.write_temp(up, d)
         up.status = "stored"
-    enqueue(db, "convert_lecture", {"upload_id": fresh[0][0].id, "lecture_id": lec.id}, f"convert:{fresh[0][0].id}")
+    enqueue(db, "convert_lecture", {"upload_id": fresh[0][0].id, "lecture_id": lec.id}, f"convert:lec{lec.id}")
     db.flush()
     return lec, True
 
@@ -162,7 +162,7 @@ def retry_lecture(db: Session, user: User, lecture_id: int, accept_loss: bool = 
     if accept_loss:
         up.accept_loss = True  # the student agreed that images are not kept
     lec.status, lec.error = "queued", None
-    enqueue(db, "convert_lecture", {"upload_id": up.id, "lecture_id": lec.id}, f"convert:{up.id}:{datetime.now(timezone.utc).timestamp()}")
+    enqueue(db, "convert_lecture", {"upload_id": up.id, "lecture_id": lec.id}, f"convert:lec{lec.id}:{datetime.now(timezone.utc).timestamp()}")
     return True
 
 
@@ -200,7 +200,7 @@ def convert_job(db: Session, provider: AiProvider | None, payload: dict) -> None
         if e.code == "provider_error" and auto < AUTO_RETRIES:
             # the AI service hiccuped: try again by itself after a pause, the student only sees "studying it"
             lec.status, lec.error = "processing", None
-            nj = enqueue(db, "convert_lecture", {**payload, "auto": auto + 1}, f"convert:{up.id}:auto{auto + 1}")
+            nj = enqueue(db, "convert_lecture", {**payload, "auto": auto + 1}, f"convert:lec{lec.id}:auto{auto + 1}")
             nj.run_after = datetime.now(timezone.utc) + timedelta(seconds=AUTO_RETRY_SECONDS[auto])
             db.commit()
             return
@@ -350,7 +350,7 @@ def heal_one(db: Session, lec: Lecture, older_than_seconds: int = 60) -> dict | 
         enqueue(db, "study_pack", {"lecture_id": lec.id}, f"pack:{lec.id}:heal{stamp}")
         action = "requeued_pack"
     elif up is not None:
-        enqueue(db, "convert_lecture", {"upload_id": up.id, "lecture_id": lec.id}, f"convert:{up.id}:heal{stamp}")
+        enqueue(db, "convert_lecture", {"upload_id": up.id, "lecture_id": lec.id}, f"convert:lec{lec.id}:heal{stamp}")
         action = "requeued_convert"
     else:
         lec.status, lec.error = "failed", "upload_lost"
@@ -376,7 +376,7 @@ def heal_stuck(db: Session, older_than_minutes: int = 10) -> list[dict]:
             enqueue(db, "study_pack", {"lecture_id": lec.id}, f"pack:{lec.id}:heal{stamp}")
             fixed.append({"lecture_id": lec.id, "action": "requeued_pack"})
         elif up is not None:
-            enqueue(db, "convert_lecture", {"upload_id": up.id, "lecture_id": lec.id}, f"convert:{up.id}:heal{stamp}")
+            enqueue(db, "convert_lecture", {"upload_id": up.id, "lecture_id": lec.id}, f"convert:lec{lec.id}:heal{stamp}")
             fixed.append({"lecture_id": lec.id, "action": "requeued_convert"})
         else:
             lec.status, lec.error = "failed", "upload_lost"
