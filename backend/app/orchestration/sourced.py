@@ -115,12 +115,15 @@ def t_persist_sourced(c: Ctx) -> dict[str, Any]:
     content, sources, numbered = answer_mod.render(checked)
     if not numbered:
         raise Abstain("not_in_content")
+    numbers = {src["label"]: src["number"] for src in sources}
+    terms = simplify.terms_in(checked, numbers)
     assert c.lecture
     cites = sorted({r.n for s in checked for r in s.refs if r.kind == "lecture" and r.n is not None})
     kind = "source" if any(r.kind == "source" for s in checked for r in s.refs) else "lecture"
     c.db.add(ChatMessage(lecture_id=c.lecture.id, user_id=c.user.id, role="user", content=c.state["question"]))
     c.db.add(ChatMessage(lecture_id=c.lecture.id, user_id=c.user.id, role="assistant", content=content, cites=cites,
                          source="kb" if kind == "source" else "lecture", grounding={"sentences": numbered, "sources": sources,
+                                                                                          "terms": terms,
                                                                                           "dropped": len(verified.get("dropped") or [])}))
     return {}
 

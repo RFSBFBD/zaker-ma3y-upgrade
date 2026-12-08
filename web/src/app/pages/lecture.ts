@@ -168,12 +168,17 @@ import { NotesPopup } from './notes-popup';
           <div class="chat">
             @for (m of msgs(); track m.id) { <div class="bub" [class.me]="m.role === 'user'" [class.ai]="m.role !== 'user'">@if (m.sentences?.length) { <div class="sourced">
                 @for (s of m.sentences; track $index) { <p style="margin:.25rem 0" dir="auto">{{ s.text }} @for (r of s.refs; track r) { <button class="cite" (click)="openRef(m, r)" [attr.aria-label]="('مرجع ' | t:'reference ') + r">{{ r }}</button> }</p> }
+                @if (m.terms?.length) { <div class="terms" data-terms style="margin-top:.4rem;display:flex;flex-wrap:wrap;gap:.35rem">
+                  @for (tm of m.terms; track $index) { <button type="button" class="chip" data-term [attr.aria-expanded]="termCard()?.term === tm.term" (click)="showTerm(tm)">{{ tm.term }}</button> }
+                </div> }
+                @if (termCard(); as tc) { <p class="small termcard" data-termsrc dir="auto" style="margin:.35rem 0;border:1px solid var(--line);border-radius:10px;padding:.4rem .6rem;background:var(--card)">{{ tc.sentence }} <button type="button" class="cite" (click)="openRef(m, tc.ref)">[{{ tc.ref }}]</button></p> }
                 <div class="small muted" style="margin-top:.4rem" data-refs>@for (s of m.sources ?? []; track s.number) { <div [attr.data-ref]="s.number" style="margin:.15rem 0">
                   <button class="cite" (click)="openRef(m, s.number)">[{{ s.number }}]</button>
                   @if (s.kind === 'lecture') { <span>{{ 'من محتواك: ' | t:'From your content: ' }}{{ s.title }} — {{ 'مقطع' | t:'segment' }} {{ s.n }}</span> }
                   @else { @if (s.url) { <a [href]="s.url" target="_blank" rel="noopener noreferrer">{{ s.title }}</a> } @else { <span>{{ s.title }}</span> }@if (s.page) { <span> · {{ 'ص' | t:'p.' }} {{ s.page }}</span> } <span dir="ltr"> · {{ s.licence }} · {{ s.attribution }}</span> }
                 </div> }
                 @if (m.dropped) { <div style="margin-top:.25rem">{{ m.dropped }} {{ 'جملة اتشالت لأنها مش مسنودة بمصدر.' | t:'sentence(s) removed for having no support.' }}</div> }
+                <button type="button" class="btn ghost small" data-simplify style="margin-top:.35rem" (click)="simplifyMore(m)" [disabled]="asking()">{{ 'بسّطها أكتر' | t:'Simplify it more' }}</button>
                 </div></div> } @else { {{ m.content }} }
               @if (m.source === 'external') { <div class="note small ext" role="note">{{ 'من خارج المحاضرة: معلومة عامة مش متأكد منها من نص المحاضرة. راجع مرجعك أو دكتورك قبل ما تعتمد عليها.' | t:'From outside the lecture: general knowledge, not checked against the lecture text. Verify with your textbook or doctor before relying on it.' }}</div> }
               @if (m.source === 'web') { <div class="note small ext webnote" role="note">{{ 'من خارج المحاضرة: المعلومة دي من ويكيبيديا (CC BY-SA 4.0) مش من نص محاضرتك. راجع مرجعك أو دكتورك قبل ما تعتمد عليها.' | t:'From outside the lecture: from Wikipedia (CC BY-SA 4.0), not your lecture text. Verify with your textbook or doctor before relying on it.' }}
@@ -315,6 +320,19 @@ export class LecturePage implements OnInit, OnDestroy {
     this.asking.set(false); return ok;
   }
   async explainAll() { const n = this.d()?.pack?.explanation.length ?? 0; for (let i = 0; i < n; i++) { if (this.gen(i)) continue; if (!await this.explainIn(i)) break; } }
+  termCard = signal<{ term: string; sentence: string; ref: number } | null>(null);
+  /** A term chip shows the reference sentence behind it; the same chip again closes it. */
+  showTerm(tm: { term: string; sentence: string; ref: number }) { const cur = this.termCard(); this.termCard.set(cur && cur.term === tm.term ? null : tm); }
+  /** «بسّطها أكتر»: a second pass over the same references. A sentence that leaves its reference is dropped server-side. */
+  async simplifyMore(m: Msg) {
+    this.err.set(''); this.termCard.set(null); this.asking.set(true);
+    try {
+      const a = await this.api.simplifySourced(+this.id(), m.id, this.xlang());
+      if (a.abstained) { this.err.set('مقدرتش أبسطها من غير ما أخرج عن المرجع، فسيبتها زي ما هي.'); }
+      else { this.msgs.update(list => [...list, { ...a, role: 'assistant' }]); }
+    } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
+    this.asking.set(false);
+  }
   checkConcept = signal<string | null>(null);
   async unclear(i: number) {
     this.err.set(''); this.asking.set(true); this.checkConcept.set(null);

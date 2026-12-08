@@ -113,6 +113,16 @@ class VerifiedOut(_Out):
     verified: dict[str, Any]
 
 
+class RefsPrevOut(_Out):
+    """«بسّطها أكتر»: the references the answer already cited, and the answer's own sentences."""
+    refs: dict[str, dict[str, Any]]
+    previous: list[dict[str, Any]]
+
+
+class SimplifyResultOut(_Out):
+    result: dict[str, Any]
+
+
 SCHEMAS: dict[str, type[_Out]] = {
     "load_lecture": NChars, "segment": NSegs, "cache_lookup": CacheOut, "require_provider": Empty, "estimate_cost": Est,
     "approval_gate": Empty, "generate_pack": PackOut, "verify_pack": VerifyPackOut, "repair_pack": RepairOut, "persist_pack": Empty,
@@ -120,6 +130,7 @@ SCHEMAS: dict[str, type[_Out]] = {
     "persist_answer": Empty, "generate_external": ExternalOut, "persist_external": Empty, "web_search": PassagesOut, "generate_web": WebAnswerOut, "persist_web": Empty, "retrieve_concept": Hits, "generate_quiz": QuizOut, "verify_quiz": Support, "persist_quiz": QuizItemOut,
     "generate_flashcards": CardsOut, "verify_flashcards": KeptOut, "persist_flashcards": SavedOut,
     "retrieve_sourced": RefsOut, "generate_sourced": SourcedOut, "verify_sourced": VerifiedOut, "persist_sourced": Empty,
+    "load_simplify_refs": RefsPrevOut, "generate_simplify": SourcedOut, "verify_simplify": VerifiedOut, "persist_simplify": SimplifyResultOut,
 }
 
 

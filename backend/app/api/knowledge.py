@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from ..core.security import rate_limit
 from ..knowledge import grounding, licences as licence_mod, retrieve, sources as kb, training
 from ..learning import intent as intents, lang as lang_mod
-from ..models import AuditLog, ChatMessage, Lecture, User
+from ..models import AgentStep, AuditLog, ChatMessage, Lecture, User
 from ..orchestration import registry
 from ..orchestration.agent import run_goal
 from ..orchestration.provider import get_provider
@@ -189,4 +189,40 @@ def ask_sourced(lecture_id: int, body: SourcedAskBody, db: Session = Depends(get
     return {"id": last.id, "content": last.content, "cites": last.cites or [], "abstained": last.abstained, "intent": intent,
             "label": KB_LABEL if not last.abstained else grounding.NO_SUPPORT_TEXT,
             "sentences": grounding_payload.get("sentences", []), "sources": grounding_payload.get("sources", []),
-            "dropped": grounding_payload.get("dropped", 0)}
+            "terms": grounding_payload.get("terms", []), "dropped": grounding_payload.get("dropped", 0)}
+
+@router.post("/lectures/{lecture_id}/messages/{message_id}/simplify")
+def simplify_answer(lecture_id: int, message_id: int, lang: str = "", db: Session = Depends(get_db),
+                    user: User = Depends(require_ai)) -> dict:
+    """«بسّطها أكتر»: the same answer in plainer words, over the same references, checked sentence by sentence.
+
+    Nothing new is searched. The simplified answer is saved under the answer it simplifies, so the chat keeps one
+    question and its follow-ups, and an answer that cannot stay supported abstains instead of guessing."""
+    if not rate_limit(db, f"simplify:{user.id}", 20, 60):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    msg = db.get(ChatMessage, message_id)
+    if not msg or msg.lecture_id != lecture_id or msg.user_id != user.id or msg.role != "assistant":
+        raise HTTPException(404, "not_found")
+    stored = msg.grounding or {}
+    if not stored.get("sentences"):
+        raise HTTPException(422, "not_sourced")
+    lec = db.get(Lecture, lecture_id)
+    if not lec or lec.status != "ready":
+        raise HTTPException(404, "not_found")
+    prev_q = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id, ChatMessage.id < msg.id,
+                                                 ChatMessage.role == "user").order_by(ChatMessage.id.desc()).limit(1)).first()
+    run = run_goal(db, registry.resolve(db, "qa", get_provider), user, "simplify_sourced",
+                   f"simplify:{user.id}:{message_id}", lecture_id,
+                   {"question": (prev_q.content if prev_q else "")[:600], "previous": stored["sentences"],
+                    "stored_sources": stored.get("sources") or [], "intent": "simplify", "depth": "beginner",
+                    "lang": lang_mod.clean(lang), "message_id": message_id})
+    if run.status == "abstained":
+        return {"id": 0, "content": grounding.NO_SUPPORT_TEXT, "cites": [], "abstained": True,
+                "label": grounding.NO_SUPPORT_TEXT, "sentences": [], "sources": [], "terms": [], "dropped": 0}
+    step = db.scalars(select(AgentStep).where(AgentStep.run_id == run.id, AgentStep.tool == "persist_simplify")
+                      .order_by(AgentStep.idx.desc()).limit(1)).first()
+    result = (step.output or {}).get("result") if step else None
+    if not result:
+        raise HTTPException(503, "simplify_unavailable")
+    return result
