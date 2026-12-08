@@ -24,6 +24,14 @@ const TASKS: [string, string, string][] = [
     .pill2{border-radius:99px;padding:.1rem .6rem;font-size:.75rem;border:1.5px solid var(--line)}
     .warn{color:var(--bad,#a40)}
     table{width:100%;border-collapse:collapse;font-size:.85rem} td,th{padding:.3rem .4rem;border-top:1px solid var(--line);text-align:start}
+    /* On a phone eight columns cannot fit: the router tables scroll sideways instead of breaking words in half. */
+    .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+    .tablewrap table{min-width:44rem}
+    .tablewrap.narrow table{min-width:26rem}
+    #rtwrap-hint{display:none}
+    @media (max-width:640px){ #rtwrap-hint{display:block} }
+    .tablewrap th,.tablewrap td{white-space:nowrap}
+    .grid input[type=checkbox]{width:1.4rem;height:1.4rem;accent-color:var(--teal,#0f766e)}
   `],
   template: `
   <h1>{{ 'إدارة الذكاء الاصطناعي' | t:'AI Management' }}</h1>
@@ -131,14 +139,15 @@ const TASKS: [string, string, string][] = [
         <label>{{ 'السباق بعد (ms، 0 = مقفول)' | t:'Race after (ms, 0 = off)' }}<input id="rtrace" type="number" min="0" max="120000" [value]="rt().settings.race_ms" (change)="saveRouter({ race_ms: +$any($event.target).value })"></label>
         <label>{{ 'أقصى توازي' | t:'Max parallel' }}<input id="rtpar" type="number" min="1" max="16" [value]="rt().settings.max_parallel" (change)="saveRouter({ max_parallel: +$any($event.target).value })"></label>
       </div>
-      <table id="rtkeys"><tr><th>{{ 'المفتاح' | t:'Key' }}</th><th>{{ 'الطبقة' | t:'Tier' }}</th><th>{{ 'طلبات النهاردة' | t:'Requests today' }}</th><th>Tokens</th><th>{{ 'التكلفة' | t:'Cost' }}</th><th>{{ 'أخطاء' | t:'Errors' }}</th><th>{{ 'متوسط الزمن' | t:'Avg ms' }}</th><th>{{ 'الحالة' | t:'Status' }}</th></tr>
+      <p class="small muted" id="rtwrap-hint">{{ 'على الموبايل اسحب الجدول لليسار عشان تشوف باقي الأعمدة.' | t:'On a phone, swipe the table left to see the other columns.' }}</p>
+      <div class="tablewrap"><table id="rtkeys"><tr><th>{{ 'المفتاح' | t:'Key' }}</th><th>{{ 'الطبقة' | t:'Tier' }}</th><th>{{ 'طلبات النهاردة' | t:'Requests today' }}</th><th>Tokens</th><th>{{ 'التكلفة' | t:'Cost' }}</th><th>{{ 'أخطاء' | t:'Errors' }}</th><th>{{ 'متوسط الزمن' | t:'Avg ms' }}</th><th>{{ 'الحالة' | t:'Status' }}</th></tr>
         @for (k of keys; track k.id) { <tr [attr.data-rkey]="k.name"><td dir="ltr">{{ k.name }}</td><td>tier {{ k.tier }}</td><td>{{ k.requests_today || 0 }}</td><td>{{ k.tokens_today || 0 }}</td><td dir="ltr">\${{ k.cost_today_usd || 0 }}</td><td>{{ k.error_rate || 0 }}%</td><td>{{ k.avg_ms || 0 }}</td><td>{{ statusText(k.status) }}</td></tr> }
-      </table>
+      </table></div>
       @if (rt().accounts?.length) {
         <h3>{{ 'استهلاك الحسابات النهاردة' | t:'Per account today' }}</h3>
-        <table id="rtaccounts"><tr><th>{{ 'الحساب' | t:'Account' }}</th><th>{{ 'طلبات' | t:'Requests' }}</th><th>Tokens</th><th>{{ 'التكلفة' | t:'Cost' }}</th><th>{{ 'حد الطلبات' | t:'Request limit' }}</th></tr>
+        <div class="tablewrap narrow"><table id="rtaccounts"><tr><th>{{ 'الحساب' | t:'Account' }}</th><th>{{ 'طلبات' | t:'Requests' }}</th><th>Tokens</th><th>{{ 'التكلفة' | t:'Cost' }}</th><th>{{ 'حد الطلبات' | t:'Request limit' }}</th></tr>
           @for (a of rt().accounts; track a.user_id) { <tr [attr.data-racc]="a.user_id"><td>{{ a.name || a.user_id }}</td><td>{{ a.requests_today }}</td><td>{{ a.tokens_today }}</td><td dir="ltr">\${{ a.cost_today_usd }}</td><td>{{ a.limit_requests || ('من غير حد' | t:'no limit') }}</td></tr> }
-        </table>
+        </table></div>
       }
       <p class="small muted" id="rtraces">{{ 'سباقات النهاردة' | t:'Races today' }}: {{ rt().races?.started || 0 }} — {{ 'كسبها المفتاح التاني' | t:'won by the second key' }}: {{ rt().races?.second_won || 0 }}</p>
       @if (routerMsg()) { <p class="small" id="routormsg" role="status">{{ routerMsg() }}</p> }
