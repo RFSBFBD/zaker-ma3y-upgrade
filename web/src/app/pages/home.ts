@@ -59,7 +59,8 @@ import { MySubjects } from './my-subjects';
         <div class="field"><label for="vc">{{ 'كود التأكيد (لو وصلك)' | t:'Confirmation code (if you got one)' }}</label><input id="vc" name="vc" [(ngModel)]="vcode" inputmode="numeric" dir="ltr" autocomplete="one-time-code"></div>
         @if (vErr()) { <div class="err" role="alert">{{ vErr() }}</div> }
         <button class="btn teal" id="vgo" [disabled]="vBusy()" (click)="verify()">{{ 'تأكيد' | t:'Confirm' }}</button>
-        <button class="btn ghost small" id="vcheck" (click)="recheck()">{{ 'حدّث الحالة' | t:'Refresh status' }}</button>
+        <button class="btn ghost small" id="vcheck" [disabled]="vBusy()" (click)="recheck()">{{ 'حدّث الحالة' | t:'Refresh status' }}</button>
+        @if (vMsg()) { <div class="note" role="status" id="vcheck-msg">{{ vMsg() }}</div> }
       </section>
     }
     @if (m.access.state === 'locked' && m.access.reason !== 'phone_unverified') {
@@ -207,7 +208,22 @@ export class HomePage implements OnInit, OnDestroy {
   ngOnDestroy() { this.stopCam(); clearTimeout(this.timer); clearInterval(this.tick); }
   vcode = ''; vErr = signal(''); vBusy = signal(false);
   async verify() { this.vBusy.set(true); this.vErr.set(''); try { await this.api.verifyPhone(this.vcode); await this.api.refresh(); await this.load(); } catch (e) { this.vErr.set(e instanceof ApiError ? e.message : 'مفيش اتصال بالسيرفر.'); } this.vBusy.set(false); }
-  async recheck() { await this.api.refresh(); await this.load(); }
+  vMsg = signal('');
+  /** «حدّث الحالة» has to answer. A button that refreshes silently reads as broken, so say what the refresh found. */
+  async recheck() {
+    this.vBusy.set(true); this.vMsg.set('');
+    try {
+      await this.api.refresh();
+      await this.load();
+      const a = this.api.me()?.access;
+      this.vMsg.set(a?.state === 'locked' && a?.reason === 'phone_unverified'
+        ? 'لسه مستني تفعيل الإدارة. أول ما نتأكد من رقمك الحساب هيفتح لوحده، ومش محتاج تعمل حاجة تانية.'
+        : 'تمام، الحساب مفتوح. جرّب تعمل أي حاجة تاني.');
+    } catch {
+      this.vMsg.set('مفيش اتصال بالسيرفر. جرّب تاني بعد شوية.');
+    }
+    this.vBusy.set(false);
+  }
   rem = signal<{ today: number; overdue: number; cards_due: number; titles: string[] } | null>(null);
   hideRem() { localStorage.setItem('nb_rem_off', new Date().toDateString()); this.rem.set(null); }
   private async loadRem() { try { const r = await this.api.reminders(); if ((r.today || r.overdue || r.cards_due) && localStorage.getItem('nb_rem_off') !== new Date().toDateString()) this.rem.set(r); } catch { /* optional */ } }
