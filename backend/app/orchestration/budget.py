@@ -26,6 +26,7 @@ REASON_AR = {
     "daily_tokens": "وصلت لحد الاستهلاك اليومي المسموح. جرب بكرة.",
     "daily_global_requests": "الحد اليومي لطلبات الذكاء الاصطناعي في المنصة خلص. جرب بكرة.",
     "daily_user": "وصلت للحد اليومي بتاعك. جرب بكرة.",
+    "daily_calls": "وصلت للحد اليومي الكلي لاستخدام الذكاء الاصطناعي. جرب بكرة.",
 }
 
 
@@ -35,6 +36,25 @@ class Reservation:
     id: int | None = None
     reason: str | None = None
     duplicate: bool = False
+
+
+def _note_rejection(db: Session, user: User, reason: str) -> None:
+    """Record a refused call so the admin can see how often a cap is hit.
+
+    It goes on its own short session on purpose: the caller rolls the run back when a reservation is
+    refused, which would take a row written here with it. Nothing in here may break the refusal path.
+    """
+    try:
+        from ..core.db import new_session
+        from ..models import AuditLog
+        s = new_session()
+        try:
+            s.add(AuditLog(actor_id=user.id, action="ai_cap_rejected", detail={"reason": reason}))
+            s.commit()
+        finally:
+            s.close()
+    except Exception:
+        pass
 
 
 def _day_start(now: datetime) -> datetime:
@@ -69,6 +89,15 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
             if q_cap and used + 1 > q_cap:
                 return Reservation(False, reason="question_cap")
     since = _day_start(now)
+    # ONE cap for the day across every kind (chat, quiz, cards, the notes review when it lands), so no new
+    # feature can quietly add calls the admin did not budget for.
+    calls_cap = int(get_num(db, "ai_daily_calls_per_student"))   # 0 = off
+    if calls_cap and access.state != "admin":
+        calls_today = db.scalar(select(func.count()).select_from(LedgerEntry).where(
+            LedgerEntry.user_id == user.id, LedgerEntry.created_at >= since, live, LedgerEntry.cache_hit.is_(False))) or 0
+        if calls_today + 1 > calls_cap:
+            _note_rejection(db, user, "daily_calls")
+            return Reservation(False, reason="daily_calls")
     glob = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(LedgerEntry.created_at >= since, live)) or 0
     g_cap = get_num(db, "daily_global_budget_usd")   # 0 = no cap
     if g_cap and glob + est_cost > g_cap:

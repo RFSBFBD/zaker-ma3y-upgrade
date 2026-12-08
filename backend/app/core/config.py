@@ -50,6 +50,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "ai_enabled": "1",
     "ai_daily_requests_global": "0",          # 0 = off. Hard stop for ALL students once the platform made this many model calls today (free-tier request caps)
     "ai_daily_requests_per_student": "0",
+    "ai_daily_calls_per_student": "0",         # 0 = off. ONE cap on every model call of the day, all kinds together
     "ai_daily_tokens_per_student": "0",
     "ai_off_summary": "0",
     "ai_off_explain": "0",
