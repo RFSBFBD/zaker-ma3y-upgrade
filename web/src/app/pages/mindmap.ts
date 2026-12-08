@@ -207,11 +207,12 @@ export function layoutMap(data: MapInput): Layout {
     <p class="full-hint">{{ 'اضغط على أي اسم مقصوص يظهر كامل' | t:'Tap a shortened label to see it in full' }}</p>
   }`,
   styles: [`
+    :host{display:block}
     .full-label,.full-hint{margin:.55rem 0 0;padding:.55rem .9rem;border-radius:12px;text-align:center;
       font-size:.95rem;line-height:1.5;font-weight:700}
-    /* A phone has no hover, and the label sat under the whole map — below the fold. It floats over the map instead. */
-    .full-label{position:fixed;left:50%;transform:translateX(-50%);bottom:1rem;z-index:30;max-width:92vw;margin:0;
-      background:#10202f;color:#fff;box-shadow:0 10px 28px rgba(0,0,0,.32)}
+    /* The full name belongs right under the map, not pinned to the bottom of the card. Tapping a cut label scrolls it into view. */
+    .full-label{display:block;margin:.55rem auto 0;max-width:100%;
+      background:#10202f;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.22)}
     .full-hint{margin:0;padding:.35rem 0 0;background:none;color:var(--ink2);font-weight:500;font-size:.82rem}
   `],
 })
@@ -231,6 +232,9 @@ export class MindMap {
     ev.stopPropagation();
     ev.preventDefault();
     this.open.set(this.open() === n.id ? null : n.id);
+    // The label now sits under the map, which on a phone can be below the fold: bring it into view when it opens.
+    const map = (ev.target as Element | null)?.closest('nb-map');
+    if (this.open() && map) setTimeout(() => map.querySelector('.full-label')?.scrollIntoView({block: 'nearest', behavior: 'smooth'}), 0);
   }
 
   closeOnBackdrop(ev: Event): void {

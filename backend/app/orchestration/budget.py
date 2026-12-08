@@ -153,7 +153,8 @@ def usage_today(db: Session, user: User, now: datetime | None = None) -> dict:
     trial_left = None
     if access.state == "trial":
         q = db.scalar(select(func.count()).select_from(LedgerEntry).where(LedgerEntry.user_id == user.id, LedgerEntry.kind == "question", live)) or 0
-        trial_left = max(0, int(get_num(db, "trial_chat_questions")) - q)
+        cap = int(get_num(db, "trial_chat_questions"))   # 0 = no cap: nothing to count down, so do not show a zero
+        trial_left = max(0, cap - q) if cap else None
     reset = since.replace(tzinfo=timezone.utc) + __import__("datetime").timedelta(days=1)
     return {"requests_used": used_req, "requests_limit": max_req or None, "tokens_used": int(used_tok), "tokens_limit": max_tok or None,
             "blocked": bool(lim.get("blocked")) and access.state != "admin", "trial_questions_left": trial_left, "answers_from_cache_today": free,
