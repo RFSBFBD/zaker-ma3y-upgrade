@@ -212,11 +212,11 @@ def convert_job(db: Session, provider: AiProvider | None, payload: dict) -> None
     others = [(i, t, tx) for i, t, tx in db.execute(select(Lecture.id, Lecture.title, Lecture.transcript).where(
         Lecture.user_id == user.id, Lecture.id != lec.id, Lecture.transcript.is_not(None)))]
     dup = similar.find_duplicate(md, others, get_num(db, "dup_similarity"))
-    if dup:  # same content already studied: the text is NOT stored, the original goes, nothing more is charged
-        up.status, lec.status, lec.error = "duplicate", "failed", "duplicate_content"
-        storage.delete_original(db, up)
-        db.commit()
-        return
+    if dup:
+        # The text matches another lecture the student already has: the same file again, or the same template
+        # with one word changed. The upload is never thrown away for that. It is converted like any other, and
+        # the card carries a quiet note instead of an error; the threshold only decides when the note appears.
+        lec.error = "similar_content"
     try:
         storage.check_derived_fits(db, user, len(md.encode()), replacing=lec.md_bytes + lec.pack_bytes)
     except storage.QuotaError as e:

@@ -318,7 +318,8 @@ def t_persist_pack(c: Ctx) -> dict[str, Any]:
     c.lecture.pack = pack
     c.lecture.pack_bytes = len(json.dumps(pack, ensure_ascii=False).encode())
     c.lecture.status = "ready"
-    c.lecture.error = None
+    if c.lecture.error != "similar_content":   # a note about similar content is not an error: keep it
+        c.lecture.error = None
     from ..core.push import push_user
     push_user(c.db, c.user.id, "نبراس", "المحاضرة جاهزة. تقدر تذاكرها دلوقتي.", f"/محاضرة/{c.lecture.id}")   # generic text only, never the lecture's content
     if not c.state.get("cached") and c.provider:

@@ -12,7 +12,7 @@ import zlib
 _DIAC = re.compile(r"[\u064b-\u065f\u0670\u0640]")
 _HEAD = re.compile(r"^## .*$", re.M)
 _WORD = re.compile(r"[\w]+", re.U)
-DEFAULT_THRESHOLD = 0.6
+DEFAULT_THRESHOLD = 0.85
 
 
 def shingles(text: str, n: int = 3) -> set[int]:

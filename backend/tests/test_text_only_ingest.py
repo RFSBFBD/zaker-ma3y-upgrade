@@ -85,7 +85,9 @@ def test_exact_same_file_is_blocked_before_any_ai(db, tmp_path):
     assert n1 and not n2 and a.id == b.id
 
 
-def test_near_duplicate_text_is_not_stored_and_is_not_charged(db):
+def test_near_duplicate_text_is_still_converted_and_only_noted(db):
+    """A lecture that looks like another one the student has is never thrown away: it is converted like any
+    other and the card carries a quiet note. Only the exact same file is stopped before any work."""
     u = make_user(db); s = subj(db, u)
     p = FakeProvider(GOOD_PACK)
     a, _ = service.ingest(db, u, s.id, "a", LECTURE.encode()); db.commit(); drain(db, p)
@@ -94,9 +96,11 @@ def test_near_duplicate_text_is_not_stored_and_is_not_charged(db):
     assert new                                                    # different bytes, so the exact hash does not catch it
     drain(db, p)
     b = db.get(Lecture, b.id); upb = db.scalar(select(Upload).where(Upload.lecture_id == b.id))
-    assert b.status == "failed" and b.error == "duplicate_content" and not b.transcript and b.md_bytes == 0
-    assert upb.temp_path is None and upb.status == "duplicate" and p.calls == calls       # no study-pack model call
-    assert storage.usage(db, u.id)["derived_bytes"] == before
+    assert b.status == "ready" and b.transcript and b.md_bytes > 0            # kept, converted, studyable
+    assert b.error == "similar_content"                                       # only a note, never a failure
+    assert upb.temp_path is None and upb.status == "converted"
+    assert p.calls > calls                                                    # the pack was really built
+    assert storage.usage(db, u.id)["derived_bytes"] > before                   # and it is charged like any other
     c, new = service.ingest(db, u, s.id, "c", (LECTURE + "\n\nجملة زيادة صغيرة.").encode()); db.commit()
     assert not new and c.id == b.id                                # the same file again is stopped without any work
 
@@ -107,7 +111,7 @@ def test_near_duplicate_pdf_and_other_students_content_is_not_compared(db):
     a, _ = service.ingest(db, u, s.id, "a", _mixed_pdf(), True); db.commit(); drain(db, p)
     assert db.get(Lecture, a.id).transcript
     b, new = service.ingest(db, u, s.id, "b", _mixed_pdf() + b"\n%x\n", True); db.commit(); assert new; drain(db, p)
-    assert db.get(Lecture, b.id).error == "duplicate_content" and not db.get(Lecture, b.id).transcript
+    assert db.get(Lecture, b.id).error == "similar_content" and db.get(Lecture, b.id).transcript
     d, _ = service.ingest(db, o, so.id, "same", _mixed_pdf() + b"\n%y\n", True); db.commit(); drain(db, p)
     assert db.get(Lecture, d.id).transcript                        # another student may study the same document
 

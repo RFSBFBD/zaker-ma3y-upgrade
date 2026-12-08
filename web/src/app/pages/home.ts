@@ -138,7 +138,9 @@ import { MySubjects } from './my-subjects';
               <div class="grow">
                 <a class="t" [routerLink]="['/محاضرة', l.id]"><bdi>{{ l.title }}</bdi></a>
                 <div class="small muted">{{ l.duration_min ? l.duration_min + (' دقيقة · ' | t:' min · ') : '' }}{{ mbv(l.bytes) }}</div>
-                @if (l.error_ar) { <div class="small" style="color:var(--bad)">{{ l.error_ar }}</div> }
+                @if (l.error === 'similar_content') { <div class="small muted" style="color:var(--warn,#a60)">{{ l.error_ar }}</div> }
+                @else if (l.error_ar) { <div class="small" style="color:var(--bad)">{{ l.error_ar }}</div> }
+                @if (busy(l)) { <div class="small muted wait" style="display:flex;gap:.4rem;align-items:center;margin-top:.25rem"><i class="dot pulse"></i> {{ slow(l) ? ('لسه شغال، المحاضرات الطويلة بتاخد وقت أطول.' | t:'Still working, long lectures take longer.') : ('بنقرا محاضرتك ونجهّزها — عادة بتاخد من دقيقة لدقيقتين.' | t:'Reading your lecture and preparing it, usually one to two minutes.') }}</div> }
               </div>
               <span class="pill" [class]="'pill ' + tone(l)">{{ label(l) | t:enLabel(l) }}</span>
               @if (l.error === 'image_content_not_converted') { <button class="btn ghost small" (click)="retry(l, true)">{{ 'كمّل من غير الصور' | t:'Continue without the images' }}</button> }
@@ -198,6 +200,7 @@ export class HomePage implements OnInit, OnDestroy {
   }
   wa() { const n = this.waDigits(); if (n.length < 8) return ''; return `https://wa.me/${n}?text=${encodeURIComponent('عايز أفتح حسابي في ذاكر معي')}`; }
   busy(l: Card) { return STATUS[l.status]?.busy ?? false; }
+  slow(l: Card) { const t = Date.parse(l.created_at || ''); return !!t && Date.now() - t > 180000; }
   enLabel(l: Card) { return ({ queued: 'Queued', transcribing: 'Transcribing', converting: 'Converting to text', processing: 'Studying it', awaiting_approval: 'Waiting for admin approval', ready: 'Ready', failed: 'Failed', needs_ai: 'Waiting for AI' } as Record<string, string>)[l.status] ?? l.status; }
   label(l: Card) { return STATUS[l.status]?.label ?? l.status; }
   tone(l: Card) { return STATUS[l.status]?.tone ?? ''; }
