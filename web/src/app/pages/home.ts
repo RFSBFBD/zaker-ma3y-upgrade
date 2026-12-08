@@ -50,7 +50,12 @@ import { MySubjects } from './my-subjects';
       <section class="card locked" id="verifybox">
         <h2>{{ 'أكّد رقم موبايلك' | t:'Confirm your mobile number' }}</h2>
         <p>{{ 'حسابك اتعمل ومستني تأكيد الرقم. الإدارة هتسمحلك تدخل على طول، أو هتبعتلك كود من 8 أرقام على واتساب على نفس الرقم. اكتب الكود هنا. التجربة المجانية بتبدأ بعد التأكيد.' | t:'Your account is created and waiting for number confirmation. The admins will either let you in directly or send you an 8-digit code on WhatsApp to this same number. Enter it here. The free trial starts after confirmation.' }}</p>
-        @if (wa(); as link) { <a class="btn ghost small" [href]="link" target="_blank" rel="noopener">{{ 'كلّم الإدارة على واتساب' | t:'Message the admins on WhatsApp' }}</a> }
+        @if (waPretty(); as num) {
+          <p class="small muted">{{ 'رقم الإدارة على واتساب:' | t:'The admins on WhatsApp:' }} <b dir="ltr">{{ num }}</b></p>
+          <a class="btn ghost small" [href]="wa()" target="_blank" rel="noopener">{{ 'كلّم الإدارة على واتساب' | t:'Message the admins on WhatsApp' }}</a>
+        } @else {
+          <p class="small muted">{{ 'رقم التواصل لسه متظبطش من الإدارة — كلّم الإدارة على أي وسيلة تانية.' | t:'The contact number has not been set by the admin yet — reach the admins another way.' }}</p>
+        }
         <div class="field"><label for="vc">{{ 'كود التأكيد' | t:'Confirmation code' }}</label><input id="vc" name="vc" [(ngModel)]="vcode" inputmode="numeric" dir="ltr" autocomplete="one-time-code"></div>
         @if (vErr()) { <div class="err" role="alert">{{ vErr() }}</div> }
         <button class="btn teal" id="vgo" [disabled]="vBusy()" (click)="verify()">{{ 'تأكيد' | t:'Confirm' }}</button>
@@ -61,8 +66,11 @@ import { MySubjects } from './my-subjects';
       <section class="card locked">
         <h2>{{ 'الحساب مقفول' | t:'Account locked' }}</h2>
         <p>{{ m.access.reason === 'trial_ended' ? ('التجربة خلصت.' | t:'The trial has ended.') : m.access.reason === 'subscription_ended' ? ('الاشتراك خلص.' | t:'The subscription has ended.') : ('الحساب مقفول من الإدارة.' | t:'The account was locked by the admin.') }} {{ 'المحاضرات القديمة لسه موجودة وتقدر تمسحها. لفتح الحساب كلمنا على واتساب.' | t:'Your old lectures are still here and you can delete them. To unlock the account, contact us on WhatsApp.' }}</p>
-        @if (wa(); as link) { <a class="btn teal" [href]="link" target="_blank" rel="noopener">{{ 'افتح واتساب' | t:'Open WhatsApp' }}</a> }
-        @else { <p class="small muted">{{ 'رقم التواصل لسه متظبطش من الإدارة. جرّب تتواصل معاهم بأي طريقة تانية.' | t:'The contact number has not been set by the admin yet. Try reaching them another way.' }}</p> }
+        @if (waPretty(); as num) {
+          <p class="small muted">{{ 'رقم الإدارة على واتساب:' | t:'The admins on WhatsApp:' }} <b dir="ltr">{{ num }}</b></p>
+          <a class="btn teal" [href]="wa()" target="_blank" rel="noopener">{{ 'افتح واتساب واطلب فتح الحساب' | t:'Open WhatsApp and ask to unlock' }}</a>
+        }
+        @else { <p class="small muted">{{ 'رقم التواصل لسه متظبطش من الإدارة — كلّم الإدارة على أي وسيلة تانية.' | t:'The contact number has not been set by the admin yet — reach the admins another way.' }}</p> }
       </section>
     }
     @if (rem(); as r) {
@@ -177,7 +185,17 @@ export class HomePage implements OnInit, OnDestroy {
   mbv = mb;
   max0(n: number) { return Math.max(0, n); }
   pct = computed(() => { const s = this.api.me()?.storage; return s ? Math.min(100, Math.round(100 * s.derived_bytes / s.quota_bytes)) : 0; });
-  wa() { const n = (this.api.me()?.whatsapp_number ?? '').replace(/\D/g, ''); if (n.length < 8) return ''; return `https://wa.me/${n}?text=${encodeURIComponent('عايز أفتح حسابي في ذاكر معي')}`; }
+  /** The admin's WhatsApp number as digits, or '' when the admin has not set one yet. */
+  waDigits() { return (this.api.me()?.whatsapp_number ?? '').replace(/\D/g, ''); }
+  /** The same number the way a student would type it into WhatsApp: +20 10 0000 0001. Empty until the admin sets it.
+   *  The admin may store it as 01… or already with the country code (201…), so both shapes are handled. */
+  waPretty() {
+    const d = this.waDigits();
+    if (d.length < 8) return '';
+    const local = d.length === 12 && d.startsWith('20') ? d.slice(2) : d.replace(/^0/, '');
+    return local.length === 10 ? `+20 ${local.slice(0, 2)} ${local.slice(2, 6)} ${local.slice(6)}` : `+${d}`;
+  }
+  wa() { const n = this.waDigits(); if (n.length < 8) return ''; return `https://wa.me/${n}?text=${encodeURIComponent('عايز أفتح حسابي في ذاكر معي')}`; }
   busy(l: Card) { return STATUS[l.status]?.busy ?? false; }
   enLabel(l: Card) { return ({ queued: 'Queued', transcribing: 'Transcribing', converting: 'Converting to text', processing: 'Studying it', awaiting_approval: 'Waiting for admin approval', ready: 'Ready', failed: 'Failed', needs_ai: 'Waiting for AI' } as Record<string, string>)[l.status] ?? l.status; }
   label(l: Card) { return STATUS[l.status]?.label ?? l.status; }
