@@ -50,6 +50,21 @@
         "pharmacy"
       ],
       "kind": "reference"
+    },
+    {
+      "file": "pmc/transcatheter-mitral-valve-implantation.md",
+      "title": "Outcomes after Transcatheter Mitral Valve Implantation: A Literature Review",
+      "authors": "Samanidis G, Kanakis M, Perreas K",
+      "publisher": "Journal of Personalized Medicine (MDPI)",
+      "year": 2022,
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9783604/",
+      "licence": "cc-by-4.0",
+      "attribution": "Samanidis G, Kanakis M, Perreas K. Outcomes after Transcatheter Mitral Valve Implantation: A Literature Review. J Pers Med. 2022;12(12):2074. CC BY 4.0.",
+      "language": "en",
+      "kind": "paper",
+      "faculties": [
+        "human-medicine"
+      ]
     }
   ]
 }
