@@ -34,13 +34,13 @@ import { Prefs, T } from './i18n';
         <div class="prefs">
           <button class="icon" type="button" id="modebtn" (click)="prefs.toggleMode()"
                   [attr.aria-label]="'تبديل النهار والليل' | t:'Switch light and dark'"
-                  [attr.title]="prefs.mode() === 'dark' ? ('نهار' | t:'Light') : ('ليل' | t:'Dark')">
+                  [attr.title]="prefs.mode() === 'dark' ? ('نهار' | t:'Light') : ('داكن' | t:'Dark')">
             @if (prefs.mode() === 'dark') {
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.6 1.6M17.4 17.4L19 19M19 5l-1.6 1.6M6.6 17.4L5 19"/></svg>
             } @else {
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
             }
-            <span class="lbl">{{ prefs.mode() === 'dark' ? ('نهار' | t:'Light') : ('ليل' | t:'Dark') }}</span>
+            <span class="lbl">{{ prefs.mode() === 'dark' ? ('نهار' | t:'Light') : ('داكن' | t:'Dark') }}</span>
           </button>
           <div class="seg" id="palettebtn" role="group" (click)="prefs.togglePalette()"
                [attr.aria-label]="'ألوان الموقع' | t:'Site colours'">
@@ -83,7 +83,7 @@ import { Prefs, T } from './i18n';
               <hr>
               <button class="linkish" type="button" (click)="prefs.toggleLang()">{{ 'اللغة: ' | t:'Language: ' }}{{ prefs.lang() === 'ar' ? 'English' : 'العربية' }}</button>
               <button class="linkish" type="button" (click)="prefs.togglePalette()">{{ 'الألوان: ' | t:'Colours: ' }}{{ prefs.palette() === 'rose' ? ('ورد' | t:'rose') : ('ليل' | t:'night') }}</button>
-              <button class="linkish" type="button" (click)="prefs.toggleMode()">{{ 'الوضع: ' | t:'Theme: ' }}{{ prefs.mode() === 'dark' ? ('نهار' | t:'light') : ('ليل' | t:'dark') }}</button>
+              <button class="linkish" type="button" (click)="prefs.toggleMode()">{{ 'الوضع: ' | t:'Theme: ' }}{{ prefs.mode() === 'dark' ? ('نهار' | t:'light') : ('داكن' | t:'dark') }}</button>
               <hr>
               <button type="button" class="linkish" (click)="out()">{{ 'خروج' | t:'Log out' }}</button>
             </div>
