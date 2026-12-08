@@ -1,0 +1,55 @@
+{
+  "note": "Seed library: open sources whose licence was read on the source page itself. Images are excluded because CDC's public-domain grant does not cover them. Everything loads as draft and needs admin publish.",
+  "sources": [
+    {
+      "file": "cdc/heart-valve-disease.md",
+      "title": "About Heart Valve Disease",
+      "authors": "Centers for Disease Control and Prevention (CDC)",
+      "publisher": "Centers for Disease Control and Prevention",
+      "year": 2026,
+      "url": "https://www.cdc.gov/heart-disease/about/heart-valve-disease.html",
+      "licence": "public-domain",
+      "attribution": "CDC — About Heart Valve Disease. Page updated 2026-01-28. Accessed 8 Dec 2026. US federal work in the public domain; images and third-party material excluded.",
+      "language": "en",
+      "faculties": [
+        "human-medicine",
+        "nursing"
+      ],
+      "kind": "reference"
+    },
+    {
+      "file": "cdc/high-blood-pressure.md",
+      "title": "About High Blood Pressure",
+      "authors": "Centers for Disease Control and Prevention (CDC)",
+      "publisher": "Centers for Disease Control and Prevention",
+      "year": 2026,
+      "url": "https://www.cdc.gov/high-blood-pressure/about/",
+      "licence": "public-domain",
+      "attribution": "CDC — About High Blood Pressure. Page updated 2024-05-15. Accessed 8 Dec 2026. US federal work in the public domain; images and third-party material excluded.",
+      "language": "en",
+      "faculties": [
+        "human-medicine",
+        "nursing",
+        "pharmacy"
+      ],
+      "kind": "reference"
+    },
+    {
+      "file": "cdc/chronic-kidney-disease.md",
+      "title": "About Chronic Kidney Disease",
+      "authors": "Centers for Disease Control and Prevention (CDC)",
+      "publisher": "Centers for Disease Control and Prevention",
+      "year": 2026,
+      "url": "https://www.cdc.gov/kidney-disease/about/",
+      "licence": "public-domain",
+      "attribution": "CDC — About Chronic Kidney Disease. Page updated 2024-05-15. Accessed 8 Dec 2026. US federal work in the public domain; images and third-party material excluded.",
+      "language": "en",
+      "faculties": [
+        "human-medicine",
+        "nursing",
+        "pharmacy"
+      ],
+      "kind": "reference"
+    }
+  ]
+}
