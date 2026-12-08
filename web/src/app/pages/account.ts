@@ -130,7 +130,7 @@ export class AccountPage implements OnInit {
   }
   async del() {
     this.dErr.set(''); this.busy.set(true);
-    try { await this.api.deleteAccount(this.delPw, this.delConfirm); this.router.navigate(['/دخول']); }
+    try { await this.api.deleteAccount(this.delPw, this.delConfirm); this.router.navigate(['/login']); }
     catch (e) { this.dErr.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
     this.busy.set(false);
   }

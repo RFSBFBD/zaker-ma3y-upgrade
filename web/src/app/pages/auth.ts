@@ -36,7 +36,7 @@ const CSS = `
       @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
       <button class="btn teal" [disabled]="busy()" style="width:100%">{{ busy() ? ('بندخلك…' | t:'Logging you in…') : ('دخول' | t:'Log in') }}</button>
       <p class="small"><a routerLink="/نسيت-كلمة-السر" id="forgot">{{ 'نسيت كلمة السر؟' | t:'Forgot your password?' }}</a></p>
-      <p class="small muted">{{ 'لسه معندكش حساب؟' | t:'No account yet?' }} <a routerLink="/تسجيل">{{ 'سجّل مجانًا' | t:'Sign up free' }}</a></p>
+      <p class="small muted">{{ 'لسه معندكش حساب؟' | t:'No account yet?' }} <a routerLink="/signup">{{ 'سجّل مجانًا' | t:'Sign up free' }}</a></p>
     </form>
   </div>`,
 })
@@ -86,7 +86,7 @@ export class LoginPage {
       </div>
       @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
       <button class="btn coral" [disabled]="busy()" style="width:100%">{{ busy() ? ('بنجهّز حسابك…' | t:'Setting up your account…') : ('ابدأ التجربة' | t:'Start the trial') }}</button>
-      <p class="small muted">{{ 'عندك حساب؟' | t:'Have an account?' }} <a routerLink="/دخول">{{ 'دخول' | t:'Log in' }}</a></p>
+      <p class="small muted">{{ 'عندك حساب؟' | t:'Have an account?' }} <a routerLink="/login">{{ 'دخول' | t:'Log in' }}</a></p>
     </form>
   </div>`,
 })
@@ -138,7 +138,7 @@ export class SignupPage implements OnInit {
       @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
       @if (done()) { <div class="note" role="status" id="resetok">{{ 'اتغيرت كلمة السر. ادخل بيها دلوقتي.' | t:'Password changed. You can log in now.' }}</div> }
       <button class="btn teal" [disabled]="busy()" style="width:100%">{{ 'تغيير كلمة السر' | t:'Change password' }}</button>
-      <p class="small"><a routerLink="/دخول">{{ 'رجوع للدخول' | t:'Back to log in' }}</a></p>
+      <p class="small"><a routerLink="/login">{{ 'رجوع للدخول' | t:'Back to log in' }}</a></p>
     </form>
   </div>`,
 })

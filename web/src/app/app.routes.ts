@@ -2,14 +2,18 @@ import { inject } from '@angular/core';
 import { Router, Routes } from '@angular/router';
 import { Api } from './api';
 
-const authed = () => inject(Api).me() ? true : inject(Router).createUrlTree(['/دخول']);
+const authed = () => inject(Api).me() ? true : inject(Router).createUrlTree(['/login']);
 const guest = () => inject(Api).me() ? inject(Router).createUrlTree(['/']) : true;
 const admin = () => inject(Api).me()?.user.role === 'admin' ? true : inject(Router).createUrlTree(['/']);
 
 export const routes: Routes = [
-  { path: 'دخول', canActivate: [guest], loadComponent: () => import('./pages/auth').then(m => m.LoginPage) },
-  { path: 'نسيت-كلمة-السر', canActivate: [guest], loadComponent: () => import('./pages/auth').then(m => m.ForgotPage) },
-  { path: 'تسجيل', canActivate: [guest], loadComponent: () => import('./pages/auth').then(m => m.SignupPage) },
+  { path: 'login', canActivate: [guest], loadComponent: () => import('./pages/auth').then(m => m.LoginPage) },
+  { path: 'forgot-password', canActivate: [guest], loadComponent: () => import('./pages/auth').then(m => m.ForgotPage) },
+  { path: 'signup', canActivate: [guest], loadComponent: () => import('./pages/auth').then(m => m.SignupPage) },
+  // The old Arabic links keep working: every one of them redirects to its English route, so no saved link or message breaks.
+  { path: 'دخول', redirectTo: 'login' },
+  { path: 'نسيت-كلمة-السر', redirectTo: 'forgot-password' },
+  { path: 'تسجيل', redirectTo: 'signup' },
   { path: '', canActivate: [authed], loadComponent: () => import('./pages/home').then(m => m.HomePage) },
   { path: 'محاضرة/:id', canActivate: [authed], loadComponent: () => import('./pages/lecture').then(m => m.LecturePage) },
   { path: 'النوتبوك', canActivate: [authed], loadComponent: () => import('./pages/notebook').then(m => m.NotebookPage) },
