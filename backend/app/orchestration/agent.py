@@ -722,6 +722,12 @@ def run_goal(db: Session, provider: AiProvider | None, user: User, goal: str, id
     lecture = db.get(Lecture, lecture_id) if lecture_id else None
     state: dict[str, Any] = dict(run.state.get("args", {}))
     state["attempt"] = run.state.get("attempt", 1)
+    from ..learning import lang as lang_mod
+    # The model never chooses the explanation language: pin it once per run from the student's own words (or, for a
+    # whole-lecture summary, the lecture itself), so the same Arabic question cannot answer in Arabic one time and in
+    # English the next. An explicit pick from the student still wins.
+    state["lang"] = lang_mod.resolve(state.get("lang"), state.get("question", ""),
+                                     lecture.transcript if lecture and lecture.transcript else "", state.get("intent", ""))
     ctx = Ctx(db, provider, user, run, lecture, args or {}, state, sleep=sleep)
     if lecture and lecture.transcript:
         ctx.segs = segment_transcript(lecture.transcript)

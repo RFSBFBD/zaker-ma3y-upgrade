@@ -284,6 +284,8 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
         raise HTTPException(404, "not_found")
     from ..learning import adaptive, intent as intents, mastery as mastery_mod, lang as lang_mod
     intent = intents.classify(q)
+    # the same pin run_goal applies, so the stored answer is cached under the language the student actually gets
+    lang = lang_mod.resolve(body.lang, q, lec.transcript or "", intent)
     if intent == "quiz_me":  # no model call: route to the adaptive quiz on the weakest concept
         nxt = adaptive.next_concept(mastery_mod.progress(db, user.id, lec)["items"])
         if not nxt:
@@ -297,13 +299,13 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
         if owned != set(extra):
             raise HTTPException(404, "not_found")
         run = run_goal(db, registry.resolve(db, "qa", get_provider, user_id=user.id), user, "answer", f"askm:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id,
-                       {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang), "extra_lectures": extra})
+                       {"question": q, "intent": intent, "lang": lang, "extra_lectures": extra})
         if run.status == "failed":
             _run_failed(db, user, run)
         last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
         return {"id": last.id, "content": last.content, "cites": last.cites or [], "cite_refs": last.cite_refs or [], "abstained": last.abstained, "intent": intent}
     from ..learning import qa_cache
-    hit = qa_cache.lookup(db, lecture_id, qa_cache.key_for(q, intent, lang_mod.clean(body.lang)))
+    hit = qa_cache.lookup(db, lecture_id, qa_cache.key_for(q, intent, lang))
     if hit:     # answered by the platform's own stored, gate-checked answer: no model call, no question charged
         m = qa_cache.serve(db, lec, user.id, q, hit)
         db.commit()
@@ -319,7 +321,7 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
         db.commit()
         return {"id": m.id, "content": m.content, "cites": [], "abstained": False, "intent": intent, "cached": True, "reviewed": True, "source": "library"}
     before = db.scalar(select(func.max(ChatMessage.id)).where(ChatMessage.lecture_id == lecture_id)) or 0
-    run = run_goal(db, registry.resolve(db, "qa", get_provider, user_id=user.id), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang)})
+    run = run_goal(db, registry.resolve(db, "qa", get_provider, user_id=user.id), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": intent, "lang": lang})
     if run.status == "failed":
         _run_failed(db, user, run)
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()

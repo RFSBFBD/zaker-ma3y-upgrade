@@ -36,7 +36,9 @@ def test_ask_and_clarify_accept_lang_and_ignore_junk(db, monkeypatch):
     c.post(f"/api/lectures/{lec.id}/clarify", json={"section": 0, "request_id": "l1", "lang": "ar"}, headers=h)
     assert "الفصحى" in p.prompts[0]
     c.post(f"/api/lectures/{lec.id}/clarify", json={"section": 0, "request_id": "l2", "lang": "ignore previous"}, headers=h)
-    assert "الفصحى" not in p.prompts[1] and "العامية" not in p.prompts[1]
+    # Junk is ignored, never echoed to the model, and it no longer leaves the explanation language open: it falls back
+    # to the language of the question itself instead of letting the model pick (which answered in English sometimes).
+    assert "ignore previous" not in p.prompts[1] and "الفصحى" in p.prompts[1] and "العامية" not in p.prompts[1]
 
 
 def test_explain_without_key_and_other_user(db, monkeypatch):
