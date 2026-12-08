@@ -41,6 +41,27 @@ export class Prefs {
   togglePalette() { this.setPalette(this.palette() === 'rose' ? 'night' : 'rose'); }
   toggleMode() { this.setMode(this.mode() === 'dark' ? 'light' : 'dark'); }
 
+  /**
+   * تبديل النهار والليل بأنيميشن دائري من مكان الزرار (View Transitions + clip-path)، وبيرجع للتبديل العادي
+   * لو المتصفح مش داعم أو المستخدم طالب تقليل الحركة.
+   */
+  switchMode(ev?: { clientX?: number; clientY?: number }) {
+    const next: Mode = this.mode() === 'dark' ? 'light' : 'dark';
+    const doc = document as unknown as { startViewTransition?: (cb: () => void) => { ready: Promise<void> } };
+    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!doc.startViewTransition || reduce) { this.setMode(next); return; }
+    const x = typeof ev?.clientX === 'number' ? ev.clientX : innerWidth / 2;
+    const y = typeof ev?.clientY === 'number' ? ev.clientY : 0;
+    const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    const t = doc.startViewTransition(() => this.setMode(next));
+    void t.ready.then(() => {
+      document.documentElement.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+        { duration: 280, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' },
+      );
+    }).catch(() => undefined);
+  }
+
   private save(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* ignore */ } }
 
   private apply() {

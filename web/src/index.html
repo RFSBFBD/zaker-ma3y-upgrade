@@ -9,6 +9,22 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    /* الثيم واللغة قبل أول paint: نفس مفاتيح التطبيق، فالصفحة مبتفتحش على لون غلط وتتقلب بعده. */
+    (function () {
+      try {
+        var d = document.documentElement;
+        var p = localStorage.getItem('nb.palette');
+        if (p === 'night' || p === 'rose') d.setAttribute('data-palette', p);
+        var m = localStorage.getItem('nb.mode');
+        if (m === 'dark') d.setAttribute('data-theme', 'dark');
+        else if (m === 'light') d.removeAttribute('data-theme');
+        else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) d.setAttribute('data-theme', 'dark');
+        var l = localStorage.getItem('nb.lang');
+        if (l === 'en') { d.lang = 'en'; d.dir = 'ltr'; }
+      } catch (e) { /* متجر مقفول: نكمل بالافتراضي */ }
+    })();
+  </script>
 </head>
 <body>
   <app-root></app-root>

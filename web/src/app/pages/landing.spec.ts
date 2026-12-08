@@ -80,4 +80,30 @@ describe('LandingPage', () => {
     expect(after).not.toBe(before);
     expect(after).toContain('الصيدلة');
   });
+
+  it('opens on the dark mode like the reference, and the header switches it for real', () => {
+    localStorage.clear();
+    document.documentElement.removeAttribute('data-theme');
+    TestBed.inject(Api).me.set(null);
+    const { el, f } = mount();
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    const mode = el.querySelector('#land-mode') as HTMLButtonElement;
+    expect(mode).toBeTruthy();
+    mode.click(); f.detectChanges();
+    expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+    expect(localStorage.getItem('nb.mode')).toBe('light');
+    mode.click(); f.detectChanges();
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+  });
+
+  it('keeps a visitor who already chose a mode, and has a language button next to the mode button', () => {
+    localStorage.clear();
+    localStorage.setItem('nb.mode', 'light');
+    document.documentElement.removeAttribute('data-theme');
+    TestBed.inject(Api).me.set(null);
+    const { el } = mount();
+    expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+    expect(el.querySelector('#land-lang')).toBeTruthy();
+    localStorage.clear();
+  });
 });

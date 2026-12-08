@@ -1,4 +1,5 @@
 import { Component, OnInit, inject, input, signal } from '@angular/core';
+import { Prefs } from '../i18n';
 import { Router, RouterLink } from '@angular/router';
 import { Api } from '../api';
 import { Logo } from '../logo';
@@ -49,6 +50,22 @@ interface Faq { q: string; a: string }
           <a href="#what">مش شات وخلاص</a>
           <a href="#faq">أسئلة</a>
         </nav>
+        <div class="prefs">
+          <button class="icon" id="land-lang" type="button" (click)="prefs.toggleLang()"
+                  [attr.aria-label]="prefs.lang() === 'ar' ? 'Switch to English' : 'التبديل للعربية'"
+                  [attr.title]="prefs.lang() === 'ar' ? 'English' : 'العربية'">
+            <span class="small">{{ prefs.lang() === 'ar' ? 'EN' : 'ع' }}</span>
+          </button>
+          <button class="icon" id="land-mode" type="button" (click)="prefs.switchMode($event)"
+                  [attr.aria-label]="prefs.mode() === 'dark' ? 'الوضع النهاري' : 'الوضع الليلي'"
+                  [attr.title]="prefs.mode() === 'dark' ? 'نهار' : 'ليل'">
+            @if (prefs.mode() === 'dark') {
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.6 1.6M17.4 17.4L19 19M19 5l-1.6 1.6M6.6 17.4L5 19"/></svg>
+            } @else {
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+            }
+          </button>
+        </div>
         <div class="nav-cta">
           <a class="btn ghost small" id="have" routerLink="/login">عندي حساب</a>
           <a class="btn teal small" id="start" routerLink="/signup">ابدأ مذاكرة</a>
@@ -199,9 +216,14 @@ interface Faq { q: string; a: string }
   styles: [`
     :host{display:block}
     /* ألوان المرجع نفسه (اتسحبت من الصورة بالـsampling): غامق مزرق + ذهبي، والكريمي بقى للقسم الفاتح بس. */
-    .land{--bg:#0C1220;--surface:#141B29;--surface2:#10192A;--hair:rgba(255,255,255,.09);--hair2:rgba(255,255,255,.14);
-      --fg:#EFF0F3;--fg2:#B8BEC9;--mute:#9A9CA2;--gold:#D59E44;--gold2:#BD8C3D;--onGold:#14100A;
+    .land{--bg:#FBF3EC;--surface:#FFFFFF;--surface2:#F6EDE4;--hair:rgba(42,27,36,.12);--hair2:rgba(42,27,36,.2);
+      --fg:#2A1B24;--fg2:#4A3340;--mute:#6B5560;--gold:#A8792A;--gold2:#8B6215;--onGold:#FFF9F0;
+      --cta-bg:linear-gradient(165deg,#FDF6E9,#F5E7CE);
       background:var(--bg);color:var(--fg);overflow-x:hidden}
+    /* ليل: ألوان المرجع نفسها (اتسحبت بالـsampling) */
+    :host-context([data-theme="dark"]) .land{--bg:#0C1220;--surface:#141B29;--surface2:#10192A;--hair:rgba(255,255,255,.09);--hair2:rgba(255,255,255,.14);
+      --fg:#EFF0F3;--fg2:#B8BEC9;--mute:#9A9CA2;--gold:#D59E44;--gold2:#BD8C3D;--onGold:#14100A;
+      --cta-bg:linear-gradient(165deg,#1B1709 0%,#241D0F 55%,#2A2113 100%)}
     .wrap{width:100%;max-width:var(--wrap);margin:0 auto;padding:0 1.1rem}
     h1,h2,h3{margin:0}
     em{font-style:normal;color:var(--gold)}
@@ -209,13 +231,17 @@ interface Faq { q: string; a: string }
     .eyebrow.dark{color:#A87A2A}
 
     /* الشريط العلوي */
-    .nav{position:sticky;top:0;z-index:30;background:rgba(12,18,32,.9);backdrop-filter:blur(12px);border-bottom:1px solid var(--hair)}
+    .nav{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--hair)}
     .row-nav{display:flex;align-items:center;gap:.6rem;min-height:64px}
     .brand{display:inline-flex;align-items:center;gap:.45rem;font-weight:800;color:var(--fg);text-decoration:none;font-size:var(--fs-3)}
     .links{display:none;gap:1.2rem;margin-inline-start:1.2rem}
     .links a{color:var(--mute);text-decoration:none;font-size:var(--fs-2);font-weight:600}
     .links a:hover{color:var(--gold)}
-    .nav-cta{display:flex;gap:.45rem;margin-inline-start:auto}
+    .nav-cta{display:flex;gap:.45rem}
+    .prefs{display:flex;gap:.4rem;align-items:center;margin-inline-start:auto}
+    .icon{border:1px solid var(--hair2);background:transparent;color:var(--fg);border-radius:12px;min-width:38px;height:38px;padding:0 .5rem;cursor:pointer;font:inherit;font-size:var(--fs-2);display:inline-flex;align-items:center;justify-content:center;flex:none}
+    .icon:hover{border-color:var(--gold);color:var(--gold)}
+    @media (min-width:900px){.nav-cta{margin-inline-start:.4rem}}
     .nav-cta .btn{text-decoration:none}
 
     /* الأزرار: الذهبي هو الإجراء الأساسي */
@@ -240,14 +266,14 @@ interface Faq { q: string; a: string }
     .mock-top{display:flex;align-items:center;justify-content:space-between}
     .dots{display:inline-flex;gap:.25rem}
     .dots i{width:.42rem;height:.42rem;border-radius:50%;background:var(--hair2)}
-    .mock-chip{font-size:var(--fs-1);font-weight:700;color:var(--gold);background:rgba(213,158,68,.14);border-radius:var(--r-pill);padding:.15rem .6rem}
-    .wave{display:flex;align-items:center;gap:.18rem;height:3.4rem;padding:.25rem .15rem;border-radius:14px;background:rgba(213,158,68,.08)}
-    .wave i{flex:1;background:rgba(213,158,68,.6);border-radius:var(--r-pill);min-height:6%}
+    .mock-chip{font-size:var(--fs-1);font-weight:700;color:var(--gold);background:color-mix(in srgb,var(--gold) 16%,transparent);border-radius:var(--r-pill);padding:.15rem .6rem}
+    .wave{display:flex;align-items:center;gap:.18rem;height:3.4rem;padding:.25rem .15rem;border-radius:14px;background:color-mix(in srgb,var(--gold) 10%,transparent)}
+    .wave i{flex:1;background:color-mix(in srgb,var(--gold) 70%,transparent);border-radius:var(--r-pill);min-height:6%}
     .mock-rows{display:grid;gap:.5rem}
     .mock-row{display:flex;align-items:center;gap:.5rem;padding:.45rem .55rem;border:1px solid var(--hair);border-radius:12px}
-    .num{width:1.35rem;height:1.35rem;flex:none;display:grid;place-items:center;border-radius:50%;background:rgba(213,158,68,.16);color:var(--gold);font-size:var(--fs-1);font-weight:700}
+    .num{width:1.35rem;height:1.35rem;flex:none;display:grid;place-items:center;border-radius:50%;background:color-mix(in srgb,var(--gold) 18%,transparent);color:var(--gold);font-size:var(--fs-1);font-weight:700}
     .lines{display:grid;gap:.28rem;flex:1}
-    .lines i{display:block;height:.4rem;border-radius:var(--r-pill);background:rgba(255,255,255,.13)}
+    .lines i{display:block;height:.4rem;border-radius:var(--r-pill);background:color-mix(in srgb,var(--fg) 15%,transparent)}
     .lines i:last-child{width:62%}
     .src{font-size:var(--fs-1);color:var(--mute);white-space:nowrap}
     .mock-foot{display:flex;gap:.35rem;flex-wrap:wrap}
@@ -279,19 +305,20 @@ interface Faq { q: string; a: string }
     .fcard nb-ico{color:var(--gold);margin-bottom:.6rem}
     .fcard h3{font-size:var(--fs-3);margin-bottom:.35rem;color:var(--fg)}
     .fcard p{margin:0;color:var(--mute);font-size:var(--fs-2);line-height:1.75}
-    .wide{display:flex;gap:.9rem;align-items:flex-start;margin-top:1rem;background:rgba(213,158,68,.06);border:1px solid rgba(213,158,68,.28);border-radius:20px;padding:1.25rem}
+    .wide{display:flex;gap:.9rem;align-items:flex-start;margin-top:1rem;background:color-mix(in srgb,var(--gold) 8%,transparent);border:1px solid color-mix(in srgb,var(--gold) 32%,transparent);border-radius:20px;padding:1.25rem}
     .wide nb-ico{color:var(--gold);margin-top:.15rem}
     .wide h3{font-size:var(--fs-3);margin-bottom:.35rem;color:var(--fg)}
     .wide p{margin:0;color:var(--fg2);font-size:var(--fs-2);line-height:1.75}
 
     /* القسم الفاتح الوحيد، زي المرجع */
-    .band{background:#EFF0F3;color:#111622;padding:3.2rem 0}
+    .band{background:#F1F2F4;color:#111622;padding:3.2rem 0;border-block:1px solid rgba(17,22,34,.08)}
+    :host-context([data-theme="dark"]) .band{background:#EFF0F3}
     .band-grid{display:grid;gap:1.6rem}
     .band h2{font-size:clamp(1.55rem,5.5vw,2.2rem);line-height:1.28;color:#111622}
     .band-p{margin:.8rem 0 0;color:#4A5361;font-size:var(--fs-2);line-height:1.9;max-width:34rem}
     .band-list{list-style:none;margin:1.1rem 0 0;padding:0;display:grid;gap:.5rem}
     .band-list li{display:flex;align-items:flex-start;gap:.45rem;font-size:var(--fs-2);color:#111622}
-    .band-list nb-ico{color:#BD8C3D;margin-top:.1rem}
+    .band-list nb-ico{color:#A8792A;margin-top:.1rem}
     .quote{margin:0;background:#FFFFFF;border:1px solid rgba(17,22,34,.12);border-radius:20px;padding:1.4rem;box-shadow:0 20px 40px -34px rgba(17,22,34,.6)}
     .quote blockquote{margin:0;font-size:1.06rem;font-weight:700;line-height:1.65;color:#111622}
     .quote figcaption{margin-top:.55rem;font-size:var(--fs-1);color:#4A5361;line-height:1.75}
@@ -316,15 +343,15 @@ interface Faq { q: string; a: string }
 
     /* الختام */
     .end{padding:2rem 0 2.4rem}
-    .cta-card{background:linear-gradient(165deg,#1B1709 0%,#241D0F 55%,#2A2113 100%);border:1px solid rgba(213,158,68,.42);color:var(--fg);border-radius:24px;padding:2rem 1.2rem;text-align:center;display:grid;justify-items:center;gap:.55rem}
+    .cta-card{background:var(--cta-bg);border:1px solid color-mix(in srgb,var(--gold) 45%,transparent);color:var(--fg);border-radius:24px;padding:2rem 1.2rem;text-align:center;display:grid;justify-items:center;gap:.55rem}
     .cta-card h2{font-size:clamp(1.6rem,6vw,2.2rem);color:var(--fg)}
     .cta-card p{margin:0;color:var(--fg2);font-size:var(--fs-2)}
     .cta-card .btn{background:var(--gold);color:var(--onGold);margin-top:.6rem;text-decoration:none;font-weight:800}
     .cta-card .trial{color:var(--mute)}
     .foot{display:grid;gap:.55rem;padding:1.8rem 0 0;text-align:center;justify-items:center}
     .foot-brand{display:inline-flex;align-items:center;gap:.4rem;font-weight:700;font-size:var(--fs-2);color:var(--fg)}
-    .foot-note{margin:0;font-size:var(--fs-1);color:#8A92A0;line-height:1.85;max-width:36rem}
-    .foot-copy{margin:0;font-size:var(--fs-1);color:#8A92A0}
+    .foot-note{margin:0;font-size:var(--fs-1);color:var(--mute);line-height:1.85;max-width:36rem}
+    .foot-copy{margin:0;font-size:var(--fs-1);color:var(--mute)}
 
     /* الحركة */
     @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
@@ -359,6 +386,7 @@ interface Faq { q: string; a: string }
 export class LandingPage implements OnInit {
   private api = inject(Api);
   private router = inject(Router);
+  prefs = inject(Prefs);
 
   pick = signal(0);
   open = signal<number | null>(0);
@@ -409,6 +437,8 @@ export class LandingPage implements OnInit {
   ];
 
   ngOnInit(): void {
+    // اللاندنج بتفتح على الوضع الغامق زي المرجع، بس لو الزائر اختار وضع قبل كده بنحترم اختياره.
+    try { if (!localStorage.getItem('nb.mode')) this.prefs.setMode('dark'); } catch { /* متجر مقفول */ }
     if (this.api.me()) void this.router.navigate(['/الرئيسية']);
   }
 

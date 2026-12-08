@@ -136,3 +136,16 @@ dialog::backdrop{background:rgba(11,15,20,.6)}
 .switch > input[type=checkbox]:focus-visible { outline:2px solid var(--teal); outline-offset:2px; }
 @media (prefers-reduced-motion: reduce) { .switch > input[type=checkbox], .switch > input[type=checkbox]::after { transition:none; } }
 
+
+/* ==========================================================================
+   تبديل الوضع: دائرة بتكبر من مكان الزرار. الصفحة القديمة ثابتة والجديدة هي اللي بتتكشف،
+   فمفيش فلاش أبيض في أي اتجاه، والألوان بتتدرّج ٢٥٠ms لو الـView Transitions مش مدعومة.
+   ========================================================================== */
+html{view-transition-name:root}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+::view-transition-old(root){z-index:1}
+::view-transition-new(root){z-index:2}
+html,body{transition:background-color .25s ease,color .25s ease}
+@media (prefers-reduced-motion:reduce){
+  html,body{transition:none}
+}
