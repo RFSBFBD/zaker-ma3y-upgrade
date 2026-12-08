@@ -35,10 +35,15 @@ def test_bad_tool_output_fails_the_step_closed(db, monkeypatch):
     from sqlalchemy import select
     from app.models import AgentStep
     from app.orchestration.agent import run_goal
-    from conftest import FakeProvider, GOOD_PACK, make_user
-    from tests.test_agent import mk_lecture
+    from conftest import FakeProvider, GOOD_PACK, LECTURE, make_user
     u = make_user(db)
-    lec = mk_lecture(db, u)
+    from app.models import Lecture, Subject
+    sub = Subject(user_id=u.id, name="مادة")
+    db.add(sub)
+    db.flush()
+    lec = Lecture(user_id=u.id, subject_id=sub.id, title="t", source="text", status="processing", transcript=LECTURE)
+    db.add(lec)
+    db.commit()
     real = agent.REGISTRY["segment"]
     monkeypatch.setitem(agent.REGISTRY, "segment", agent.Tool(real.name, real.description, real.kind, lambda c: {"n_segs": 1, "sneaky": "x"}))
     p = FakeProvider(GOOD_PACK)
