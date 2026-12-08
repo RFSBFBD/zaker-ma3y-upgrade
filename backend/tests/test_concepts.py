@@ -191,3 +191,10 @@ def test_the_lecture_page_draws_the_same_topics_the_progress_list_shows(db):
     pack = c.get(f"/api/lectures/{lec.id}").json()["pack"]
     assert [n["label"] for n in pack["map"]["nodes"]] == TOPICS
     assert db.get(type(lec), lec.id).pack["map"]["nodes"] == REAL_NODES     # the stored map is never rewritten
+
+
+def test_a_lecture_with_no_pack_still_returns_no_pack(db):
+    """The page treats a missing pack as "not processed yet"; folding must not turn null into an empty object."""
+    u = make_user(db, phone="01280000016"); lec = mk_lecture(db, u)      # status processing, pack None
+    c, _ = login("01280000016")
+    assert c.get(f"/api/lectures/{lec.id}").json()["pack"] is None

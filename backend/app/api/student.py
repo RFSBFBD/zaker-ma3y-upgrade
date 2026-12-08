@@ -225,9 +225,9 @@ def lecture(lecture_id: int, db: Session = Depends(get_db), user: User = Depends
     from ..orchestration.study import condense_map, segment_transcript, segment_time, keywords
     # The map is drawn as the student studies it: numbered list items folded into their topic, so the picture and the
     # progress list show the same units (the stored map keeps every node, nothing is rewritten here).
-    pack = dict(lec.pack or {})
-    if isinstance(pack.get("map"), dict):
-        pack["map"] = {**pack["map"], "nodes": condense_map(pack["map"].get("nodes") or [], pack["map"].get("root") or "")}
+    pack = lec.pack
+    if isinstance(pack, dict) and isinstance(pack.get("map"), dict):
+        pack = {**pack, "map": {**pack["map"], "nodes": condense_map(pack["map"].get("nodes") or [], pack["map"].get("root") or "")}}
     segs = [{"n": x.n, "text": x.text, "t": segment_time(x.text)} for x in segment_transcript(lec.transcript or "")]
     return {**lecture_card(db, lec), "pack": pack, "transcript": lec.transcript, "segments": segs, "keywords": keywords(lec.transcript or ""),
             "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites or [], "abstained": m.abstained, "source": m.source, "web_sources": m.web_sources or [], "cite_refs": m.cite_refs or [], "cached": bool(m.served_from_cache), "rating": my.get(m.id)}
