@@ -265,7 +265,9 @@ export class HomePage implements OnInit, OnDestroy {
   stopCam() { this.camStream?.getTracks().forEach(t => t.stop()); this.camStream = undefined; this.cam.set(false); this.shots.set([]); }
   async send(file: Blob, name: string, acceptLoss = false) {
     const fd = new FormData();
-    fd.set('subject_id', String(this.subjects()[0].id)); fd.set('title', this.title || name.replace(/\.[^.]+$/, ''));
+    // Only a title the student typed is sent; otherwise the server uses the file's own name, so a title never gets a
+    // subject number or any other prefix glued to it.
+    fd.set('subject_id', String(this.subjects()[0].id)); fd.set('title', this.title);
     fd.set('accept_loss', String(acceptLoss)); fd.set('file', file, name);
     this.err.set(''); this.note.set(''); this.uploading.set(name); this.upPct.set(0); this.attempt.set(0);
     try { const r = await this.api.upload(fd, (p, a) => { this.upPct.set(p); this.attempt.set(a); }); if (r.duplicate) this.note.set(r.duplicate_ar ?? ''); this.title = ''; await this.load(); await this.api.refresh(); }
