@@ -1,0 +1,22 @@
+name: cf-probe
+# Temporary diagnostic: which Cloudflare account does CLOUDFLARE_API_TOKEN belong to, and can it manage R2/Workers?
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: accounts and projects
+        env:
+          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          echo "token-present: ${#T} chars"
+          curl -s -H "Authorization: Bearer $T" https://api.cloudflare.com/client/v4/user/tokens/verify | jq -c '.success, .result.status, (.errors // [])'
+          ACCTS=$(curl -s -H "Authorization: Bearer $T" https://api.cloudflare.com/client/v4/accounts)
+          echo "$ACCTS" | jq -r '.result[]? | "ACCOUNT \(.id) \(.name)"'
+          A=$(echo "$ACCTS" | jq -r '.result[0].id // empty')
+          echo "PROBE-ACCOUNT: $A"
+          if [ -n "$A" ]; then
+            curl -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/accounts/$A/pages/projects" | jq -r '.result[]? | "PAGES \(.name) \(.subdomain)"'
+            curl -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/accounts/$A/r2/buckets" | jq -c '{r2_success:.success, r2_errors:(.errors//[])}'
+          fi
