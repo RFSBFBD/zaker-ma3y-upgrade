@@ -65,12 +65,12 @@ import { MySubjects } from './my-subjects';
     @if (m.access.state === 'locked' && m.access.reason !== 'phone_unverified') {
       <section class="card locked">
         <h2>{{ 'الحساب مقفول' | t:'Account locked' }}</h2>
-        <p>{{ m.access.reason === 'trial_ended' ? ('التجربة خلصت.' | t:'The trial has ended.') : m.access.reason === 'subscription_ended' ? ('الاشتراك خلص.' | t:'The subscription has ended.') : ('الحساب مقفول من الإدارة.' | t:'The account was locked by the admin.') }} {{ 'المحاضرات القديمة لسه موجودة وتقدر تمسحها. لفتح الحساب كلمنا على واتساب.' | t:'Your old lectures are still here and you can delete them. To unlock the account, contact us on WhatsApp.' }}</p>
+        <p>{{ m.access.reason === 'trial_ended' ? ('التجربة خلصت.' | t:'The trial has ended.') : m.access.reason === 'subscription_ended' ? ('الاشتراك خلص.' | t:'The subscription has ended.') : ('الحساب مقفول من الإدارة.' | t:'The account was locked by the admin.') }} {{ 'المحاضرات القديمة لسه موجودة وتقدر تمسحها.' | t:'Your old lectures are still here and you can delete them.' }}</p>
         @if (waPretty(); as num) {
-          <p class="small muted">{{ 'رقم الإدارة على واتساب:' | t:'The admins on WhatsApp:' }} <b dir="ltr">{{ num }}</b></p>
+          <p class="small muted">{{ 'لفتح الحساب كلمنا على واتساب:' | t:'To unlock the account, message us on WhatsApp:' }} <b dir="ltr">{{ num }}</b></p>
           <a class="btn teal" [href]="wa()" target="_blank" rel="noopener">{{ 'افتح واتساب واطلب فتح الحساب' | t:'Open WhatsApp and ask to unlock' }}</a>
         }
-        @else { <p class="small muted">{{ 'رقم التواصل لسه متظبطش من الإدارة — كلّم الإدارة على أي وسيلة تانية.' | t:'The contact number has not been set by the admin yet — reach the admins another way.' }}</p> }
+        @else { <p class="small muted">{{ 'لفتح الحساب كلّم الإدارة على أي وسيلة تانية — رقم التواصل لسه متظبطش من الإدارة.' | t:'To unlock the account, reach the admins another way — the contact number has not been set by the admin yet.' }}</p> }
       </section>
     }
     @if (rem(); as r) {
