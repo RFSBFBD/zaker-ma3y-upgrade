@@ -74,13 +74,13 @@ interface Faq { q: string; a: string }
             <div class="wave">@for (h of wave; track $index) { <i [style.height.%]="h"></i> }</div>
             <div class="mock-rows">
               @for (r of mockRows; track r.n) {
-                <div class="mock-row"><span class="num">{{ r.n }}</span><span class="lines"><i></i><i></i></span><span class="src">مصدرها {{ r.src }}</span></div>
+                <div class="mock-row"><span class="num">{{ r.n }}</span><span class="lines"><i></i><i></i></span><span class="src">{{ r.src }} مصادر</span></div>
               }
             </div>
             <div class="mock-foot"><span class="pill-soft">الملخص جاهز</span><span class="pill-soft">١٢ سؤال</span><span class="pill-soft">٨ بطاقات</span></div>
           </div>
           <div class="bubble">
-            <b>«مش لاقي ده في محاضرتك»</b>
+            <b>مش لاقي ده في محاضرتك</b>
             <span>بنقولها بدل ما نخترع.</span>
           </div>
         </div>
@@ -144,7 +144,7 @@ interface Faq { q: string; a: string }
           </ul>
         </div>
         <figure class="quote" data-reveal>
-          <blockquote>«مش لاقي ده في محاضرتك.»</blockquote>
+          <blockquote>مش لاقي ده في محاضرتك.</blockquote>
           <figcaption>جملة بتظهر بدل إجابة مخترعة. مبدأ في ذاكر معي، مش شهادة من حد.</figcaption>
         </figure>
       </div>
