@@ -1046,6 +1046,25 @@ export class NotebookEditor implements OnInit, OnDestroy {
     };
   }
 
+  /** The live canvas eats pointer events, so moving a selected model needs its own grip. */
+  gripDown(e: PointerEvent, el: NbElement) {
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId);
+    this.sel.set([el.id]);
+    const w = this.toWorld(e);
+    this.drag = { kind: 'move', start: w, view: { ...this.view() }, before: this.elements().filter(x => x.id === el.id).map(x => ({ ...x })) };
+  }
+
+  gripMove(e: PointerEvent) { if (this.drag) this.move(e); }
+
+  gripUp() { if (this.drag) this.up(); }
+
+  /** Which model on the page this is: two models of the same file must not both read "model #1". */
+  modelNo(el: NbElement): number {
+    return this.elements().filter(x => x.type === 'model3d').findIndex(x => x.id === el.id) + 1;
+  }
+
   onStructures(list: string[]) { this.structures.set(list); }
 
   /** The camera is part of the document, but turning the model is not an undoable edit: it saves without a step. */
