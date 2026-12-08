@@ -15,6 +15,10 @@ CHEAP_TASKS = ("summary", "quiz", "flashcards", "concept_map")
 
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal"}
 
+# One line to flip, nothing else changes: when this is False no student content goes to the free tier, and the bulk tasks
+# move to the paid tier with the free one left as a fallback only. Set by the owner's decision, not by the code.
+FREE_TIER_FOR_STUDENT_CONTENT = True
+
 
 def is_local_url(url: str | None) -> bool:
     """A self-hosted model: no public host name, a loopback address, a private range, or a docker-internal name."""
@@ -54,7 +58,8 @@ def recommended(rows) -> dict[str, int | None]:
     ordered = sorted(rows, key=lambda r: (getattr(r, "priority", 100) or 100, r.id))
     free = [r for r in ordered if tier_of(r) == 1]
     paid = [r for r in ordered if tier_of(r) == 2]
-    cheap = (free or paid or [None])[0]
+    cheap_pool = (free or paid) if FREE_TIER_FOR_STUDENT_CONTENT else (paid or free)
+    cheap = (cheap_pool or [None])[0]
     accurate = (paid or free or [None])[0]
     out: dict[str, int | None] = {}
     for t in CHEAP_TASKS:

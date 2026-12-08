@@ -28,3 +28,15 @@ jobs:
             sleep 15
           done
           echo "the service did not answer with 200"; exit 1
+
+      - name: Run any waiting job now
+        # A job the inline path missed (an API restart, an unwritable wake file) starts here within ten minutes
+        # instead of waiting for the worker's 15-minute poll. Skipped while NIBRAS_INTERNAL_KEY is not set.
+        env:
+          KEY: ${{ secrets.NIBRAS_INTERNAL_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "NIBRAS_INTERNAL_KEY is not set: skipping"; exit 0; fi
+          out=$(curl -sS -o /tmp/tick.json -w '%{http_code} %{time_total}' --max-time 110 \
+                -X POST -H "X-Internal-Key: $KEY" https://nibras-api-thpw.onrender.com/api/internal/tick || echo '000 0')
+          echo "tick: http=${out%% *} time=${out##* } body=$(head -c 200 /tmp/tick.json)"
+          case "${out%% *}" in 200|503) exit 0;; *) exit 1;; esac

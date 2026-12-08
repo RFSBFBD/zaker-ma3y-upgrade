@@ -6,7 +6,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from ..models import Job
-from . import wake
+from . import inline, wake
 
 STALE_AFTER = timedelta(minutes=15)
 
@@ -19,6 +19,7 @@ def enqueue(db: Session, type_: str, payload: dict[str, Any], idem_key: str, max
     db.add(job)
     db.flush()
     wake.poke()  # the worker picks it up in about a second without polling the database
+    inline.kick(job.id)  # and this process starts it right away, without waiting for the worker's poll
     return job
 
 

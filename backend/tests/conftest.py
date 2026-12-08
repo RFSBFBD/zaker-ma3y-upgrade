@@ -12,6 +12,12 @@ from app.identity.service import SignupInput, signup
 from app.orchestration.provider import GenResult
 
 
+@pytest.fixture(autouse=True)
+def _no_inline_jobs(monkeypatch):
+    """Jobs must not start background threads inside tests: the queue and the worker are exercised explicitly."""
+    monkeypatch.setenv("MSP_INLINE_JOBS", "0")
+
+
 @pytest.fixture(scope="session")
 def pg_url():
     d = tempfile.mkdtemp()
