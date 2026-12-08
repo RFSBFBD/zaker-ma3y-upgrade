@@ -147,6 +147,17 @@ http.createServer((req, res) => {
       return json({ asset_id: a.id, asset_version: a.version, kind: isModel ? 'model3d' : 'image', interactive: isModel,
         attribution: 'BodyParts3D, CC BY-SA 2.1 Japan', title: isModel ? 'قلب ثلاثي الأبعاد' : 'كلية يمنى', library_id: id });
     }
+    if (p === '/api/atlas/organisms') return json({ items: [{ key: 'human', name_ar: 'الإنسان', name_en: 'Human', domain: 'human', variant_of: null }] });
+    if (p === '/api/atlas/tree') {
+      return json({ organism: { key: 'human', name_ar: 'الإنسان', name_en: 'Human', domain: 'human' },
+        systems: [{ key: 'cardiovascular', name_ar: 'الدوري', name_en: 'Cardiovascular', structures: [
+          { key: 'heart', name_ar: 'القلب', name_en: 'Heart', latin: 'Cor', children: [
+            { key: 'heart.atrium', name_ar: 'الأذين', name_en: 'Atrium', latin: '', children: [] }] }] }] });
+    }
+    if (p === '/api/atlas/anchor') {
+      const key = u.searchParams.get('structure') || '';
+      return json({ key, name_ar: 'الأذين', name_en: 'Atrium', meshes: key === 'heart.atrium' ? ['atrium'] : [] });
+    }
     if (p === '/api/atlas/lookup') {
       const mesh = u.searchParams.get('mesh') || '';
       return json({ structure_id: mesh === 'atrium' ? 'heart.atrium' : null, mesh, name_ar: 'الأذين' });

@@ -283,6 +283,20 @@ export class Api {
       'GET', `/api/stickers${subject ? `?subject=${encodeURIComponent(subject)}` : ''}`);
   }
   useSticker(id: number) { return this.call<NbStickerUse>('POST', `/api/stickers/${id}/use`); }
+  atlasTree(organism = 'human') {
+    return this.call<{ organism: { key: string; name_ar: string; name_en: string; domain: string } | null;
+      systems: { key: string; name_ar: string; name_en: string;
+        structures: { key: string; name_ar: string; name_en: string; latin: string; children: any[] }[] }[] }>(
+      'GET', `/api/atlas/tree?organism=${encodeURIComponent(organism)}`);
+  }
+  atlasOrganisms() {
+    return this.call<{ items: { key: string; name_ar: string; name_en: string; domain: string; variant_of: string | null }[] }>(
+      'GET', '/api/atlas/organisms');
+  }
+  atlasAnchor(structure: string, assetId: number) {
+    return this.call<{ key: string; name_ar: string; name_en: string; meshes: string[] }>(
+      'GET', `/api/atlas/anchor?structure=${encodeURIComponent(structure)}&asset_id=${assetId}`);
+  }
   atlasLookup(assetId: number, mesh: string) {
     return this.call<{ structure_id: string | null; mesh: string; name_ar?: string; name_en?: string }>(
       'GET', `/api/atlas/lookup?asset_id=${assetId}&mesh=${encodeURIComponent(mesh)}`);
@@ -368,14 +382,17 @@ export interface ChatList { active: number; chats: { id: number; title: string; 
 export interface NoteCard { scene?: SceneObj[]; id: number; title: string; body: string; tags?: string[]; lecture_id: number | null; updated_at: string; images: NoteImg[] }
 
 // ---- notebook documents (nibras.notebook/v1), see docs/NOTEBOOK_DOCUMENT_SCHEMA.md ----
-export type NbElementType = 'text' | 'heading' | 'paragraph' | 'list' | 'stroke' | 'highlighter' | 'image' | 'sticker' | 'sticker3d' | 'model3d'
+export type NbElementType = 'text' | 'heading' | 'paragraph' | 'list' | 'stroke' | 'highlighter' | 'image' | 'sticker' | 'sticker3d' | 'model3d' | 'annotation'
   | 'model_scene' | 'arrow' | 'line' | 'shape' | 'table' | 'sticky' | 'card' | 'reference' | 'lecture_excerpt';
 /** Position and size as fractions of the board/page, so a notebook opens the same on any screen. */
 export interface NbGeometry { x: number; y: number; w: number; h: number; rotation?: number; scale?: number }
+export interface NbStructureNote {
+  id: string; text: string; structure_id?: string; mesh?: string; at?: string;
+}
 export interface NbContent {
   text?: string; points?: number[][]; color?: string; width?: number; alpha?: number;
   asset_id?: number; asset_version?: number; camera?: { position?: number[]; target?: number[]; zoom?: number };
-  structure?: string; structure_id?: string; systems?: string[]; hidden?: string[]; isolated?: string[]; meta?: Record<string, string | number | boolean>;
+  structure?: string; structure_id?: string; systems?: string[]; annotations?: NbStructureNote[]; hidden?: string[]; isolated?: string[]; meta?: Record<string, string | number | boolean>;
 }
 export interface NbStyle {
   font_size?: number; font_weight?: number; align?: 'start' | 'center' | 'end' | 'justify';

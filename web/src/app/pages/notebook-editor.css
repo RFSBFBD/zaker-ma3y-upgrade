@@ -144,3 +144,13 @@ button.nbx-ghost { background: transparent; }
 
 .nbx-stickers .nbx-picker-grid { grid-template-columns: repeat(2, 1fr); }
 .nbx-stickers .nbx-thumb img { height: 88px; object-fit: contain; background: #fff; }
+
+.nbx-atlas { width: 340px; }
+.nbx-atlas-row { display: block; width: 100%; text-align: start; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: #26332f; font-size: 12.5px; cursor: pointer; }
+.nbx-atlas-row:hover { background: #efe9dd; }
+.nbx-atlas-row.on { background: #1f5fa8; color: #fff; }
+.nbx-atlas-row small { opacity: .65; font-size: 10px; }
+
+.nbx-cta { position: absolute; z-index: 4; display: flex; gap: 6px; justify-content: center; padding: 0 6px 6px; pointer-events: none; }
+.nbx-cta button { pointer-events: auto; padding: 4px 10px; border-radius: 8px; border: 1px solid #1F5FA8; background: #fff; color: #1F5FA8; font-size: 11px; font-weight: 600; cursor: pointer; box-shadow: 0 6px 14px -8px rgba(0,0,0,.5); }
+.nbx-cta button.nbx-cta-live { background: #1F5FA8; color: #fff; }

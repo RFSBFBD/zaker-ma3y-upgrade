@@ -51,14 +51,14 @@ ElementType = Literal[
     "image", "sticker", "sticker3d",
     "model3d", "model_scene",
     "arrow", "line", "shape",
-    "table", "sticky", "card",
+    "table", "sticky", "card", "annotation",
     "reference", "lecture_excerpt",
 ]
 ELEMENT_TYPES: tuple[str, ...] = ElementType.__args__  # type: ignore[attr-defined]
 
 # Which element types must carry what. Anything not listed here is refused at validation time, so
 # a client cannot invent a type the server will happily store and no other client can read.
-_TEXTUAL = {"text", "heading", "paragraph", "list", "sticky", "card", "table", "reference", "lecture_excerpt"}
+_TEXTUAL = {"text", "heading", "paragraph", "list", "sticky", "card", "table", "reference", "lecture_excerpt", "annotation"}
 _STROKED = {"stroke", "highlighter", "arrow", "line"}
 _IMAGED = {"image", "sticker"}
 _MODELLED = {"model3d", "model_scene", "sticker3d"}
@@ -124,6 +124,31 @@ class Camera(BaseModel):
         return v
 
 
+class StructureNote(BaseModel):
+    """One note attached to a structure of a 3D element.
+
+    `structure_id` is the atlas key and is what survives a model upgrade. `mesh` is the raw mesh name the model
+    reported, kept so a note stays readable on a model the atlas does not cover yet. Both may be present; the key
+    wins when the atlas can resolve it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=_ID.pattern, min_length=1, max_length=40)
+    text: str = Field(min_length=1, max_length=MAX_TEXT)
+    structure_id: str | None = Field(default=None, max_length=80)
+    mesh: str | None = Field(default=None, max_length=80)
+    at: str | None = Field(default=None, max_length=40)
+
+    @field_validator("structure_id")
+    @classmethod
+    def _key(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,79}", v):
+            raise ValueError("bad_structure_key")
+        return v
+
+
 class Content(BaseModel):
     """Type-specific payload. Optional everywhere, required per type by `Element`."""
 
@@ -141,6 +166,7 @@ class Content(BaseModel):
     systems: list[str] | None = Field(default=None, max_length=40)      # visible systems
     hidden: list[str] | None = Field(default=None, max_length=400)
     isolated: list[str] | None = Field(default=None, max_length=40)
+    annotations: list[StructureNote] | None = Field(default=None, max_length=200)  # notes pinned to structures
     meta: dict[str, str | int | float | bool] | None = None             # small scalars only
 
     @field_validator("text")
@@ -450,11 +476,12 @@ def asset_refs(doc: NotebookDocument) -> dict[str, set[int]]:
     for e in doc.iter_elements():
         for r in e.refs:
             out[r.kind].add(r.id)
-        if e.type in _MODELLED and e.content.asset_id:
-            out["library_asset"].add(e.content.asset_id)
-        # An element that pins one of the student's own uploads declares it with an `upload` ref.
+        # An element that pins one of the student's own uploads declares it with an `upload` ref, and that is what
+        # decides the class: a model element pointing at my own upload must not be checked as a library item.
         if e.content.asset_id and any(r.kind == "upload" for r in e.refs):
             out["upload"].add(e.content.asset_id)
+        elif e.type in _MODELLED and e.content.asset_id:
+            out["library_asset"].add(e.content.asset_id)
     return out
 
 

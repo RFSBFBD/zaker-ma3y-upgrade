@@ -329,3 +329,17 @@ New tests in `tests/test_notebook_engine.py`:
 
 Both sticker types keep their asset reference in `refs` (kind `upload`), which is what the missing-asset check and
 the asset pins read, exactly like images and models.
+
+### Annotations in the document
+
+| Field | Where | Rule |
+| --- | --- | --- |
+| type `annotation` | element | a note pinned to a page region; `content.text` is required and is what the note says |
+| `content.annotations[]` | model elements | notes on structures, up to 200 per element |
+| `annotations[].id` | note | unique id, same id shape as elements |
+| `annotations[].text` | note | required, non-empty |
+| `annotations[].structure_id` | note | the atlas key, same shape rule as `content.structure_id`; refused otherwise |
+| `annotations[].mesh` | note | the raw mesh name the note was made on, the fallback when the atlas cannot resolve the key |
+
+A note with only a mesh name is valid on purpose: it is what a model that the atlas does not cover produces, and
+refusing it would mean a student cannot annotate a model until an admin imports an atlas for it.

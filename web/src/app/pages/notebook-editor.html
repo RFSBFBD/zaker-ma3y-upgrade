@@ -69,6 +69,9 @@
       <button type="button" [class.on]="pickerOpen()" (click)="openPicker()" [title]="'صورة' | t:'Image'">🖼</button>
       <button type="button" [class.on]="stickersOpen()" (click)="toggleStickers()"
               [title]="'مكتبة الستيكرز' | t:'Sticker library'">🧩</button>
+      <button type="button" (click)="addAnnotation()" [title]="'تعليق على صفحة' | t:'Note on the page'">📍</button>
+      <button type="button" [class.on]="atlasOpen()" (click)="toggleAtlas()"
+              [title]="'الأطلس' | t:'Atlas'">🗺</button>
       <button type="button" [class.on]="tool() === 'arrow'" (click)="setTool('arrow')" [title]="'سهم · A' | t:'Arrow · A'">↗</button>
       <button type="button" [class.on]="tool() === 'line'" (click)="setTool('line')" [title]="'خط · L' | t:'Line · L'">╱</button>
       <button type="button" [class.on]="tool() === 'rect'" (click)="setTool('rect')" [title]="'مستطيل · R' | t:'Rectangle · R'">▭</button>
@@ -155,13 +158,24 @@
                 <text [attr.x]="rectOf(el).x + rectOf(el).w - 12" [attr.y]="rectOf(el).y + 52" text-anchor="end"
                       fill="#7C8B87" font-size="11" direction="ltr">asset {{ el.content.asset_id }} · v{{ el.content.asset_version }}</text>
                 <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + 72" fill="#5C6F6A" font-size="12">
-                  {{ el.content.structure || ('مفيش تركيب مختار' | t:'no structure picked') }}
+                  {{ el.content.structure || ('مفيش تكوين مختار' | t:'no composition picked') }}
                 </text>
                 <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + 90" fill="#7C8B87" font-size="11" direction="ltr">
                   {{ 'كاميرا' | t:'camera' }}: {{ cameraLabel(el) }}{{ isFrozen(el) ? ' · ' + ('مثبّت' | t:'frozen') : '' }}
                 </text>
                 <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + rectOf(el).h - 12" fill="#7C8B87" font-size="11">
-                  {{ 'دوس عليه تشوفه حيّ' | t:'select it to see it live' }}
+                  {{ 'دوس عليه تشوفه حيّ' | t:'select it to see it live' }} · {{ 'تعليقات' | t:'notes' }}: {{ noteCount(el) }}
+                </text>
+              }
+              @case ('annotation') {
+                <rect [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w"
+                      [attr.height]="rectOf(el).h" rx="8" fill="#FFF7DC" stroke="#E0B34A" stroke-width="1.2" />
+                <circle [attr.cx]="rectOf(el).x + 10" [attr.cy]="rectOf(el).y + 10" r="4" fill="#B4761B" />
+                <text [attr.x]="rectOf(el).x + 20" [attr.y]="rectOf(el).y + 18" fill="#5A3E12" font-size="11" font-weight="700">
+                  {{ 'تعليق' | t:'note' }}
+                </text>
+                <text [attr.x]="rectOf(el).x + 10" [attr.y]="rectOf(el).y + 38" fill="#3E2C0C" font-size="12">
+                  {{ noteLine(el) }}
                 </text>
               }
               @case ('sticker') {
@@ -183,13 +197,13 @@
                   {{ 'ستيكر 3D ثابت' | t:'static 3D sticker' }}
                 </text>
                 <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + 52" fill="#26332F" font-size="14" font-weight="700">
-                  {{ el.content.structure_id || el.content.structure || ('مفيش تركيب مختار' | t:'no structure picked') }}
+                  {{ el.content.structure_id || el.content.structure || ('مفيش تكوين مختار' | t:'no composition picked') }}
                 </text>
                 <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + 70" fill="#7C8B87" font-size="10" direction="ltr">
                   {{ cameraLabel(el) }}
                 </text>
                 <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + rectOf(el).h - 10" fill="#9AA6A2" font-size="9">
-                  {{ shortCredit(el) }}
+                  {{ shortCredit(el) }} · {{ 'تعليقات' | t:'notes' }}: {{ noteCount(el) }}
                 </text>
               }
               @case ('image') {
@@ -273,6 +287,30 @@
           }
         }
       </svg>
+      @if (atlasOpen()) {
+        <div class="nbx-picker nbx-atlas">
+          <div class="nbx-picker-head">
+            <b>{{ 'الأطلس' | t:'Atlas' }}</b>
+            <button type="button" (click)="atlasOpen.set(false)" aria-label="close">✕</button>
+          </div>
+          <div class="nbx-cats">
+            @for (o of atlasOrgs(); track o.key) {
+              <button type="button" [class.on]="atlasOrg() === o.key" (click)="loadAtlas(o.key)">{{ o.name_ar }}</button>
+            }
+          </div>
+          @if (!atlasRows().length) {
+            <p class="nbx-hint-line">{{ 'الأطلس فاضي لسه. مفيش محتوى تشريحي متحمّل، والمحتوى لازم رخصة ومراجعة قبل ما يتحط. لحد ساعتها اللي بتختاره هو اسم التركيب اللي المجسم نفسه بيقوله.' | t:'The atlas is empty: no anatomical content is loaded, and it needs a licence and a review first. Until then you pick the structure name the model itself reports.' }}</p>
+          } @else {
+            @for (r of atlasRows(); track r.key) {
+              <button type="button" class="nbx-atlas-row" [style.padding-inline-start.px]="8 + r.depth * 14"
+                      [class.on]="single()?.content?.structure_id === r.key" (click)="pickAtlasStructure(r.key)">
+                {{ r.name_ar }} <small dir="ltr">{{ r.key }}</small>
+              </button>
+            }
+          }
+          <p class="nbx-hint-line">{{ 'اختار مجسم الأول، بعدين اختار التركيب من هنا: بيتحفظ بمفتاحه في الأطلس.' | t:'Select a model first, then pick a structure here: it is stored with its atlas key.' }}</p>
+        </div>
+      }
       @if (stickersOpen()) {
         <div class="nbx-picker nbx-stickers">
           <div class="nbx-picker-head">
@@ -323,6 +361,16 @@
           </div>
         </div>
       }
+      @for (el of modelled(); track el.id) {
+        @if (!isSelected(el)) {
+          @if (overlayRect(el); as r) {
+            <div class="nbx-cta" [style.left.px]="r.left" [style.top.px]="r.top + r.height - 30" [style.width.px]="r.width">
+              <button type="button" class="nbx-cta-live" (click)="openLive(el.id)">{{ 'شوفه حيّ' | t:'See it live' }}</button>
+              <button type="button" (click)="openComposition(el.id)">{{ 'اختار التكوين' | t:'Pick composition' }}</button>
+            </div>
+          }
+        }
+      }
       @if (modelEl(); as mel) {
         @if (overlayRect(mel); as r) {
           <div class="nbx-model" [style.left.px]="r.left" [style.top.px]="r.top"
@@ -355,15 +403,15 @@
         @if (el.type === 'image') {
           <div class="nbx-row"><span>{{ 'الأصل' | t:'Asset' }}</span><b>#{{ el.content.asset_id }} · v{{ el.content.asset_version }}</b></div>
         }
-        @if (el.type === 'model3d') {
+        @if (el.type === 'model3d' || el.type === 'sticker3d') {
           <div class="nbx-row"><span>{{ 'المجسم' | t:'Model' }}</span><b>#{{ el.content.asset_id }} · v{{ el.content.asset_version }}</b></div>
           <div class="nbx-row"><span>{{ 'الكاميرا' | t:'Camera' }}</span><b dir="ltr">{{ cameraLabel(el) }}</b></div>
           <div class="nbx-row nbx-marks">
             <button type="button" [class.on]="isFrozen(el)" (click)="toggleFreeze()">{{ isFrozen(el) ? ('المنظر مثبّت' | t:'View frozen') : ('ثبّت المنظر' | t:'Freeze view') }}</button>
           </div>
-          <h2>{{ 'التركيبات' | t:'Structures' }}</h2>
+          <h2>{{ 'التكوين' | t:'Composition' }}</h2>
           @if (!structures().length) {
-            <p class="nbx-muted">{{ 'اختار المجسم على البورد عشان تظهر تركيباته.' | t:'Select the model on the board to list its structures.' }}</p>
+            <p class="nbx-muted">{{ 'اختار المجسم على البورد عشان يظهر تكوينه.' | t:'Select the model on the board to list its composition.' }}</p>
           }
           @for (s of structures(); track s) {
             <div class="nbx-row">
@@ -371,12 +419,27 @@
               <button type="button" (click)="toggleHiddenMesh(s)">{{ isHidden(el, s) ? ('إظهار' | t:'Show') : ('إخفاء' | t:'Hide') }}</button>
             </div>
           }
+          <h2>{{ 'تعليقات على التركيب' | t:'Notes on the structure' }}</h2>
+          @if (el.content.structure_id) {
+            <p class="nbx-muted">{{ 'مربوط بالأطلس:' | t:'Anchored to the atlas:' }} <b dir="ltr">{{ el.content.structure_id }}</b></p>
+          }
+          @for (n of el.content.annotations ?? []; track n.id) {
+            <div class="nbx-row">
+              <span>{{ n.text }}</span>
+              <button type="button" (click)="removeStructureNote(n.id)" [title]="'امسح التعليق' | t:'Delete note'">✕</button>
+            </div>
+          }
+          <div class="nbx-row">
+            <input [value]="noteDraft()" (input)="noteDraft.set($any($event.target).value)"
+                   [attr.placeholder]="'اكتب تعليق على التركيب' | t:'Note on the structure'" />
+            <button type="button" (click)="addStructureNote()">{{ 'أضف' | t:'Add' }}</button>
+          </div>
         }
         <label class="nbx-row">
           <span>{{ 'دوران' | t:'Rotation' }}</span>
           <input type="range" min="0" max="359" [value]="el.geometry.rotation || 0" (change)="setRotation(+$any($event.target).value)" />
         </label>
-        @if (el.type === 'text' || el.type === 'sticky') {
+        @if (el.type === 'text' || el.type === 'sticky' || el.type === 'annotation') {
           <textarea id="nb-text" rows="5" [value]="el.content.text || ''" (focus)="snapshotText()"
                     (input)="liveText($any($event.target).value)" (blur)="commitText()"
                     [attr.placeholder]="'اكتب هنا' | t:'Type here'"></textarea>

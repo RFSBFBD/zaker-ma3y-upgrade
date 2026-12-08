@@ -200,3 +200,37 @@ your own), and no thumbnail generation (tiles load the library preview).
 The 3D viewer stores the raw mesh name a model reported, and the atlas key beside it when the atlas maps that mesh
 in that asset (`GET /api/atlas/lookup`). The card shows the key when there is one and the mesh name otherwise.
 `docs/NOTEBOOK_ATLAS.md` covers the model, the stable key and what is deliberately not built yet.
+
+## Annotations
+
+Two kinds, both stored in the document, so both survive save and reload:
+
+**A note on the page.** The pin button in the tool rail drops an `annotation` element: a note card pinned to a
+region of the page, with its own text. It behaves like any other element (move, resize, delete, undo) and its text
+is edited in the properties panel or by double-clicking it.
+
+**A note on a structure.** With a 3D element selected, pick a structure in the panel (or from the atlas browser),
+type the note and add it. Each note stores:
+
+- `text`, the note itself;
+- `structure_id`, the atlas key, when the atlas knows the structure;
+- `mesh`, the raw mesh name the model reported.
+
+The key is what reattaches the note when the model is replaced; the mesh name is what keeps the note readable on a
+model the atlas does not cover. When a model is upgraded and the mapping changes, the note still resolves through
+its key, and only a note with no key at all depends on the mesh name.
+
+## The atlas browser
+
+The map button opens the atlas: organisms at the top, then every structure of the selected organism, nested, with
+its key beside its name. Picking one applies it to the selected model: the key goes into `structure_id`, and the
+first mesh the atlas maps for this asset goes into `structure`, so the viewer highlights it immediately.
+
+If the atlas has no rows the panel says so plainly, and the composition list falls back to the mesh names the model
+itself reports. That is the same fallback the document has, so nothing here is a dead end while the atlas is empty.
+
+## The static card has buttons
+
+A 3D element that is not selected draws a static card, and the card now carries two buttons: **see it live** and
+**pick composition**. Without them a student had no way to discover that the card becomes interactive, which is a
+discoverability bug, not a styling choice.

@@ -15,7 +15,7 @@ from app.main import app
 from app.models import Notebook, NotebookVersion
 from app.notebook import schema as nbs
 from conftest import make_user
-from test_library import add, login
+from test_library import PNG, add, login
 
 
 def doc(text: str = "قلب", **over) -> dict:
@@ -341,3 +341,63 @@ def test_pages_round_trip_through_the_api_and_keep_their_own_elements(db):
     assert [p["id"] for p in pages] == ["p1", "p2"]
     assert [p["elements"][0]["content"]["text"] for p in pages] == ["صفحة أولى", "صفحة تانية"]
     assert got["document"]["elements"] == []
+
+
+# ---------------------------------------------------------------- annotations
+
+def test_canvas_annotation_round_trips(db):
+    """A note pinned to a region of the page is a document element, not a side table: it saves and reloads with
+    the page it belongs to."""
+    make_user(db, phone="01250000081")
+    c, h = login("01250000081")
+    d = doc()
+    d["elements"].append({"id": "e9", "type": "annotation",
+                          "geometry": {"x": 0.4, "y": 0.4, "w": 0.2, "h": 0.08},
+                          "content": {"text": "هنا بيبدأ الشريان الأورطي"}})
+    r = create(c, h, document=d)
+    assert r.status_code == 201, r.text
+    got = c.get(f"/api/notebooks/{r.json()['id']}", headers=h).json()["document"]["elements"]
+    note = [e for e in got if e["type"] == "annotation"][0]
+    assert note["content"]["text"] == "هنا بيبدأ الشريان الأورطي"
+    assert note["geometry"]["x"] == 0.4
+
+
+def test_structure_annotations_keep_their_key_and_their_mesh(db):
+    """A note on a structure stores the atlas key and the mesh it was made on, so it can be reattached when the
+    model is replaced and still reads on a model the atlas does not cover."""
+    make_user(db, phone="01250000082")
+    c, h = login("01250000082")
+    up = c.post("/api/assets", files={"file": ("p.png", PNG, "image/png")}, headers=h).json()
+    d = doc()
+    d["elements"] = [{
+        "id": "e1", "type": "model3d", "geometry": {"x": 0.2, "y": 0.2, "w": 0.3, "h": 0.3},
+        "content": {"asset_id": up["id"], "asset_version": up["version"], "structure": "atrium", "structure_id": "heart.atrium",
+                    "annotations": [
+                        {"id": "n1", "text": "الأذين الأيمن", "structure_id": "heart.atrium", "mesh": "atrium"},
+                        {"id": "n2", "text": "لسه مش في الأطلس", "mesh": "trabeculae"},
+                    ]},
+        "refs": [{"kind": "upload", "id": up["id"], "version": up["version"]}],
+    }]
+    r = create(c, h, document=d)
+    assert r.status_code == 201, r.text
+    got = c.get(f"/api/notebooks/{r.json()['id']}", headers=h).json()["document"]["elements"][0]
+    notes = got["content"]["annotations"]
+    assert [n["id"] for n in notes] == ["n1", "n2"]
+    assert notes[0]["structure_id"] == "heart.atrium" and notes[0]["mesh"] == "atrium"
+    assert notes[1].get("structure_id") is None and notes[1]["mesh"] == "trabeculae"   # absent, not null: the stored form drops empty fields
+
+
+def test_an_annotation_needs_text_and_a_valid_key(db):
+    make_user(db, phone="01250000083")
+    c, h = login("01250000083")
+    empty = doc()
+    empty["elements"].append({"id": "e9", "type": "annotation", "geometry": {"x": 0.4, "y": 0.4, "w": 0.2, "h": 0.08},
+                              "content": {"text": "  "}})
+    assert create(c, h, document=empty).status_code == 422
+
+    up = c.post("/api/assets", files={"file": ("p.png", PNG, "image/png")}, headers=h).json()
+    bad = doc()
+    bad["elements"] = [{"id": "e1", "type": "model3d", "geometry": {"x": 0.2, "y": 0.2, "w": 0.3, "h": 0.3},
+                        "content": {"asset_id": up["id"], "asset_version": up["version"],
+                                    "annotations": [{"id": "n1", "text": "x", "structure_id": "Heart Atrium"}]}}]
+    assert create(c, h, document=bad).status_code == 422

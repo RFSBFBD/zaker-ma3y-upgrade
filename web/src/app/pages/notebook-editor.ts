@@ -78,6 +78,15 @@ export class NotebookEditor implements OnInit, OnDestroy {
   readonly stickerCats = signal<{ key: string; count: number }[]>([]);
   readonly stickerCat = signal('');
   readonly stickerBusy = signal(false);
+  readonly compositionOpen = signal(false);
+  readonly atlasOpen = signal(false);
+  readonly atlasOrgs = signal<{ key: string; name_ar: string; name_en: string }[]>([]);
+  readonly atlasOrg = signal('human');
+  readonly atlasSystems = signal<{ key: string; name_ar: string; name_en: string;
+    structures: { key: string; name_ar: string; name_en: string; children: any[] }[] }[]>([]);
+  readonly noteDraft = signal('');
+  /** Every 3D element on the page, selected or not: the unselected ones get buttons over their static card. */
+  readonly modelled = computed(() => this.elements().filter(e => e.type === 'model3d' || e.type === 'sticker3d'));
   private dragStickerItem: NbStickerItem | null = null;
   readonly uploading = signal(false);
   readonly structures = signal<string[]>([]);
@@ -741,7 +750,7 @@ export class NotebookEditor implements OnInit, OnDestroy {
     if (!hitId) return;
     const el = this.elements().find(x => x.id === hitId);
     if (!el || el.locked) return;
-    if (el.type === 'text' || el.type === 'sticky') {
+    if (el.type === 'text' || el.type === 'sticky' || el.type === 'annotation') {
       this.sel.set([hitId]);
       this.tool.set('select');
       setTimeout(() => (document.getElementById('nb-text') as HTMLTextAreaElement | null)?.focus(), 0);
@@ -1276,6 +1285,114 @@ export class NotebookEditor implements OnInit, OnDestroy {
     } finally {
       this.stickerBusy.set(false);
     }
+  }
+
+  // ---------------------------------------------------------------- annotations
+
+  /** A note pinned to a region of the page: a document element, so it saves and reloads with the page. */
+  addAnnotation() {
+    const H = this.H();
+    const w = 0.26;
+    const h = Math.min(0.4, (w * W * 0.45) / H);
+    const x = this.clamp01((this.view().x + this.view().w / 2) / W - w / 2);
+    const y = this.clamp01((this.view().y + this.view().h / 2) / H - h / 2);
+    this.addEl('annotation', { x, y, w, h }, { text: 'تعليق جديد' });
+    const list = this.elements();
+    const el = list[list.length - 1];
+    this.tool.set('select');
+    if (el) this.sel.set([el.id]);
+    setTimeout(() => (document.getElementById('nb-text') as HTMLTextAreaElement | null)?.focus(), 60);
+  }
+
+  /** A note on the structure the model has picked. The atlas key is stored beside the mesh name, so the note can be
+   *  reattached when the model is replaced. */
+  addStructureNote() {
+    const one = this.single();
+    const text = this.noteDraft().trim();
+    if (!one || !text) return;
+    const target = one.content.structure_id || one.content.structure;
+    if (!target) { this.error.set('اختار التركيب الأول، بعدين اكتب التعليق.'); return; }
+    const before: NbElement = { ...one, content: { ...one.content, annotations: [...(one.content.annotations ?? [])] } };
+    const note = { id: this.uid(), text, structure_id: one.content.structure_id, mesh: one.content.structure, at: new Date().toISOString() };
+    const notes = [...(one.content.annotations ?? []), note];
+    this.patchEl(before, { ...one, content: { ...one.content, annotations: notes } }, 'annotate');
+    this.noteDraft.set('');
+  }
+
+  removeStructureNote(id: string) {
+    const one = this.single();
+    if (!one) return;
+    const before: NbElement = { ...one, content: { ...one.content, annotations: [...(one.content.annotations ?? [])] } };
+    const notes = (one.content.annotations ?? []).filter(n => n.id !== id);
+    this.patchEl(before, { ...one, content: { ...one.content, annotations: notes } }, 'annotate');
+  }
+
+  isSelected(el: NbElement): boolean { return this.sel().includes(el.id); }
+
+  /** From the static card: open the live view, or open the composition picker for this model. */
+  openLive(id: string) { this.sel.set([id]); this.tool.set('select'); }
+
+  openComposition(id: string) {
+    this.sel.set([id]);
+    this.tool.set('select');
+    this.compositionOpen.set(true);
+  }
+
+  noteCount(el: NbElement): number { return (el.content.annotations ?? []).length; }
+
+  /** The first line of a page note, short enough for the card. */
+  noteLine(el: NbElement): string {
+    const t = String(el.content.text ?? '').split('\n')[0];
+    return t.length > 34 ? t.slice(0, 32) + '…' : t;
+  }
+
+  // ---------------------------------------------------------------- atlas browser
+
+  toggleAtlas() {
+    const next = !this.atlasOpen();
+    this.atlasOpen.set(next);
+    if (next) void this.loadAtlas();
+  }
+
+  async loadAtlas(organism = this.atlasOrg()) {
+    this.atlasOrg.set(organism);
+    try {
+      const [orgs, tree] = await Promise.all([this.api.atlasOrganisms(), this.api.atlasTree(organism)]);
+      this.atlasOrgs.set(orgs.items);
+      this.atlasSystems.set(tree.systems ?? []);
+    } catch (e) {
+      this.error.set(this.msg(e));
+    }
+  }
+
+  /** Flatten the structure tree for the picker, keeping the depth so a child reads under its parent. */
+  atlasRows(): { key: string; name_ar: string; depth: number }[] {
+    const out: { key: string; name_ar: string; depth: number }[] = [];
+    const walk = (rows: any[], depth: number) => {
+      for (const r of rows) {
+        out.push({ key: r.key, name_ar: r.name_ar, depth });
+        walk(r.children ?? [], depth + 1);
+      }
+    };
+    for (const s of this.atlasSystems()) walk(s.structures, 0);
+    return out;
+  }
+
+  /** Picking a structure from the atlas sets the key on the selected model, and the mesh when this model maps it. */
+  async pickAtlasStructure(key: string) {
+    const one = this.single();
+    if (!one) { this.error.set('اختار مجسم على البورد الأول.'); return; }
+    const before: NbElement = { ...one, content: { ...one.content } };
+    let mesh = one.content.structure;
+    const assetId = one.content.asset_id;
+    if (assetId) {
+      try {
+        const a = await this.api.atlasAnchor(key, assetId);
+        if (a.meshes.length) mesh = a.meshes[0];
+      } catch { /* not mapped in this model: the key still applies */ }
+    }
+    this.patchEl(before, { ...one, content: { ...one.content, structure_id: key, structure: mesh } }, 'structure');
+    this.compositionOpen.set(false);
   }
 
   // ---------------------------------------------------------------- 3D models
