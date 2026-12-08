@@ -38,7 +38,17 @@ export const onRequest = async (context) => {
   // their own rate-limit key and get unlimited login attempts.
   const clientIp = context.request.headers.get('cf-connecting-ip') || '';
   headers.delete('x-forwarded-for');
-  if (clientIp) headers.set('x-forwarded-for', clientIp);
+  // A Worker subrequest leaves Cloudflare's own address as the last X-Forwarded-For hop, so the API cannot read
+  // the student's address from it and every student shared one rate-limit bucket. This header is set here and
+  // only here (any client-supplied value is dropped), and the API prefers it when the peer is a known proxy.
+  headers.delete('x-nibras-client-ip');
+  headers.delete('x-nibras-proxy-secret');
+  if (clientIp) {
+    headers.set('x-forwarded-for', clientIp);
+    headers.set('x-nibras-client-ip', clientIp);
+    // Proof for the API that this header came from the bridge and not from the caller.
+    if (context.env.PROXY_SECRET) headers.set('x-nibras-proxy-secret', context.env.PROXY_SECRET);
+  }
 
   const method = context.request.method;
   const hasBody = method !== 'GET' && method !== 'HEAD';

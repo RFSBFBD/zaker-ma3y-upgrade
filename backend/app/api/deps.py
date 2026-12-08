@@ -49,20 +49,31 @@ def client_ip(request: Request) -> str:
 
     Behind Cloudflare -> Render (and behind the bundled nginx locally) the socket peer is a proxy, so every
     IP-based rate limit would be shared by all students: one busy hour of logins locks everybody out and one
-    attacker can trip it. Cloudflare writes CF-Connecting-IP for the original client and our Pages bridge
-    overwrites X-Forwarded-For from it, so both are read only when MSP_TRUST_PROXY is on AND the socket peer is
-    a known proxy network. The peer check is what stops a direct hit on the public Render URL from choosing its
-    own rate-limit key by sending a forged CF-Connecting-IP. Otherwise the socket peer is the answer.
+    attacker can trip it. Our Pages bridge reads Cloudflare's cf-connecting-ip at the edge and sends it as
+    x-nibras-client-ip together with a shared secret (MSP_PROXY_SECRET), and that pair is what the rate limits
+    key on; a caller who cannot produce the secret cannot choose its own key. The older Cloudflare-IP and
+    X-Forwarded-For paths still apply when the socket peer is a known proxy, and otherwise the peer is the
+    answer.
     """
     peer = request.client.host if request.client else ""
-    if get_settings().trust_proxy and peer and _peer_is_proxy(peer):
-        cf = (request.headers.get("cf-connecting-ip") or "").strip()
-        if cf:
-            return cf[:64]
-        xff = request.headers.get("x-forwarded-for", "")
-        last = xff.split(",")[-1].strip()
-        if last:
-            return last[:64]
+    if get_settings().trust_proxy:
+        # The Pages bridge knows the student's address (Cloudflare's cf-connecting-ip at the edge) and proves it is
+        # our bridge with a shared secret. Render's own proxy sits in front of the app, so the socket peer is never
+        # a Cloudflare address and a peer-range check would reject every real request; the secret is what makes the
+        # header unforgeable instead. Without a match the request is treated exactly as before.
+        secret = get_settings().proxy_secret
+        sent = request.headers.get("x-nibras-proxy-secret") or ""
+        bridge = (request.headers.get("x-nibras-client-ip") or "").strip()
+        if secret and bridge and hmac.compare_digest(sent, secret):
+            return bridge[:64]
+        if peer and _peer_is_proxy(peer):
+            cf = (request.headers.get("cf-connecting-ip") or "").strip()
+            if cf:
+                return cf[:64]
+            xff = request.headers.get("x-forwarded-for", "")
+            last = xff.split(",")[-1].strip()
+            if last:
+                return last[:64]
     return peer or "unknown"
 
 

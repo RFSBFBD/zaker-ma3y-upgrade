@@ -9,6 +9,8 @@ class Settings(BaseSettings):
     secure_cookies: bool = False
     # True only when the API is reachable ONLY through the bundled nginx (which overwrites X-Forwarded-For with the real peer).
     trust_proxy: bool = False
+    # Shared secret the Pages bridge sends with the real client IP. Empty => the bridge header is ignored.
+    proxy_secret: str = ""
     # Forwarded client-IP headers are read only when the socket peer is one of these networks. Without that
     # check, anyone who reaches the API directly (the Render URL is public) could send their own
     # CF-Connecting-IP and choose their own rate-limit key, which is the same as having no IP limit.
