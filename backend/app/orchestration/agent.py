@@ -652,6 +652,8 @@ PLANS: dict[str, list[str]] = {
     "web": ["web_search", "generate_web", "persist_web"],
     "quiz": ["retrieve_concept", "generate_quiz", "verify_quiz", "persist_quiz"],
     "flashcards": ["retrieve_concept", "generate_flashcards", "verify_flashcards", "persist_flashcards"],
+    # medical answers grounded per sentence in the student's content and the approved library (orchestration/sourced.py)
+    "answer_sourced": ["retrieve_sourced", "generate_sourced", "verify_sourced", "persist_sourced"],
 }
 
 
@@ -764,12 +766,17 @@ def _finish_abstain(db: Session, run: AgentRun, user: User, lecture: Lecture | N
         from ..models import LedgerEntry
         for e in db.scalars(select(LedgerEntry).where(LedgerEntry.run_id == run.id, LedgerEntry.kind == "question")):
             e.status = "released"  # an abstained quiz is not charged to the student's question count
-    if run.goal in ("answer", "web") and lecture:
+    if run.goal in ("answer", "web", "answer_sourced") and lecture:
         # The model may have been called and its reservation settled; an abstained answer is not charged
         # to the student's trial question count.
         from ..models import LedgerEntry
         for e in db.scalars(select(LedgerEntry).where(LedgerEntry.run_id == run.id, LedgerEntry.kind == "question")):
             e.status = "released"
+        from ..knowledge.grounding import NO_SUPPORT_TEXT
+        text = WEB_ABSTAIN if run.goal == "web" else (NO_SUPPORT_TEXT if run.goal == "answer_sourced" else ABSTAIN_TEXT)
         db.add(ChatMessage(lecture_id=lecture.id, user_id=user.id, role="user", content=state.get("question", "")))
-        db.add(ChatMessage(lecture_id=lecture.id, user_id=user.id, role="assistant", content=WEB_ABSTAIN if run.goal == "web" else ABSTAIN_TEXT, abstained=True, source="web" if run.goal == "web" else "lecture"))
+        db.add(ChatMessage(lecture_id=lecture.id, user_id=user.id, role="assistant", content=text, abstained=True, source="web" if run.goal == "web" else "lecture"))
     return _finish(db, run, "abstained", a.reason)
+
+
+from . import sourced  # noqa: E402,F401  (registers the medical-knowledge tools used by the answer_sourced plan)

@@ -236,3 +236,50 @@ describe('LecturePage illustrations', () => {
     c.setMode('web'); await c.ask().catch(() => 0); localStorage.removeItem('nb-srcs-5-0');
   });
 });
+
+describe('LecturePage sourced answers (ask-sourced)', () => {
+  beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  const ANSWER = {
+    id: 40, content: 'نص', cites: [1, 2], abstained: false, label: '', dropped: 1,
+    sentences: [{ text: 'الصمام المترالي بين الأذين الأيسر والبطين الأيسر.', refs: [1], support: 0.8 }],
+    sources: [
+      { number: 1, kind: 'lecture', label: 'L3', title: 'محاضرة', page: '', url: '', licence: '', attribution: '', n: 3, lecture_id: 5 },
+      { number: 2, kind: 'source', label: 'K7', title: 'CDC — Valvular disease', page: '12', url: 'https://www.cdc.gov/x', licence: 'CC0 1.0', attribution: 'CDC', n: 7, source_id: 2 },
+    ],
+  };
+
+  it('sends the question to ask-sourced, prints each sentence with its reference number, and links the approved source', async () => {
+    const { f, api, c, el } = await mount();
+    const sp = vi.spyOn(api, 'askSourced').mockResolvedValue(ANSWER as any);
+    const askSpy = vi.spyOn(api, 'ask');
+    c.tab.set('ask'); f.detectChanges();
+    el.querySelector<HTMLButtonElement>('#m-sourced')!.click(); f.detectChanges();
+    expect(c.mode()).toBe('sourced');
+    expect(localStorage.getItem('nb-mode-5-0')).toBe('sourced');
+    c.q = 'الصمام المترالي؟';
+    await c.ask();
+    expect(sp).toHaveBeenCalledWith(5, 'الصمام المترالي؟', expect.anything());
+    expect(askSpy).not.toHaveBeenCalled();
+    f.detectChanges();
+    const box = el.querySelector('.sourced')!;
+    expect(box.textContent).toContain('بين الأذين الأيسر');
+    expect(box.querySelector('button.cite')!.textContent).toContain('1');
+    expect(box.querySelector('[data-ref="2"] a')!.getAttribute('href')).toBe('https://www.cdc.gov/x');
+    expect(box.querySelector('[data-ref="2"]')!.textContent).toContain('CC0 1.0');
+    expect(box.querySelector('[data-ref="1"]')!.textContent).toContain('من محتواك');
+    expect(c.asking()).toBe(false);
+  });
+
+  it('a question nothing supports shows the abstain text and no reference numbers', async () => {
+    const { f, api, c, el } = await mount();
+    vi.spyOn(api, 'askSourced').mockResolvedValue({ id: 41, content: 'مش موجود في المحتوى بتاعك.', cites: [], abstained: true, label: 'مش موجود في المحتوى بتاعك.', sentences: [], sources: [], dropped: 0 } as any);
+    c.setMode('sourced'); c.tab.set('ask'); c.q = 'سؤال مش في المحتوى';
+    await c.ask(); f.detectChanges();
+    const bub = el.querySelectorAll('.bub')[1] as HTMLElement;
+    expect(bub.textContent).toContain('مش موجود في المحتوى');
+    expect(bub.querySelector('.sourced')).toBeNull();
+    expect(bub.querySelector('.askweb')).not.toBeNull();
+  });
+});
