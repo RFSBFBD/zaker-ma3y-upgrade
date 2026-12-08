@@ -53,6 +53,22 @@ describe('KnowledgeAdminPage', () => {
     expect(c.f.text).toBe('');                                          // the text box clears so the next source starts clean
   });
 
+  it('shows ten sources at a time and moves between pages', async () => {
+    const many = Array.from({ length: 23 }, (_, i) => ({ ...DRAFT, id: 100 + i, title: 'source ' + (i + 1) }));
+    const { f, c, el } = setup(many);
+    await c.load(); f.detectChanges();
+    expect(el.querySelectorAll('[data-src]').length).toBe(10);
+    expect(el.querySelector('[data-page-info]')!.textContent).toContain('1 / 3');
+    el.querySelector<HTMLButtonElement>('[data-page-next]')!.click(); f.detectChanges();
+    expect(el.querySelector('[data-page-info]')!.textContent).toContain('2 / 3');
+    expect(el.querySelectorAll('[data-src]').length).toBe(10);
+    c.nextPage(); f.detectChanges();
+    expect(el.querySelectorAll('[data-src]').length).toBe(3);            // the last page holds the remainder
+    expect(el.querySelector<HTMLButtonElement>('[data-page-next]')!.disabled).toBe(true);
+    c.prevPage(); c.prevPage(); f.detectChanges();
+    expect(el.querySelector('[data-page-info]')!.textContent).toContain('1 / 3');
+  });
+
   it('previews the chunks of a source, with its heading and page', async () => {
     const { f, c, el } = setup();
     await c.load();

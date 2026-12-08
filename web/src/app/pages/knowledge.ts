@@ -42,18 +42,23 @@ interface Chunk { n: number; heading: string; page: string; text: string }
 
   <section class="card" style="margin-top:1rem">
     <h2>{{ 'المصادر' | t:'Sources' }}</h2>
-    @for (s of rows(); track s.id) {
+    @if (rows().length > per) { <div class="acts" style="margin:.2rem 0 .4rem">
+      <button class="btn small ghost" data-page-prev [disabled]="page() === 0" (click)="prevPage()">{{ 'السابق' | t:'Previous' }}</button>
+      <span class="small muted" data-page-info>{{ 'صفحة' | t:'Page' }} {{ page() + 1 }} / {{ pages() }} · {{ rows().length }} {{ 'مصدر' | t:'sources' }}</span>
+      <button class="btn small ghost" data-page-next [disabled]="page() + 1 >= pages()" (click)="nextPage()">{{ 'التالي' | t:'Next' }}</button>
+    </div> }
+    @for (s of paged(); track s.id) {
       <div class="row" [attr.data-src]="s.id">
-        <div><b dir="auto">{{ s.title }}</b> <span class="pill" [class.ok]="s.status === 'published'" [attr.data-status]="s.id">{{ statusLabel(s.status) }}</span></div>
-        <div class="small muted"><span dir="ltr" style="white-space:nowrap">{{ s.licence }}</span> · {{ s.chunks }} {{ 'مقطع' | t:'chunks' }} · {{ s.chars }} {{ 'حرف' | t:'chars' }} · <span dir="ltr">{{ s.faculties.join(',') }}</span></div>
-        <div class="small muted" dir="auto">{{ s.attribution }}</div>
+        <div><b dir="auto" style="unicode-bidi:isolate">{{ s.title }}</b> <span class="pill" [class.ok]="s.status === 'published'" [attr.data-status]="s.id">{{ statusLabel(s.status) }}</span></div>
+        <div class="small muted"><bdi dir="ltr" style="white-space:nowrap">{{ s.licence }}</bdi> · {{ s.chunks }} {{ 'مقطع' | t:'chunks' }} · {{ s.chars }} {{ 'حرف' | t:'chars' }} · <bdi dir="ltr">{{ s.faculties.join(',') }}</bdi></div>
+        <div class="small muted" dir="auto" style="unicode-bidi:isolate">{{ s.attribution }}</div>
         <div class="acts">
           @if (s.status !== 'published') { <button class="btn small teal" [attr.data-publish]="s.id" (click)="act(s, 'publish')">{{ 'نشر' | t:'Publish' }}</button> }
           @if (s.status !== 'retired') { <button class="btn small ghost" [attr.data-retire]="s.id" (click)="act(s, 'retire')">{{ 'سحب' | t:'Retire' }}</button> }
           <button class="btn small ghost" [attr.data-preview]="s.id" (click)="preview(s)">{{ 'معاينة المقاطع' | t:'Preview chunks' }}</button>
           @if (s.url) { <a class="small" [href]="s.url" target="_blank" rel="noopener noreferrer" dir="ltr">{{ 'المصدر' | t:'Source' }}</a> }
         </div>
-        @if (open() === s.id) { <div class="small" [attr.data-chunks]="s.id">@for (c of chunks(); track c.n) { <div style="margin:.25rem 0"><span dir="ltr"><b>#{{ c.n }}</b></span>&nbsp;<span class="muted">{{ c.heading }}</span>@if (c.page) { <span class="muted">&nbsp;·&nbsp;{{ 'ص' | t:'p.' }} {{ c.page }}</span> } <div dir="auto">{{ c.text }}</div></div> } @empty { <span class="muted">{{ 'مفيش مقاطع.' | t:'No chunks.' }}</span> }</div> }
+        @if (open() === s.id) { <div class="small" [attr.data-chunks]="s.id">@for (c of chunks(); track c.n) { <div style="margin:.25rem 0"><bdi dir="ltr"><b>#{{ c.n }}</b></bdi>&nbsp;<span class="muted">{{ c.heading }}</span>@if (c.page) { <span class="muted">&nbsp;·&nbsp;{{ 'ص' | t:'p.' }} {{ c.page }}</span> } <div dir="auto">{{ c.text }}</div></div> } @empty { <span class="muted">{{ 'مفيش مقاطع.' | t:'No chunks.' }}</span> }</div> }
       </div>
     } @empty { <p class="muted">{{ 'المكتبة فاضية.' | t:'The library is empty.' }}</p> }
   </section>`,
@@ -61,7 +66,11 @@ interface Chunk { n: number; heading: string; page: string; text: string }
 export class KnowledgeAdminPage implements OnInit {
   private api = inject(Api);
   rows = signal<Src[]>([]); licences = signal<Record<string, string>>({}); msg = signal(''); err = signal('');
-  busy = signal(false); open = signal(0); chunks = signal<Chunk[]>([]);
+  busy = signal(false); open = signal(0); chunks = signal<Chunk[]>([]); page = signal(0); per = 10;
+  pages() { return Math.max(1, Math.ceil(this.rows().length / this.per)); }
+  paged() { const p = Math.min(this.page(), this.pages() - 1); return this.rows().slice(p * this.per, p * this.per + this.per); }
+  prevPage() { this.page.set(Math.max(0, this.page() - 1)); }
+  nextPage() { this.page.set(Math.min(this.pages() - 1, this.page() + 1)); }
   kinds = ['textbook', 'guideline', 'reference', 'paper', 'notes'];
   private static KINDS: Record<string, [string, string]> = { textbook: ['كتاب', 'Textbook'], guideline: ['إرشاد', 'Guideline'], reference: ['مرجع', 'Reference'], paper: ['بحث', 'Paper'], notes: ['ملاحظات', 'Notes'] };
   kindLabel(k: string) { const v = KnowledgeAdminPage.KINDS[k]; return v ? v[0] : k; }
@@ -73,6 +82,7 @@ export class KnowledgeAdminPage implements OnInit {
     try {
       const r = await this.api.admin<{ sources: Src[]; licences: Record<string, string> }>('GET', '/knowledge/sources');
       this.rows.set(r.sources); this.licences.set(r.licences);
+      if (this.page() > this.pages() - 1) this.page.set(this.pages() - 1);
     } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
   }
   private fac() { const v = this.f.faculties.split(',').map(x => x.trim()).filter(Boolean); return v.length ? v : ['*']; }
