@@ -319,7 +319,7 @@ def message_feedback(message_id: int, body: FeedbackBody, db: Session = Depends(
     if body.rating not in ("up", "down") or body.reason not in ("", "wrong", "unclear"):
         raise HTTPException(422, "bad_feedback")
     m = db.get(ChatMessage, message_id)
-    if not m or m.user_id != user.id or m.role != "assistant" or m.abstained or m.source not in ("lecture", "web"):
+    if not m or m.user_id != user.id or m.role != "assistant" or m.abstained or m.source not in ("lecture", "web", "kb"):
         raise HTTPException(404, "not_found")
     fb = db.scalar(select(QaFeedback).where(QaFeedback.message_id == m.id, QaFeedback.user_id == user.id))
     if fb:
