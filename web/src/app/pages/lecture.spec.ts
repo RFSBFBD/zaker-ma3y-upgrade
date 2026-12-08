@@ -221,3 +221,52 @@ describe('LecturePage illustrations', () => {
     c.setMode('web'); await c.ask().catch(() => 0); localStorage.removeItem('nb-srcs-5-0');
   });
 });
+
+describe('LecturePage sourced answers', () => {
+  beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
+  afterEach(() => vi.restoreAllMocks());
+
+  const ANSWER = {
+    id: 77, content: 'جملة أولى. جملة تانية.', cites: [1], abstained: false, label: 'مصادر معتمدة', dropped: 1,
+    sentences: [{ text: 'جملة أولى.', refs: [1], support: 2 }, { text: 'جملة تانية.', refs: [2], support: 1 }],
+    sources: [
+      { number: 1, kind: 'lecture', label: 'محاضرتك', title: 'محاضرة 1', page: '', url: '', licence: '', attribution: '', n: 4, lecture_id: 5 },
+      { number: 2, kind: 'source', label: 'مرجع', title: 'Harrison', page: 'p12', url: 'https://example.org/x', licence: 'CC BY', attribution: 'WHO', n: null },
+    ],
+  };
+
+  it('the sourced mode asks through ask-sourced and prints one reference number per sentence', async () => {
+    const { f, api, c, el } = await mount();
+    const sp = vi.spyOn(api, 'askSourced').mockResolvedValue(ANSWER as any);
+    c.mode.set('sourced'); c.tab.set('ask'); c.q = 'إيه التشخيص؟';
+    await c.ask(); f.detectChanges();
+    expect(sp).toHaveBeenCalledWith(5, 'إيه التشخيص؟', expect.anything());
+    const ai = c.msgs().filter(m => m.role !== 'user');
+    expect(ai.length).toBe(1);
+    expect(ai[0].sentences?.length).toBe(2);
+    expect(el.textContent || '').toContain('جملة أولى.');
+    const paras = el.querySelectorAll('.sourced p');
+    expect(paras.length).toBe(2);
+    expect(paras[0].querySelectorAll('.cite').length).toBe(1);
+    expect(paras[1].querySelectorAll('.cite').length).toBe(1);
+    expect(paras[0].textContent).toContain('جملة أولى.');
+    expect((el.querySelectorAll('.sourced .cite')[0].textContent || '')).toContain('1');
+    expect(c.asking()).toBe(false);
+  });
+
+  it('clicking a reference opens your own lecture passage, and the original page for an approved source', async () => {
+    const { api, c } = await mount();
+    vi.spyOn(api, 'askSourced').mockResolvedValue(ANSWER as any);
+    c.mode.set('sourced'); c.q = 'س';
+    await c.ask();
+    const ai = c.msgs().filter(m => m.role !== 'user')[0];
+    const seg = vi.spyOn(c, 'segRef').mockResolvedValue(undefined as any);
+    const open = vi.spyOn(window, 'open').mockReturnValue(null as any);
+    c.openRef(ai, 1);
+    expect(seg).toHaveBeenCalledWith({ lecture_id: 5, n: 4, title: 'محاضرة 1' });
+    c.openRef(ai, 2);
+    expect(open).toHaveBeenCalledWith('https://example.org/x', '_blank', 'noopener');
+    c.openRef(ai, 99);
+    expect(seg).toHaveBeenCalledTimes(1);
+  });
+});
