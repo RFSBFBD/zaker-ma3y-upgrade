@@ -74,6 +74,11 @@ def signup(body: SignupBody, request: Request, response: Response, db: Session =
     if not rate_limit(db, f"signup:{client_ip(request)}", 10, 3600):
         db.commit()
         raise HTTPException(429, "rate_limited")
+    # Circuit breaker: a flood from rotating addresses defeats a per-IP cap (each address gets its own 10), so the
+    # endpoint as a whole also has a ceiling. 300/hour is far above real launch traffic and stops a botnet here.
+    if not rate_limit(db, "signup:global", 300, 3600):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
     try:
         user = ident.signup(db, ident.SignupInput(body.name, body.phone, body.password, body.faculty_id, body.faculty_other, body.level, body.stage))
     except ident.SignupError as e:
