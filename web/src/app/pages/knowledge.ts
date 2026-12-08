@@ -28,7 +28,7 @@ interface Chunk { n: number; heading: string; page: string; text: string }
       <label>{{ 'السنة' | t:'Year' }}<input type="number" [(ngModel)]="f.year" name="year" data-f="year"></label>
       <label>{{ 'الترخيص' | t:'Licence' }}<select [(ngModel)]="f.licence" name="licence" data-f="licence">@for (l of licenceKeys(); track l) { <option [value]="l">{{ licences()[l] }}</option> }</select></label>
       <label>{{ 'اللغة' | t:'Language' }}<select [(ngModel)]="f.language" name="language" data-f="language"><option value="ar">العربية</option><option value="en">English</option></select></label>
-      <label>{{ 'النوع' | t:'Kind' }}<select [(ngModel)]="f.kind" name="kind" data-f="kind">@for (k of kinds; track k) { <option [value]="k">{{ k }}</option> }</select></label>
+      <label>{{ 'النوع' | t:'Kind' }}<select [(ngModel)]="f.kind" name="kind" data-f="kind">@for (k of kinds; track k) { <option [value]="k">{{ kindLabel(k) }}</option> }</select></label>
       <label>{{ 'الكليات (فاصلة، أو * للكل)' | t:'Faculties (comma, or * for all)' }}<input [(ngModel)]="f.faculties" name="faculties" data-f="faculties" dir="ltr"></label>
     </div>
     <label style="margin-top:.5rem">{{ 'لينك https للمصدر' | t:'https link to the source' }}<input [(ngModel)]="f.url" name="url" data-f="url" dir="ltr" placeholder="https://"></label>
@@ -44,8 +44,8 @@ interface Chunk { n: number; heading: string; page: string; text: string }
     <h2>{{ 'المصادر' | t:'Sources' }}</h2>
     @for (s of rows(); track s.id) {
       <div class="row" [attr.data-src]="s.id">
-        <div><b dir="auto">{{ s.title }}</b> <span class="pill" [class.ok]="s.status === 'published'" [attr.data-status]="s.id">{{ s.status }}</span>
-          <span class="small muted" dir="ltr">{{ s.licence }} · {{ s.chunks }} chunks · {{ s.chars }} chars · {{ s.faculties.join(',') }}</span></div>
+        <div><b dir="auto">{{ s.title }}</b> <span class="pill" [class.ok]="s.status === 'published'" [attr.data-status]="s.id">{{ statusLabel(s.status) }}</span></div>
+        <div class="small muted"><span dir="ltr" style="white-space:nowrap">{{ s.licence }}</span> · {{ s.chunks }} {{ 'مقطع' | t:'chunks' }} · {{ s.chars }} {{ 'حرف' | t:'chars' }} · <span dir="ltr">{{ s.faculties.join(',') }}</span></div>
         <div class="small muted" dir="auto">{{ s.attribution }}</div>
         <div class="acts">
           @if (s.status !== 'published') { <button class="btn small teal" [attr.data-publish]="s.id" (click)="act(s, 'publish')">{{ 'نشر' | t:'Publish' }}</button> }
@@ -53,7 +53,7 @@ interface Chunk { n: number; heading: string; page: string; text: string }
           <button class="btn small ghost" [attr.data-preview]="s.id" (click)="preview(s)">{{ 'معاينة المقاطع' | t:'Preview chunks' }}</button>
           @if (s.url) { <a class="small" [href]="s.url" target="_blank" rel="noopener noreferrer" dir="ltr">{{ 'المصدر' | t:'Source' }}</a> }
         </div>
-        @if (open() === s.id) { <div class="small" [attr.data-chunks]="s.id">@for (c of chunks(); track c.n) { <div style="margin:.25rem 0"><b>#{{ c.n }}</b> <span class="muted">{{ c.heading }}</span>@if (c.page) { <span class="muted"> · {{ 'ص' | t:'p.' }} {{ c.page }}</span> } <div dir="auto">{{ c.text }}</div></div> } @empty { <span class="muted">{{ 'مفيش مقاطع.' | t:'No chunks.' }}</span> }</div> }
+        @if (open() === s.id) { <div class="small" [attr.data-chunks]="s.id">@for (c of chunks(); track c.n) { <div style="margin:.25rem 0"><span dir="ltr"><b>#{{ c.n }}</b></span>&nbsp;<span class="muted">{{ c.heading }}</span>@if (c.page) { <span class="muted">&nbsp;·&nbsp;{{ 'ص' | t:'p.' }} {{ c.page }}</span> } <div dir="auto">{{ c.text }}</div></div> } @empty { <span class="muted">{{ 'مفيش مقاطع.' | t:'No chunks.' }}</span> }</div> }
       </div>
     } @empty { <p class="muted">{{ 'المكتبة فاضية.' | t:'The library is empty.' }}</p> }
   </section>`,
@@ -63,6 +63,9 @@ export class KnowledgeAdminPage implements OnInit {
   rows = signal<Src[]>([]); licences = signal<Record<string, string>>({}); msg = signal(''); err = signal('');
   busy = signal(false); open = signal(0); chunks = signal<Chunk[]>([]);
   kinds = ['textbook', 'guideline', 'reference', 'paper', 'notes'];
+  private static KINDS: Record<string, [string, string]> = { textbook: ['كتاب', 'Textbook'], guideline: ['إرشاد', 'Guideline'], reference: ['مرجع', 'Reference'], paper: ['بحث', 'Paper'], notes: ['ملاحظات', 'Notes'] };
+  kindLabel(k: string) { const v = KnowledgeAdminPage.KINDS[k]; return v ? v[0] : k; }
+  statusLabel(s: string) { return s === 'published' ? 'منشور' : s === 'retired' ? 'مسحوب' : 'مسودة'; }
   f = { title: '', authors: '', publisher: '', year: null as number | null, licence: 'cc-by-4.0', language: 'ar', kind: 'textbook', faculties: '*', url: '', attribution: '', text: '' };
   licenceKeys() { return Object.keys(this.licences()); }
   async ngOnInit() { await this.load(); }

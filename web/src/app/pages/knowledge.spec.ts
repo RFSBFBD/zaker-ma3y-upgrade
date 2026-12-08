@@ -31,7 +31,8 @@ describe('KnowledgeAdminPage', () => {
     const { f, c, el, calls } = setup();
     await c.load(); f.detectChanges();
     expect(el.querySelectorAll('[data-src]').length).toBe(2);
-    expect(el.querySelector('[data-status="7"]')!.textContent).toContain('draft');
+    expect(el.querySelector('[data-status="7"]')!.textContent).toContain('مسودة');
+    expect(el.querySelector('[data-status="8"]')!.textContent).toContain('منشور');
     expect(el.querySelector('[data-publish="7"]')).not.toBeNull();
     expect(el.querySelector('[data-publish="8"]')).toBeNull();          // already published
     el.querySelector<HTMLButtonElement>('[data-publish="7"]')!.click();
