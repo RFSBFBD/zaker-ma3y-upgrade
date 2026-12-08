@@ -142,6 +142,9 @@ class LedgerEntry(Base):
     tokens_in: Mapped[int | None] = mapped_column(Integer, nullable=True)
     tokens_out: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cache_hit: Mapped[bool] = mapped_column(Boolean, default=False)
+    # who asked for this model call: "user" (a question, quiz or explanation the student triggered) or
+    # "background" (processing their lecture: study_pack). The hourly abuse cap counts user calls only.
+    source: Mapped[str] = mapped_column(String(12), default="user")
     created_at: Mapped[datetime] = _ts()
 
 
