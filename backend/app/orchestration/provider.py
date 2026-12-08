@@ -1,5 +1,6 @@
 """The only module that talks to an external model. Everything reaches it through the budget gate."""
 from __future__ import annotations
+import os
 from dataclasses import dataclass
 from typing import Protocol
 from urllib.parse import urlparse
@@ -240,6 +241,63 @@ class OpenAICompatProvider(CloudflareProvider):
         return (tokens_in * self.CEILING[0] + tokens_out * self.CEILING[1]) / 1e6
 
 
+# OpenRouter: one key in the environment and many vendors behind it. The model list is a setting (its order is the
+# fallback order), so changing the model or adding a cheaper one needs no code change. Prices per 1M tokens from
+# https://openrouter.ai/api/v1/models (read 2026-12-08): gpt-oss-120b $0.09/$0.36, gemini-2.5-flash-lite $0.10/$0.40,
+# deepseek-v4-flash $0.09/$0.18. A model that is not in this table uses the conservative ceiling above.
+OPENROUTER_BASE = "https://openrouter.ai/api/v1"
+OPENROUTER_PRICES = {"openai/gpt-oss-120b": (0.09, 0.36), "google/gemini-2.5-flash-lite": (0.10, 0.40),
+                     "deepseek/deepseek-v4-flash": (0.09, 0.18)}
+OPENROUTER_MODELS_DEFAULT = ("openai/gpt-oss-120b", "google/gemini-2.5-flash-lite", "deepseek/deepseek-v4-flash")
+
+
+def openrouter_key() -> str:
+    """The key lives in the environment only (OPENROUTER_API_KEY): never in the DB, a log line or an error string."""
+    return (os.environ.get("OPENROUTER_API_KEY") or "").strip()
+
+
+def openrouter_models_from_env() -> list[str]:
+    raw = (os.environ.get("OPENROUTER_MODELS") or "").strip()
+    return [m.strip() for m in raw.split(",") if m.strip()] or list(OPENROUTER_MODELS_DEFAULT)
+
+
+class OpenRouterProvider(OpenAICompatProvider):
+    """OpenRouter (https://openrouter.ai/docs): an OpenAI-compatible gateway to many vendors behind one key.
+
+    The model list is tried in order when the model itself is the problem: 404 (unknown model), 400 (this model cannot
+    serve the request, for example no JSON mode) or a cut-off answer. A rate limit, a 5xx or a dropped connection is not
+    a model fault and is raised as transient, so the router retries the same model or fails over on its own terms.
+    401/403 stop the whole provider: a rejected key is the same for every model behind it.
+    Unit tests use a MOCKED transport. No real OpenRouter call has been made from this repo yet."""
+    name = "openrouter"
+
+    def __init__(self, api_key: str, models: list[str] | tuple[str, ...], client: httpx.Client | None = None):
+        ms = [m.strip() for m in models if m and m.strip()]
+        if not ms:
+            raise ValueError("model_required")
+        super().__init__(api_key, OPENROUTER_BASE, ms[0], client)
+        self.models, self.model = ms, ms[0]
+
+    def estimate_cost(self, tokens_in: int, tokens_out: int, audio: bool = False) -> float:
+        p_in, p_out = OPENROUTER_PRICES.get(self.model, self.CEILING)
+        return (tokens_in * p_in + tokens_out * p_out) / 1e6
+
+    def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
+        last: Exception | None = None
+        for m in self.models:
+            self.model = m
+            try:
+                return super().generate(system, prompt, json_mode)
+            except TransientProviderError:
+                raise                        # rate limit / 5xx / transport: the same model, and the router decides
+            except ProviderError as e:
+                if str(e) in ("http_401", "http_403"):
+                    raise                    # the key, not the model: another model would be rejected the same way
+                last = e                     # the model itself: try the next one in the list
+        assert last is not None
+        raise last
+
+
 ANTHROPIC_VERSION = "2023-06-01"
 
 
@@ -304,6 +362,8 @@ class ClaudeProvider:
 def get_provider() -> AiProvider | None:
     """None when no key is configured: the app then says 'AI not connected' and fabricates nothing."""
     s = get_settings()
+    if s.ai_provider == "openrouter":
+        return OpenRouterProvider(openrouter_key(), openrouter_models_from_env()) if openrouter_key() else None
     if s.ai_provider == "cloudflare":
         return CloudflareProvider(s.cloudflare_api_token, s.cloudflare_account_id, s.cloudflare_model) if s.cloudflare_api_token and s.cloudflare_account_id else None
     return GeminiProvider(s.gemini_api_key, s.gemini_model) if s.gemini_api_key else None

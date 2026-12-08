@@ -35,6 +35,9 @@ def test_script_and_anchors():
     # English function words and generic labels are not invented terms; a content term the source lacks still abstains.
     assert xcheck.unanchored("الـ INR 2.5 usually مقبول", EN) == []
     assert xcheck.unanchored("الـ INR 2.5 مع Factor Xa", EN) != []
+    # numbers only: the answer flow sends terms to the judge, and an invented figure still stops before it
+    assert xcheck.unanchored("الـ INR 2.5 مع Factor Xa", EN, terms=False) == []
+    assert xcheck.unanchored("الـ INR 3.5 مع Factor Xa", EN, terms=False) == ["3.5"]
 
 
 def test_faithful_cross_language_paraphrase_passes_with_judge(db):
@@ -48,9 +51,12 @@ def test_fabricated_number_abstains_before_judge_call(db):
     assert r.status == "abstained" and p.calls == 1
 
 
-def test_fabricated_term_abstains_before_judge_call(db):
+def test_fabricated_term_is_now_the_judges_call(db):
+    """A Latin term the segments lack used to abstain before the judge. That pre-filter also killed correct Arabic
+    answers that mentioned a real term from another language, so the term check moved to the judge (still fail-closed).
+    Numbers are unaffected: they stay a hard anchor before the judge."""
     r, p, _ = run(db, [ans("الوارفارين بيشتغل على Factor Xa زي Heparin"), JUDGE_OK], key="f3")
-    assert r.status == "abstained" and p.calls == 1
+    assert r.status == "done" and p.calls == 2
 
 
 def test_contradiction_reported_by_judge_abstains(db):
@@ -127,3 +133,10 @@ def test_cross_answer_may_use_a_term_from_another_retrieved_segment(db):
     r, p, _ = run(db, [ans("الوارفارين بيمنع vitamin K epoxide reductase، والهيبارين بيشتغل عن طريق antithrombin", cites=(1,)), JUDGE_OK],
                   q="Warfarin vitamin K heparin antithrombin ايه الفرق؟", key="f4")
     assert r.status == "done" and p.calls == 2
+
+
+
+def test_judge_rejecting_the_term_still_abstains(db):
+    r, p, _ = run(db, [ans("الوارفارين بيمنع vitamin K epoxide reductase وبيأثر على Factor Xa"),
+                       json.dumps({"supported": False, "contradicted": False})], key="f6")
+    assert r.status == "abstained" and p.calls == 2

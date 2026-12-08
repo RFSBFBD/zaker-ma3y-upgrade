@@ -81,7 +81,7 @@ const TASKS: [string, string, string][] = [
     <h3>{{ form.id ? ('تعديل مزود' | t:'Edit provider') : ('إضافة مزود' | t:'Add provider') }}</h3>
     <div class="grid">
       <label>{{ 'الاسم' | t:'Name' }}<input id="pn" [(ngModel)]="form.name" maxlength="60" dir="ltr"></label>
-      <label>{{ 'النوع' | t:'Type' }}<select id="pk" [(ngModel)]="form.kind"><option value="gemini">Gemini</option><option value="cloudflare">Cloudflare Workers AI</option><option value="openai_compat">OpenAI-compatible</option><option value="self_hosted">موديل محلي / self-hosted</option><option value="anthropic">Claude (Anthropic)</option></select></label>
+      <label>{{ 'النوع' | t:'Type' }}<select id="pk" [(ngModel)]="form.kind"><option value="gemini">Gemini</option><option value="cloudflare">Cloudflare Workers AI</option><option value="openai_compat">OpenAI-compatible</option><option value="openrouter">OpenRouter (المفتاح من البيئة)</option><option value="self_hosted">موديل محلي / self-hosted</option><option value="anthropic">Claude (Anthropic)</option></select></label>
       <label>{{ 'الموديل' | t:'Model' }}<input id="pm" [(ngModel)]="form.model" maxlength="100" dir="ltr"></label>
       <label>Base URL<input id="pu" [(ngModel)]="form.base_url" maxlength="200" dir="ltr" [placeholder]="form.kind === 'openai_compat' ? 'https://openrouter.ai/api/v1' : form.kind === 'self_hosted' ? 'http://127.0.0.1:8000/v1' : 'https://'"></label>
       @if (form.kind === 'cloudflare') { <label>Account ID<input id="pa" [(ngModel)]="form.account_id" maxlength="80" dir="ltr"></label> }
