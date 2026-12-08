@@ -56,12 +56,16 @@ def signup(db: Session, i: SignupInput) -> User:
         raise SignupError("اختار الفرقة")
     if i.stage not in STAGES:
         raise SignupError("اختار المرحلة")
+    # Hash before the duplicate check so a duplicate and a new number cost the same work: the signup answer
+    # must not differ in status, body or timing, otherwise the endpoint is still an "is this number
+    # registered?" oracle.
+    pw_hash = hash_password(i.password)
     # The plain duplicate is caught here, before the insert: a full rollback in the race path below would also
     # wipe the rate-limit events this request already wrote, so the per-number cap would never count a repeat.
     if db.scalar(select(User).where(User.phone == phone)) is not None:
         raise SignupError(DUPLICATE_MESSAGE, code="phone_taken")
     tomb = db.scalar(select(User).where(User.phone == tombstone_key(phone), User.role == "deleted"))
-    user = User(name=name, phone=phone, password_hash=hash_password(i.password), faculty_id=i.faculty_id,
+    user = User(name=name, phone=phone, password_hash=pw_hash, faculty_id=i.faculty_id,
                 faculty_other=other if f.free_text_name else None, level=i.level, stage=i.stage)
     if tomb:  # a deleted account for this number existed: its trial/subscription state carries over, never resets
         user.status, user.trial_started_at, user.active_until = tomb.status, tomb.trial_started_at, tomb.active_until

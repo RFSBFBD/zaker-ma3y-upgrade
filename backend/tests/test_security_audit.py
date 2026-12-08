@@ -83,11 +83,11 @@ def test_duplicate_signup_does_not_confirm_the_number(db):
 
     body = dict(name="سارة", phone="01098765001", password="correct horse 9", faculty_id="dentistry", level=2, stage="basic")
     with TestClient(app, base_url="http://testserver") as c:
-        assert c.post("/api/auth/signup", json=body).status_code == 201
-        r = c.post("/api/auth/signup", json={**body, "name": "شخص تاني"})
-    assert r.status_code == 422
-    assert "مسجل قبل كده" not in r.text, "the answer still confirms the number is registered"
-    assert "سجّل دخول" in r.json()["detail"]
+        first = c.post("/api/auth/signup", json=body)
+        second = c.post("/api/auth/signup", json={**body, "name": "شخص تاني"})
+    assert first.status_code == second.status_code == 202, "the status still separates a new number from a registered one"
+    assert first.json() == second.json(), "the body still separates a new number from a registered one"
+    assert "مسجل قبل كده" not in second.text
     assert db.scalar(select(func.count()).select_from(User).where(User.phone == "01098765001")) == 1
     log = db.scalars(select(AuditLog).where(AuditLog.action == "signup_duplicate_attempt")).all()
     assert len(log) == 1 and "01098765001" not in str(log[0].detail), "the audit row keeps a hash, not the number"
@@ -101,4 +101,4 @@ def test_signup_attempts_are_capped_per_number(db):
     body = dict(name="سارة", phone="01098765002", password="correct horse 9", faculty_id="dentistry", level=2, stage="basic")
     with TestClient(app, base_url="http://testserver") as c:
         codes = [c.post("/api/auth/signup", json=body).status_code for _ in range(4)]
-    assert codes[0] == 201 and codes[3] == 429
+    assert codes[0] == 202 and codes[3] == 429

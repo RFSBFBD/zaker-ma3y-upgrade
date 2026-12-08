@@ -19,9 +19,14 @@ def client(db):
 
 
 def signup(client, **kw):
-    r = client.post("/api/auth/signup", json={**SIGNUP, **kw})
-    assert r.status_code == 201, r.text
-    return r.json()
+    """Signup answers 202 with no session for every number (no "is this registered?" oracle), so a test that
+    needs a signed-in student signs up and then logs in."""
+    body = {**SIGNUP, **kw}
+    r = client.post("/api/auth/signup", json=body)
+    assert r.status_code == 202, r.text
+    r2 = client.post("/api/auth/login", json={"phone": body["phone"], "password": body["password"]})
+    assert r2.status_code == 200, r2.text
+    return r2.json()
 
 
 def H(me):
@@ -81,7 +86,8 @@ def test_upload_flow_deletes_original_and_cross_tenant_isolated(client, db):
     assert db.scalar(select(Upload).where(Upload.lecture_id == lid)).original_deleted_at is not None
     # second tenant cannot see or delete
     c2 = TestClient(app)
-    me2 = c2.post("/api/auth/signup", json={**SIGNUP, "phone": "01155550000"}).json()
+    c2.post("/api/auth/signup", json={**SIGNUP, "phone": "01155550000"})
+    me2 = c2.post("/api/auth/login", json={"phone": "01155550000", "password": SIGNUP["password"]}).json()
     assert c2.get(f"/api/lectures/{lid}").status_code == 404
     assert c2.delete(f"/api/lectures/{lid}", headers=H(me2)).status_code == 404
     assert c2.get("/api/lectures").json() == []

@@ -125,8 +125,9 @@ def test_reregistering_after_deletion_does_not_reset_the_trial(db):
     purge_now(db, u.id)
     r = TestClient(app).post("/api/auth/signup", json={"name": "نفس الشخص", "phone": PH, "password": "password123", "faculty_id": "pharmacy", "level": 2, "stage": "basic"},
                              headers={"origin": "http://testserver"})
-    assert r.status_code == 201, r.text
-    assert r.json()["access"]["state"] == "locked" and r.json()["access"]["reason"] == "trial_ended"
+    assert r.status_code == 202, r.text                      # every signup looks the same
+    me = TestClient(app).post("/api/auth/login", json={"phone": PH, "password": "password123"}, headers={"origin": "http://testserver"}).json()
+    assert me["access"]["state"] == "locked" and me["access"]["reason"] == "trial_ended"
 
 
 def test_deleted_accounts_are_hidden_from_admin_list(db):

@@ -16,8 +16,9 @@ BODY = {"name": "طالب", "password": "student-pass-123", "faculty_id": "denti
 def _signup(phone):
     c = TestClient(app)
     r = c.post("/api/auth/signup", json={**BODY, "phone": phone}, headers=H)
-    assert r.status_code == 201, r.text
-    return c, {"x-csrf-token": r.json()["csrf"], **H}, r.json()
+    assert r.status_code == 202, r.text
+    me = c.post("/api/auth/login", json={"phone": phone, "password": BODY["password"]}, headers=H).json()
+    return c, {"x-csrf-token": me["csrf"], **H}, me
 
 
 def test_new_signup_is_pending_locked_and_trial_has_not_started(db):
