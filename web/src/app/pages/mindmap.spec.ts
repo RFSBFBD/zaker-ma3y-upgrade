@@ -111,3 +111,37 @@ describe('MindMap', () => {
     expect(el.querySelector('svg')!.getAttribute('viewBox')).toMatch(/^0 0 \d+ \d+$/);
   });
 });
+
+describe('MindMap tap-to-reveal', () => {
+  function mount() {
+    const f = TestBed.createComponent(MindMap);
+    f.componentRef.setInput('data', bigMap());
+    f.detectChanges();
+    return f;
+  }
+  const groupFor = (f: any, full: string) =>
+    (Array.from((f.nativeElement as HTMLElement).querySelectorAll('g')) as SVGGElement[])
+      .find(el => (el.querySelector('title')?.textContent ?? '').trim() === full.trim())!;
+
+  it('shows the whole label under the map when a cut node is tapped, and hides it on a second tap', () => {
+    const f = mount();
+    const cut = f.componentInstance.laid().nodes.find(n => n.label !== n.full)!;
+    expect(cut, 'the fixture must contain a label long enough to be cut').toBeTruthy();
+    const el = f.nativeElement as HTMLElement;
+    expect(el.querySelector('.full-label')).toBeNull();
+    groupFor(f, cut.full).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    f.detectChanges();
+    expect(el.querySelector('.full-label')!.textContent!.trim()).toBe(cut.full);
+    groupFor(f, cut.full).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    f.detectChanges();
+    expect(el.querySelector('.full-label')).toBeNull();
+  });
+
+  it('leaves a node whose label already fits alone', () => {
+    const f = mount();
+    const whole = f.componentInstance.laid().nodes.find(n => n.label === n.full)!;
+    groupFor(f, whole.full).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    f.detectChanges();
+    expect((f.nativeElement as HTMLElement).querySelector('.full-label')).toBeNull();
+  });
+});

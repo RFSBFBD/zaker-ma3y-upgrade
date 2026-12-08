@@ -1,4 +1,5 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, input, signal } from '@angular/core';
+import { T } from '../i18n';
 
 export interface MapInput { root: string; nodes: { id: string; label: string; parent: string }[] }
 export interface LaidNode { id: string; label: string; full: string; x: number; y: number; w: number; h: number; root: boolean; c: string }
@@ -179,25 +180,66 @@ export function layoutMap(data: MapInput): Layout {
 /** Content map drawn by our own code from validated labels. Labels are plain text nodes, never HTML. */
 @Component({
   selector: 'nb-map',
+  imports: [T],
   template: `
   <svg [attr.viewBox]="'0 0 ' + laid().W + ' ' + laid().H" role="img" aria-label="خريطة محتوى المحاضرة"
-       preserveAspectRatio="xMidYMid meet"
+       preserveAspectRatio="xMidYMid meet" (click)="closeOnBackdrop($event)"
        style="width:100%;height:auto;display:block;margin:0 auto;max-width:100%">
     @for (e of laid().edges; track $index) { <path [attr.d]="e.d" [attr.stroke]="e.c" stroke-width="2" fill="none" opacity=".5" stroke-linecap="round"/> }
     @for (n of laid().nodes; track n.id) {
-      <g [attr.transform]="'translate(' + n.x + ' ' + n.y + ')'">
+      <g [attr.transform]="'translate(' + n.x + ' ' + n.y + ')'"
+         [attr.tabindex]="isCut(n) ? 0 : null" [attr.role]="isCut(n) ? 'button' : null"
+         [attr.aria-label]="isCut(n) ? n.full : null" [attr.aria-expanded]="isCut(n) ? (open() === n.id) : null"
+         [style.cursor]="isCut(n) ? 'pointer' : null"
+         (click)="tap(n, $event)" (keydown.enter)="tap(n, $event)" (keydown.space)="tap(n, $event)">
         <title>{{ n.full }}</title>
         <rect [attr.x]="-n.w/2" [attr.y]="-n.h/2" [attr.width]="n.w" [attr.height]="n.h" rx="19"
-              [attr.fill]="n.root ? '#10202f' : '#fffdf8'" [attr.stroke]="n.c" stroke-width="2.5"/>
+              [attr.fill]="n.root ? '#10202f' : '#fffdf8'" [attr.stroke]="n.c"
+              [attr.stroke-width]="open() === n.id ? 4 : 2.5"/>
         <text text-anchor="middle" dy=".35em" [attr.font-size]="font" font-weight="700" [attr.font-family]="stack"
               [attr.fill]="n.root ? '#fff' : '#10202f'">{{ n.label }}</text>
       </g>
     }
-  </svg>`,
+  </svg>
+  @if (openText(); as t) {
+    <p class="full-label" role="status" aria-live="polite">{{ t }}</p>
+  } @else {
+    <p class="full-hint">{{ 'اضغط على أي اسم مقصوص يظهر كامل' | t:'Tap a shortened label to see it in full' }}</p>
+  }`,
+  styles: [`
+    .full-label,.full-hint{margin:.55rem 0 0;padding:.55rem .9rem;border-radius:12px;text-align:center;
+      font-size:.95rem;line-height:1.5;font-weight:700}
+    .full-label{background:#10202f;color:#fff}
+    .full-hint{margin:0;padding:.35rem 0 0;background:none;color:var(--ink2);font-weight:500;font-size:.82rem}
+  `],
 })
 export class MindMap {
   data = input.required<MapInput>();
   font = FONT;
   stack = FONT_STACK;
   laid = computed(() => layoutMap(this.data()));
+
+  /** The node whose whole label is showing right now, if any. Hover tooltips do not exist on a phone, so a tap does it. */
+  readonly open = signal<string | null>(null);
+
+  isCut(n: LaidNode): boolean { return n.label !== n.full; }
+
+  tap(n: LaidNode, ev: Event): void {
+    if (!this.isCut(n)) return;
+    ev.stopPropagation();
+    ev.preventDefault();
+    this.open.set(this.open() === n.id ? null : n.id);
+  }
+
+  closeOnBackdrop(ev: Event): void {
+    if (ev.target instanceof SVGElement && ev.target.tagName.toLowerCase() === 'svg') this.open.set(null);
+  }
+
+  /** The whole label of the node that was tapped, shown under the map so it never covers another box. */
+  openText = computed(() => {
+    const id = this.open();
+    if (!id) return null;
+    const n = this.laid().nodes.find(x => x.id === id);
+    return n && this.isCut(n) ? n.full : null;
+  });
 }
