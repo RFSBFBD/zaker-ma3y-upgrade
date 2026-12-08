@@ -10,6 +10,11 @@ on:
       - "web/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
+    inputs:
+      branch:
+        description: "Pages branch to publish (main = the live site). Any other name publishes to <name>.nebras-9d6.pages.dev"
+        required: false
+        default: "main"
 
 concurrency:
   group: pages-${{ github.ref }}
@@ -38,4 +43,4 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: web
-          command: pages deploy dist/web/browser --project-name=nebras --branch=main --commit-dirty=true
+          command: pages deploy dist/web/browser --project-name=nebras --branch=${{ github.event.inputs.branch || 'main' }} --commit-dirty=true
