@@ -1,13 +1,18 @@
 from __future__ import annotations
+import hashlib
 import json
 import re
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..core.security import rate_limit
 from ..lectures import storage
+from ..learning import notereview
 from ..models import Lecture, Note, NoteImage, Subject, User
+from ..orchestration import registry
+from ..orchestration.provider import get_provider
 from .deps import current_user, get_db
 
 router = APIRouter(prefix="/api")
@@ -167,7 +172,7 @@ def delete_note(note_id: int, db: Session = Depends(get_db), user: User = Depend
 async def add_image(note_id: int, kind: str = Form("image"), file: UploadFile = File(...),
                     db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
     n = _mine(db, user, note_id)
-    if kind not in ("drawing", "image"):
+    if kind not in ("drawing", "image", "sticker"):   # sticker = the student's own sticker (no library credit line)
         raise HTTPException(422, "bad_kind")
     data = await file.read(MAX_IMAGE + 1)
     if not data or len(data) > MAX_IMAGE:
@@ -212,6 +217,86 @@ def set_layout(note_id: int, image_id: int, b: Layout, db: Session = Depends(get
     im.lscale, im.lrot = min(3.0, max(0.3, b.scale)), ((b.rot + 180) % 360) - 180
     db.commit()
     return _card(db, n)
+
+
+class KindBody(BaseModel):
+    kind: str
+
+
+@router.patch("/notes/{note_id}/images/{image_id}/kind")
+def set_kind(note_id: int, image_id: int, b: KindBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """The student turns one of their own pictures or drawings into a sticker (or back). Only their own note image."""
+    n = _mine(db, user, note_id)
+    im = db.get(NoteImage, image_id)
+    if not im or im.note_id != note_id:
+        raise HTTPException(404, "image_not_found")
+    if b.kind not in ("image", "drawing", "sticker") or (im.kind == "sticker" and im.attribution and b.kind != "sticker"):
+        raise HTTPException(422, "bad_kind")   # a library sticker keeps its credit line and stays a sticker
+    im.kind = b.kind
+    db.commit()
+    return _card(db, n)
+
+
+MAX_MY_STICKERS = 60
+
+
+@router.get("/my-stickers")
+def my_stickers(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict]:
+    """The stickers the student made themselves (no library credit line), newest first, one per identical picture,
+    so the same sticker can be used again in another note."""
+    rows = db.scalars(select(NoteImage).where(NoteImage.user_id == user.id, NoteImage.kind == "sticker", NoteImage.attribution.is_(None))
+                      .order_by(NoteImage.id.desc()).limit(200)).all()
+    seen: set[bytes] = set()
+    out: list[dict] = []
+    for im in rows:
+        h = hashlib.sha256(im.data).digest()
+        if h in seen:
+            continue
+        seen.add(h)
+        out.append({"id": im.id, "note_id": im.note_id, "bytes": im.size_bytes, "url": f"/api/notes/{im.note_id}/images/{im.id}"})
+        if len(out) >= MAX_MY_STICKERS:
+            break
+    return out
+
+
+@router.post("/notes/{note_id}/stickers/{image_id}", status_code=201)
+def reuse_sticker(note_id: int, image_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """Copy one of the student's own stickers into this note (a real copy, counted in their quota, survives deleting the source note)."""
+    n = _mine(db, user, note_id)
+    im = db.get(NoteImage, image_id)
+    if not im or im.user_id != user.id or im.kind != "sticker" or im.attribution:
+        raise HTTPException(404, "sticker_not_found")
+    storage.lock_user(db, user.id)
+    if db.scalar(select(func.count()).select_from(NoteImage).where(NoteImage.note_id == n.id)) >= MAX_IMAGES_PER_NOTE:
+        raise HTTPException(409, "too_many_images")
+    _room(db, user, im.size_bytes)
+    db.add(NoteImage(note_id=n.id, user_id=user.id, kind="sticker", mime=im.mime, size_bytes=im.size_bytes, data=im.data))
+    db.flush()
+    return _card(db, n)
+
+
+class ReviewBody(BaseModel):
+    request_id: str = Field(min_length=8, max_length=64)
+
+
+@router.post("/notes/{note_id}/review")
+def review_note(note_id: int, body: ReviewBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """The AI reads the student's own note text and returns what is missing, what needs a second look and review questions.
+    The note is sent as data, never as instructions (see app/learning/notereview.py). Costs go through the budget gate;
+    a long note is split into parts. Nothing is stored: the review is shown, not saved."""
+    n = _mine(db, user, note_id)
+    if not (n.body or "").strip():
+        raise HTTPException(422, "note_empty")
+    if not rate_limit(db, f"nrev:{user.id}", 10, 60):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    provider = registry.resolve(db, "explain", get_provider)
+    if provider is None:
+        raise HTTPException(409, "ai_not_connected")
+    try:
+        return notereview.review(db, user, n, provider, body.request_id)
+    except notereview.ReviewError as e:
+        raise HTTPException(e.status, e.code)
 
 
 MAX_LABELS = 20

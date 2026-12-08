@@ -161,6 +161,13 @@ import { Prefs, T } from './i18n';
         box-shadow:0 12px 24px -18px rgba(0,0,0,.4)}
       .nav.open a{padding:.6rem .4rem}
     }
+    /* شاشات أضيق من ٣٦٠px: نفس السويتشات بكلامها، بس بمساحات أقل عشان الهيدر يفضل سطر واحد من غير سكرول أفقي */
+    @media (max-width:360px){
+      .bar{gap:.2rem;padding-inline:clamp(.4rem,2.5vw,.7rem)}
+      .prefs{gap:.2rem;min-width:0}
+      .prefs .lbl{font-size:.6rem}
+      .prefs .seg button{padding:0 .28rem}
+    }
   `],
 })
 export class App {
