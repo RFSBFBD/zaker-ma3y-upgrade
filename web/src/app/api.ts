@@ -36,6 +36,9 @@ export interface Quiz { id: number; concept: string; question: string; options: 
 
 export const CALL_TIMEOUT_MS = 90_000;
 export const FRIENDLY = 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.';
+/** The API answers some refusals as a ready Arabic sentence instead of a code (signup validation, for one).
+ *  Those are written for the student, so they are shown as they are; anything else unknown stays behind FRIENDLY. */
+export const ARABIC_TEXT = /[\u0600-\u06FF]/;
 export const RETRY_DELAYS_MS = { v: [1500, 4000, 9000] };
 
 export class ApiError extends Error {
@@ -60,7 +63,7 @@ export class Api {
       const d = (r.data as { detail?: unknown } | null)?.detail as { code?: string; message?: string } | string | undefined;
       const code = typeof d === 'string' ? d : d?.code ?? (r.status === 0 ? 'network' : 'error');
       const retryable = r.status === 0 || r.status >= 500 || r.status === 429 || code === 'provider_error';
-      if (!retryable) throw new ApiError(r.status, code, (typeof d === 'object' && d?.message) || MESSAGES[code] || FRIENDLY);
+      if (!retryable) throw new ApiError(r.status, code, (typeof d === 'object' && d?.message) || MESSAGES[code] || (ARABIC_TEXT.test(code) ? code : FRIENDLY));
       last = `${r.status || 'no response'} ${code}`;
     }
     void this.reportClientError(last.includes('no response') ? 'network' : 'upload_failed', `upload gave up after ${delays.length + 1} tries: ${last}`);
@@ -103,7 +106,7 @@ export class Api {
       // student: it goes to the console and the admin log, and the student sees the Arabic line for that code.
       const raw = typeof d === 'string' && !MESSAGES[d] ? d : '';
       if (raw) console.warn('[api]', r.status, method, url, raw);
-      const shown = (typeof d === 'object' && d?.message) || MESSAGES[code] || FRIENDLY;
+      const shown = (typeof d === 'object' && d?.message) || MESSAGES[code] || (ARABIC_TEXT.test(code) ? code : FRIENDLY);
       throw new ApiError(r.status, code, shown);
     }
     return data as T;
