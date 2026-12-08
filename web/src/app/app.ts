@@ -4,6 +4,7 @@ import { filter } from 'rxjs';
 import { Api } from './api';
 import { Logo } from './logo';
 import { Loader } from './loader';
+import { Tracker } from './tracker';
 import { Prefs, T } from './i18n';
 
 @Component({
@@ -169,6 +170,7 @@ export class App {
   /** The landing page owns the whole window: no app header and no app footer on top of it. */
   bare = signal(this.isLanding());
   constructor() {
+    inject(Tracker).start(this.router);
     this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(() => this.bare.set(this.isLanding()));
   }
   private isLanding() { const u = (this.router.url || '/').split('?')[0].split('#')[0]; return u === '/' || u === ''; }

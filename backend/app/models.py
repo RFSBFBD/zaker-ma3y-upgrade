@@ -552,3 +552,30 @@ class PushSub(Base):
     auth: Mapped[str] = mapped_column(String(100))
     fails: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = _ts()
+
+
+class PageEvent(Base):
+    """One thing a visitor did in the browser: a page view, or a named event (signup done, lecture opened...).
+
+    Anonymous by design. The visitor id and session id are random values the browser makes and keeps; the server
+    stores no IP and no content, only the path, the referrer, campaign tags, a coarse device word, and the UI
+    language/mode. The account is attached server-side when the request carries a session cookie, so a signed-in
+    student's pages link to their account without the browser ever naming it.
+    """
+    __tablename__ = "page_events"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    visitor_id: Mapped[str] = mapped_column(String(40), index=True)
+    session_id: Mapped[str] = mapped_column(String(40), default="", index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(12), default="pageview")   # pageview | event
+    name: Mapped[str] = mapped_column(String(60), default="")
+    path: Mapped[str] = mapped_column(String(300), default="")
+    referrer: Mapped[str] = mapped_column(String(300), default="")
+    utm_source: Mapped[str] = mapped_column(String(80), default="")
+    utm_medium: Mapped[str] = mapped_column(String(80), default="")
+    utm_campaign: Mapped[str] = mapped_column(String(120), default="")
+    device: Mapped[str] = mapped_column(String(10), default="")         # mobile | tablet | desktop
+    lang: Mapped[str] = mapped_column(String(5), default="")
+    mode: Mapped[str] = mapped_column(String(8), default="")
+    ms: Mapped[int] = mapped_column(Integer, default=0)                 # time spent on that page
+    created_at: Mapped[datetime] = _ts()
