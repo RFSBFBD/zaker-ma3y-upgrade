@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..access.service import get_access
 from ..core.config import get_settings
-from ..core.security import normalize_phone, rate_limit
+from ..core.security import normalize_phone, rate_limit, sha256
 from ..core.settings_store import get_setting
 from ..faculties.registry import FACULTIES, STAGES, faculty_display
 from ..identity import service as ident
@@ -68,25 +68,37 @@ def meta() -> dict:
     }
 
 
-@router.post("/auth/signup", status_code=201)
+@router.post("/auth/signup", status_code=202)
 def signup(body: SignupBody, request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
     check_origin(request)
-    if not rate_limit(db, f"signup:{client_ip(request)}", 10, 3600):
+    # Two limits: the network, and the number itself. The number limit is what makes signup useless as a
+    # mass "is this phone registered?" oracle without changing the answer we give.
+    phone_key = normalize_phone(body.phone) or ("raw:" + body.phone.strip()[:20])
+    if not (rate_limit(db, f"signup:{client_ip(request)}", 10, 3600)
+            and rate_limit(db, f"signupphone:{phone_key}", 3, 86400)):
         db.commit()
         raise HTTPException(429, "rate_limited")
     try:
         user = ident.signup(db, ident.SignupInput(body.name, body.phone, body.password, body.faculty_id, body.faculty_other, body.level, body.stage))
     except ident.SignupError as e:
+        if e.code == "phone_taken":
+            # Same answer, and the same expensive work, as a real signup: the number is never confirmed, and the
+            # two paths take the same time (hashing dominates both).
+            from ..models import AuditLog
+            from ..core.security import hash_password, sha256
+            db.add(AuditLog(actor_id=None, action="signup_duplicate_attempt", detail={"phone_hash": sha256("signup:" + phone_key)[:16]}))
+            db.commit()
+            hash_password(body.password)
+            return {"status": "pending"}
         db.commit()
         raise HTTPException(422, e.message)
     if get_setting(db, "require_phone_verification") == "1":
         user.phone_pending = True
     user.signup_ip_hash = __import__("app.core.security", fromlist=["sha256"]).sha256("ip:" + client_ip(request))[:16]
     db.flush()
-    s = ident.create_session(db, user)
-    _set_cookie(response, s.token)
-    sess = db.get(SessionRow, __import__("app.core.security", fromlist=["sha256"]).sha256(s.token))
-    return me_payload(db, user, sess)  # type: ignore[arg-type]
+    # No session cookie: the client signs in right after with the same number and password it just typed, so a
+    # success and a duplicate answer with the identical status, body and headers.
+    return {"status": "pending"}
 
 
 @router.post("/auth/login")

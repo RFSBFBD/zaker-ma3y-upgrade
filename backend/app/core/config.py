@@ -9,6 +9,18 @@ class Settings(BaseSettings):
     secure_cookies: bool = False
     # True only when the API is reachable ONLY through the bundled nginx (which overwrites X-Forwarded-For with the real peer).
     trust_proxy: bool = False
+    # Forwarded client-IP headers are read only when the socket peer is one of these networks. Without that
+    # check, anyone who reaches the API directly (the Render URL is public) could send their own
+    # CF-Connecting-IP and choose their own rate-limit key, which is the same as having no IP limit.
+    # Cloudflare's published ranges (cloudflare.com/ips-v4 and /ips-v6, read 2026-12-08) plus loopback and
+    # private networks for the bundled nginx, Docker and local runs.
+    trusted_proxy_cidrs: str = (
+        "173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,"
+        "190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,"
+        "104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,"
+        "2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32,"
+        "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
+    )
     media_dir: str = "data/media"
     cors_origins: str = "http://localhost:5173"
     # Provider key. Absent => the app reports "AI not connected" and never fabricates output.

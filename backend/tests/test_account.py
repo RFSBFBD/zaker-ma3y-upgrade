@@ -123,10 +123,13 @@ def test_reregistering_after_deletion_does_not_reset_the_trial(db):
     c, h = login(PH)
     c.post("/api/me/delete", json={"password": "password123", "confirm": "احذف حسابي"}, headers=h)
     purge_now(db, u.id)
-    r = TestClient(app).post("/api/auth/signup", json={"name": "نفس الشخص", "phone": PH, "password": "password123", "faculty_id": "pharmacy", "level": 2, "stage": "basic"},
-                             headers={"origin": "http://testserver"})
-    assert r.status_code == 201, r.text
-    assert r.json()["access"]["state"] == "locked" and r.json()["access"]["reason"] == "trial_ended"
+    c2 = TestClient(app)
+    r = c2.post("/api/auth/signup", json={"name": "نفس الشخص", "phone": PH, "password": "password123", "faculty_id": "pharmacy", "level": 2, "stage": "basic"},
+                headers={"origin": "http://testserver"})
+    assert r.status_code == 202, r.text
+    # the restored account's state shows up when the client signs in, which is what the page does next
+    me = c2.post("/api/auth/login", json={"phone": PH, "password": "password123"}).json()
+    assert me["access"]["state"] == "locked" and me["access"]["reason"] == "trial_ended"
 
 
 def test_deleted_accounts_are_hidden_from_admin_list(db):

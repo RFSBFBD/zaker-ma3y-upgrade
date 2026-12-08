@@ -71,11 +71,13 @@ class Profile:
 
 
 def policy_for(p: Profile) -> tuple[str, bool]:
+    from ..core.untrusted import GUARD
     f = FACULTIES[p.faculty_id]
     lines = [
         BASE_POLICY,
         f"ملف الطالب: كلية {faculty_display(p.faculty_id, p.faculty_other)}، الفرقة {p.level}، المرحلة: {STAGES.get(p.stage, p.stage)}. "
         "استخدمه لتعديل العمق والأسلوب فقط، متفترضش منهج معين.",
         f.emphasis,
+        GUARD,   # every model call gets the same injection rules, wherever the prompt is built
     ]
     return "\n".join(lines), f.reviewed

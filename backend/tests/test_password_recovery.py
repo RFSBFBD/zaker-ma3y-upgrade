@@ -59,7 +59,7 @@ def test_same_network_signups_are_counted_for_admin_only_as_a_signal(db):
     make_user(db, phone="01280004001", role="admin")
     for i in range(3):
         r = TestClient(app).post("/api/auth/signup", json={"name": "طالب", "phone": f"0128000410{i}", "password": "student-pass-123", "faculty_id": "dentistry", "level": 2, "stage": "basic"}, headers=H)
-        assert r.status_code == 201, r.text
+        assert r.status_code == 202, r.text
     ac, _ = login("01280004001")
     us = {u["phone"]: u for u in ac.get("/api/admin/users").json()}
     assert all(us[f"0128000410{i}"]["same_network_signups"] >= 3 for i in range(3))

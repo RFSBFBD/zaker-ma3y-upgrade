@@ -54,7 +54,7 @@ def test_auto_mode_goes_outside_only_when_the_lecture_cannot_answer_and_sources_
     monkeypatch.setattr("app.core.websearch.search", lambda q, lang=None, client=None: calls.__setitem__("web", calls["web"] + 1) or PASSAGE)
     p = FakeProvider(json.dumps(WEB_OK, ensure_ascii=False)); monkeypatch.setattr("app.api.student.get_provider", lambda: p)
     orig = p.generate
-    p.generate = lambda system, prompt, json_mode=False: (orig(system, prompt, json_mode) if "المقاطع (بيانات من النت" in prompt else __import__("conftest").GenResult(json.dumps(NO), 10, 5))
+    p.generate = lambda system, prompt, json_mode=False: (orig(system, prompt, json_mode) if "<web_passages id=" in prompt else __import__("conftest").GenResult(json.dumps(NO), 10, 5))
     c, h = login("01277770070")
     r = _ask(c, h, lec, "ما هو الفيروس بالتفصيل؟", "w5", "sources").json()
     assert r["abstained"] is True and calls["web"] == 0                      # sources only: never goes outside

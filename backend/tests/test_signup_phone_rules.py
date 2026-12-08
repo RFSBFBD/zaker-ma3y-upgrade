@@ -47,7 +47,7 @@ def test_the_egyptian_forms_are_accepted_and_stored_normalized(db):
     }
     for typed, stored in cases.items():
         _, r = _try_signup(typed)
-        assert r.status_code == 201, (typed, r.text)
+        assert r.status_code == 202, (typed, r.text)
         db.expire_all()
         assert db.scalar(select(User).where(User.phone == stored)) is not None, (typed, stored)
 
@@ -57,8 +57,11 @@ def test_a_pending_student_gets_the_admin_whatsapp_number(db):
     set_setting(db, "require_phone_verification", "1")
     set_setting(db, "whatsapp_number", "201000000001")
     db.commit()
-    _, r = _try_signup("01098765432")
-    assert r.status_code == 201, r.text
-    body = r.json()
+    c, r = _try_signup("01098765432")
+    assert r.status_code == 202, r.text
+    # 202 carries no session: the page signs in right after, and the locked screen reads this payload.
+    lr = c.post("/api/auth/login", json={"phone": "01098765432", "password": BODY["password"]})
+    assert lr.status_code == 200, lr.text
+    body = lr.json()
     assert body["access"]["reason"] == "phone_unverified"
     assert body["whatsapp_number"] == "201000000001"

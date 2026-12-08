@@ -50,11 +50,19 @@ def normalize_phone(raw: str) -> str | None:
     return p if re.fullmatch(r"01[0125]\d{8}", p) else None
 
 
-def password_problem(pw: str) -> str | None:
+def password_problem(pw: str, phone: str | None = None) -> str | None:
     if len(pw) < 8:
         return "كلمة السر لازم تكون 8 حروف على الأقل"
     if len(pw) > 128:
         return "كلمة السر طويلة جدًا"
+    # The three passwords an attacker tries first on an Egyptian student platform: the number itself,
+    # a run of digits, and one character repeated. Length alone lets all three through.
+    if phone and pw.strip() == phone:
+        return "متستخدمش رقم تليفونك ككلمة سر"
+    if pw.isdigit():
+        return "كلمة السر ما تكونش أرقام بس"
+    if len(set(pw)) < 4:
+        return "كلمة السر سهلة جدًا، غيّرها"
     return None
 
 

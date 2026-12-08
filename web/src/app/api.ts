@@ -143,7 +143,9 @@ export class Api {
     this.ready.set(true);
   }
   meta() { return this.call<{ faculties: { id: string; name: string; free_text: boolean }[]; stages: { id: string; name: string }[]; levels: number[] }>('GET', '/api/meta'); }
-  async signup(b: object) { this.me.set(await this.call<Me>('POST', '/api/auth/signup', b)); }
+  /** Signup answers 202 for every attempt (a success and a duplicate look identical), so it returns no session:
+   *  the page signs in right after with the same number and password. */
+  async signup(b: object) { await this.call<{ status: string }>('POST', '/api/auth/signup', b); }
   async resetPassword(b: object) { await this.call<unknown>('POST', '/api/auth/reset', b); }
   async login(b: object) { this.me.set(await this.call<Me>('POST', '/api/auth/login', b)); }
   async updateProfile(b: object) { this.me.set(await this.call<Me>('PATCH', '/api/me/profile', b)); }
