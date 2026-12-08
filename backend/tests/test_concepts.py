@@ -86,6 +86,61 @@ def test_two_items_or_one_range_node_are_left_alone():
     assert [n["label"] for n in condense_map(one, "")] == ["العضلات (37‑44)", "الفحوص السريرية"]
 
 
+# ---- the second live lecture (id 40, uploaded 18:41 EET on 2026-12-08): the new prompt made the model name its
+# sub-topics as ranges, and «عضلات البطن (37‑44)» arrived with two numbered children inside its own range, so the page
+# drew six units instead of four: the topic plus a list of two hanging under it.
+RANGE_NODES = [
+    {"id": "r1", "label": "عضلات البطن", "parent": "root"},
+    {"id": "r2", "label": "قوة جدار البطن", "parent": "root"},
+    {"id": "r3", "label": "التنفس البطني العميق", "parent": "root"},
+    {"id": "r4", "label": "عضلات البطن (37‑44)", "parent": "root"},
+] + [{"id": f"s{i}", "label": f"عضلات {lo}‑{hi}", "parent": "r1"}
+     for i, (lo, hi) in enumerate([(1, 12), (13, 24), (25, 36)])] + [
+    {"id": "s4", "label": "العضلات 37‑38", "parent": "r4"},
+    {"id": "s5", "label": "العضلات 39‑44", "parent": "r4"},
+]
+RANGE_TOPICS = ["عضلات البطن", "قوة جدار البطن", "التنفس البطني العميق", "عضلات البطن (37‑44)"]
+
+
+def range_lecture(db, u):
+    lec = mk_lecture(db, u, transcript=LIST_LECTURE)
+    lec.pack = {"summary": REAL_PACK["summary"], "explanation": REAL_PACK["explanation"],
+                "map": {"root": "تشريح جدار البطن", "nodes": RANGE_NODES}, "brainstorm": []}
+    lec.status = "ready"
+    db.commit()
+    return lec
+
+
+def test_a_range_parent_that_spans_its_children_is_the_topic():
+    nodes = condense_map(RANGE_NODES, "تشريح جدار البطن")
+    assert [n["label"] for n in nodes] == RANGE_TOPICS                    # six units on the live page, four now
+    belly = next(n for n in nodes if n["label"] == RANGE_TOPICS[3])
+    assert belly["members"] == ["العضلات 37‑38", "العضلات 39‑44"] and belly["parent"] == "root"
+    assert not any(n["label"] == "العضلات 37‑38" for n in nodes)          # the list of two is not a topic of its own
+
+
+def test_a_range_parent_does_not_swallow_a_child_outside_its_range():
+    nodes = [{"id": "p", "label": "العضلات (37‑44)", "parent": "root"},
+             {"id": "k1", "label": "عضلة 45", "parent": "p"}, {"id": "k2", "label": "عضلة 46", "parent": "p"}]
+    assert [n["label"] for n in condense_map(nodes, "")] == ["العضلات (37‑44)", "عضلة 45", "عضلة 46"]
+    three = nodes + [{"id": "k3", "label": "عضلة 47", "parent": "p"}]
+    out = condense_map(three, "")
+    assert [n["label"] for n in out] == ["العضلات (37‑44)", "عضلة 45‑47"] and out[1]["parent"] == "p"
+    one = [{"id": "p", "label": "العضلات (37‑44)", "parent": "root"}, {"id": "k", "label": "العضلة 40", "parent": "p"}]
+    assert [n["label"] for n in condense_map(one, "")] == ["العضلات (37‑44)"]
+
+
+def test_a_member_of_a_range_topic_is_answered_about_that_topic(db, monkeypatch):
+    u = make_user(db, phone="01280000017"); lec = range_lecture(db, u)
+    assert mastery.concepts_of(lec) == RANGE_TOPICS
+    assert mastery.canonical_concept(lec, "العضلات 39‑44") == RANGE_TOPICS[3]
+    monkeypatch.setattr("app.api.student.get_provider", lambda: FakeProvider(quiz_reply("عضلات البطن")))
+    c, h = login("01280000017")
+    r = c.post(f"/api/lectures/{lec.id}/quiz", json={"concept": "العضلات 37‑38", "request_id": "q-range"}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["anchor"] == RANGE_TOPICS[3] and r.json()["anchor_kind"] == "group"
+
+
 def test_a_real_topic_that_ends_in_a_number_is_not_a_list_item():
     assert item_label("الأضلاع والفقرة الصدرية") is None
     assert item_label("العضلة القطنية الكبيرة عند الحوض 5") is None      # a long phrase, not a row

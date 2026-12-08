@@ -468,7 +468,9 @@ def condense_map(nodes: list, root: str = "") -> list[dict]:
     * a node that repeats the lecture's own title is not a topic: its children hang from the root;
     * the same label twice (two windows of one lecture) is one node;
     * MIN_ITEM_GROUP or more numbered siblings are ONE topic: under an existing topic node that node stays and takes
-      them as ``members``; otherwise a topic node named "عضلة 1‑36" replaces them.
+      them as ``members``; otherwise a topic node named "عضلة 1‑36" replaces them;
+    * a numbered node that already spans its numbered children is itself the topic («عضلات البطن (37‑44)» keeps
+      «العضلات 37‑38» and «العضلات 39‑44» as members instead of showing a list of two under its own range).
 
     A folded topic keeps its ``members`` (the labels that went into it) so retrieval can still search the item text,
     and a student who asks about «عضلة 5» is answered about «عضلات البطن» instead of being refused."""
@@ -518,7 +520,14 @@ def condense_map(nodes: list, root: str = "") -> list[dict]:
     replacement: dict[str, dict] = {}
     made = 0
     for (parent, _head), members in groups.items():
-        if len(members) < MIN_ITEM_GROUP:
+        parent_node = by_id.get(parent)
+        parent_it = item_label(parent_node["label"]) if parent_node is not None and parent != "root" else None
+        # «عضلات البطن (37‑44)» with children «العضلات 37‑38» and «العضلات 39‑44»: the parent already says what the
+        # children say, so it is the topic and they are its members — two nodes are a list, not two topics.
+        spans = parent_it is not None and all(
+            (it := item_label(m["label"])) is not None and parent_it[1] <= it[1] and it[2] <= parent_it[2]
+            for m in members)
+        if len(members) < MIN_ITEM_GROUP and not spans:
             continue
         members.sort(key=lambda m: (item_label(m["label"]) or ("", 0, 0))[1])
         head = item_label(members[0]["label"])[0]
@@ -526,12 +535,13 @@ def condense_map(nodes: list, root: str = "") -> list[dict]:
         hi = max((item_label(m["label"]) or ("", 0, 0))[2] for m in members)
         ids = {m["id"] for m in members}
         labels = [m["label"] for m in members]
-        parent_node = by_id.get(parent)
-        parent_is_topic = parent_node is not None and parent != "root" and item_label(parent_node["label"]) is None
+        parent_is_topic = parent_it is None and parent_node is not None and parent != "root"
         for m in members:
             dead.add(m["id"])
-        if parent_is_topic:
-            parent_node["members"] = list(parent_node.get("members") or []) + labels
+        if parent_is_topic or spans:
+            have = {norm_label(x) for x in (parent_node.get("members") or [])}
+            parent_node["members"] = list(parent_node.get("members") or []) + [x for x in labels
+                                                                               if norm_label(x) not in have]
             for n in out:
                 if n["parent"] in ids:
                     n["parent"] = parent
