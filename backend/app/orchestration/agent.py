@@ -44,6 +44,11 @@ PACK_INSTRUCTIONS = """طلعلي JSON فقط بالشكل ده (من غير أ�
 قواعد: علّم important=true على 2 لـ 5 نقاط بس من الملخص، وهي أهم الحاجات اللي لازم تتحفظ. كل عنصر في summary وexplanation لازم يكون معاه cites بأرقام مقاطع موجودة. الخريطة بحد أقصى 3 مستويات و40 عقدة. brainstorm أسئلة فهم مش إجابات."""
 
 
+# Goals the platform runs on its own (processing an uploaded lecture). Their model calls are our cost, not the
+# student's hourly allowance; everything else is something the student asked for.
+BACKGROUND_GOALS = frozenset({"study_pack"})
+
+
 class StepFailed(Exception):
     def __init__(self, code: str):
         super().__init__(code)
@@ -84,7 +89,8 @@ class Ctx:
         if self.run.llm_calls >= int(get_num(self.db, "max_llm_calls_per_run")):
             raise StepFailed("llm_call_limit")
         attempt = int(self.state.get("attempt", 1))
-        r = budget.reserve(self.db, self.user, kind, units, est, f"run{self.run.id}:{step}:{attempt}", self.run.id)
+        r = budget.reserve(self.db, self.user, kind, units, est, f"run{self.run.id}:{step}:{attempt}", self.run.id,
+                       source="background" if self.run.goal in BACKGROUND_GOALS else "user")
         if not r.ok:
             raise StepFailed(r.reason or "budget")
         if r.duplicate:
