@@ -1,0 +1,34 @@
+name: keepalive-worker
+# Deploys the Cloudflare Worker that keeps the Render service warm (see infra/keepalive-worker/README.md).
+# Uses the same CLOUDFLARE_API_TOKEN the Pages deploy uses; it needs "Workers Scripts: Edit" on that account.
+on:
+  push:
+    branches: [main, deploy/render-cloudflare]
+    paths:
+      - "infra/keepalive-worker/**"
+      - ".github/workflows/keepalive-worker.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: keepalive-worker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: infra/keepalive-worker
+          command: deploy
+      - name: Store the internal key as a Worker secret
+        working-directory: infra/keepalive-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NIBRAS_INTERNAL_KEY: ${{ secrets.NIBRAS_INTERNAL_KEY }}
+        run: printf '%s' "$NIBRAS_INTERNAL_KEY" | npx wrangler secret put NIBRAS_INTERNAL_KEY --name nibras-keepalive
