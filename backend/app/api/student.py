@@ -222,9 +222,14 @@ def lecture(lecture_id: int, db: Session = Depends(get_db), user: User = Depends
         db.refresh(lec)
     from ..models import QaFeedback
     my = {f.message_id: f.rating for f in db.scalars(select(QaFeedback).where(QaFeedback.user_id == user.id))}
-    from ..orchestration.study import segment_transcript, segment_time, keywords
+    from ..orchestration.study import condense_map, segment_transcript, segment_time, keywords
+    # The map is drawn as the student studies it: numbered list items folded into their topic, so the picture and the
+    # progress list show the same units (the stored map keeps every node, nothing is rewritten here).
+    pack = dict(lec.pack or {})
+    if isinstance(pack.get("map"), dict):
+        pack["map"] = {**pack["map"], "nodes": condense_map(pack["map"].get("nodes") or [], pack["map"].get("root") or "")}
     segs = [{"n": x.n, "text": x.text, "t": segment_time(x.text)} for x in segment_transcript(lec.transcript or "")]
-    return {**lecture_card(db, lec), "pack": lec.pack, "transcript": lec.transcript, "segments": segs, "keywords": keywords(lec.transcript or ""),
+    return {**lecture_card(db, lec), "pack": pack, "transcript": lec.transcript, "segments": segs, "keywords": keywords(lec.transcript or ""),
             "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites or [], "abstained": m.abstained, "source": m.source, "web_sources": m.web_sources or [], "cite_refs": m.cite_refs or [], "cached": bool(m.served_from_cache), "rating": my.get(m.id)}
                      for m in db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id, ChatMessage.thread_id.is_(None) if not lec.active_thread_id else ChatMessage.thread_id == lec.active_thread_id).order_by(ChatMessage.id))]}
 
@@ -416,7 +421,7 @@ def record_progress(lecture_id: int, body: MasteryBody, db: Session = Depends(ge
     try:
         mastery.record(db, user.id, lec, body.concept, body.correct)
     except ValueError:
-        raise HTTPException(422, "unknown_concept")
+        raise HTTPException(422, {"code": "unknown_concept", "message": "المفهوم ده مش من مواضيع المحاضرة دي."})
     return mastery.progress(db, user.id, lec)
 
 
@@ -430,6 +435,23 @@ class QuizBody(BaseModel):
 
 class ChoiceBody(BaseModel):
     choice: int
+
+
+ANCHOR_NOTE = {
+    "group": "«{asked}» جزء من موضوع «{anchor}»، فالسؤال والبطاقات على الموضوع كله.",
+    "nearest": "مفيش موضوع اسمه «{asked}» في المحاضرة دي، فالسؤال والبطاقات على أقرب موضوع: «{anchor}».",
+    "lecture": "مفيش موضوع مخصوص لـ«{asked}» في المحاضرة دي، فالسؤال والبطاقات على المحاضرة عمومًا.",
+}
+
+
+def _anchor(db: Session, run, asked: str) -> dict:
+    """What the question is really about, plus the sentence that tells the student (None when it is the concept itself)."""
+    from ..models import AgentStep
+    st = db.scalar(select(AgentStep).where(AgentStep.run_id == run.id, AgentStep.tool == "retrieve_concept"))
+    o = (st.output or {}) if st else {}
+    anchor, kind = o.get("anchor"), o.get("anchor_kind")
+    note = ANCHOR_NOTE.get(kind or "")
+    return {"anchor": anchor, "anchor_kind": kind, "note": note.format(asked=asked, anchor=anchor) if note and anchor else None}
 
 
 def _public(q) -> dict:
@@ -453,6 +475,7 @@ def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), us
         raise HTTPException(422, "bad_quiz_options")
     level = body.difficulty or (adaptive.level_for(m.box, m.wrong, m.right) if m else "foundation")
     items = []
+    meta = {"anchor": None, "anchor_kind": None, "note": None}
     for i in range(body.count):
         before = db.scalar(select(QuizItem.id).where(QuizItem.lecture_id == lecture_id, QuizItem.user_id == user.id).order_by(QuizItem.id.desc()).limit(1)) or 0
         run = run_goal(db, registry.resolve(db, "quiz", get_provider, user_id=user.id), user, "quiz", f"quiz:{user.id}:{lecture_id}:{body.request_id[:50]}:{i}", lecture_id,
@@ -460,17 +483,23 @@ def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), us
         if run.status == "abstained":
             if items:
                 break  # keep what was grounded; never pad with ungrounded questions
-            raise HTTPException(422, {"code": "no_grounded_question", "message": "مقدرتش أطلع سؤال مدعوم بنص المحاضرة للمفهوم ده."})
+            # Never "we could not make a question for this concept": the search already widened to the topic and the
+            # lecture, so a refusal here is the model failing, and the student reads it as a service hiccup.
+            log_error(db, user.id, "ai", "no_grounded_question", "quiz abstained after widening", lecture_id)
+            db.commit()
+            raise HTTPException(422, {"code": "no_grounded_question", "message": FRIENDLY})
         if run.status != "done":
             if items:
                 break
             _run_failed(db, user, run)
+        if not items:
+            meta = _anchor(db, run, body.concept)
         item = db.scalar(select(QuizItem).where(QuizItem.lecture_id == lecture_id, QuizItem.user_id == user.id, QuizItem.id > before).order_by(QuizItem.id.desc()).limit(1))
         if item:
             items.append(item)
     if body.count == 1:
-        return _public(items[0])
-    return {"items": [_public(q) for q in items], "requested": body.count}
+        return {**_public(items[0]), **meta}
+    return {"items": [_public(q) for q in items], "requested": body.count, **meta}
 
 
 class CardsGenBody(BaseModel):
@@ -489,12 +518,14 @@ def make_cards(lecture_id: int, body: CardsGenBody, db: Session = Depends(get_db
         raise HTTPException(404, "not_found")
     run = run_goal(db, registry.resolve(db, "flashcards", get_provider, user_id=user.id), user, "flashcards", f"cards:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"concept": body.concept})
     if run.status == "abstained":
-        raise HTTPException(422, {"code": "no_grounded_cards", "message": "مقدرتش أطلع بطاقات مدعومة بنص المحاضرة للمفهوم ده."})
+        log_error(db, user.id, "ai", "no_grounded_cards", "cards abstained after widening", lecture_id)
+        db.commit()
+        raise HTTPException(422, {"code": "no_grounded_cards", "message": FRIENDLY})
     if run.status != "done":
         _run_failed(db, user, run)
     from ..models import AgentStep, Flashcard
     st = db.scalar(select(AgentStep).where(AgentStep.run_id == run.id, AgentStep.tool == "persist_flashcards"))
-    return {"saved": (st.output or {}).get("saved", 0) if st else 0}
+    return {"saved": (st.output or {}).get("saved", 0) if st else 0, **_anchor(db, run, body.concept)}
 
 
 @router.post("/quiz/{item_id}/answer")

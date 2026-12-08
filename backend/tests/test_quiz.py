@@ -46,9 +46,12 @@ def test_bad_or_ungrounded_quiz_is_rejected_and_not_charged(db, bad):
     assert all(e.status == "released" for e in db.scalars(select(LedgerEntry)))
 
 
-def test_unknown_concept_and_no_key(db):
+def test_a_concept_that_is_not_a_topic_is_answered_about_the_lecture_and_no_key(db):
+    """An unknown concept is never a dead end: the search widens to the nearest topic, then to the lecture. What the
+    model then returns decides the run, so an unusable reply abstains on its own reason, not on "unknown_concept"."""
     u = make_user(db); lec = ready_lecture(db, u)
-    assert run_goal(db, FakeProvider("{}"), u, "quiz", "q3", lec.id, {"concept": "made up"}).status == "failed"
+    run = run_goal(db, FakeProvider("{}"), u, "quiz", "q3", lec.id, {"concept": "made up"})
+    assert run.status == "abstained" and run.error == "invalid_quiz"
     assert run_goal(db, None, u, "quiz", "q4", lec.id, {"concept": "الزورب"}).error == "ai_not_connected"
 
 

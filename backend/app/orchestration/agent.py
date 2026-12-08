@@ -55,7 +55,12 @@ PACK_INSTRUCTIONS = """طلعلي JSON فقط بالشكل ده (من غير أ�
  "explanation":[{"title":"عنوان","text":"شرح مبسط","cites":[1,2]}],
  "map":{"root":"موضوع المحاضرة","nodes":[{"id":"a","label":"فرع","parent":"root"},{"id":"b","label":"فرع فرعي","parent":"a"}]},
  "brainstorm":["سؤال تفكير يخلي الطالب يربط الأفكار"]}
-قواعد: علّم important=true على 2 لـ 5 نقاط بس من الملخص، وهي أهم الحاجات اللي لازم تتحفظ. كل عنصر في summary وexplanation لازم يكون معاه cites بأرقام مقاطع موجودة. الخريطة بحد أقصى 3 مستويات و40 عقدة. brainstorm أسئلة فهم مش إجابات."""
+قواعد: علّم important=true على 2 لـ 5 نقاط بس من الملخص، وهي أهم الحاجات اللي لازم تتحفظ. كل عنصر في summary وexplanation لازم يكون معاه cites بأرقام مقاطع موجودة. الخريطة بحد أقصى 3 مستويات. brainstorm أسئلة فهم مش إجابات.
+
+الخريطة على مستوى الموضوع، مش العنصر: عقدة واحدة لكل موضوع أو مجموعة الطالب يقدر يسأل عليها سؤال مفهوم (4 لـ 10 عقد، مفيش عقدة لعنصر واحد).
+- لو المحاضرة فيها قائمة عناصر متشابهة (العضلة 1 تنشأ من…، العضلة 2 تنشأ من…، العضلة 3…)، اكتب عقدة واحدة باسم المجموعة زي «عضلات البطن»، وبحد أقصى عقدتين توضح التقسيم زي «العضلات 1‑12» و«العضلات 13‑24». ممنوع عقدة لكل عنصر من القائمة.
+- ممنوع تكرر عنوان المحاضرة كعقدة، وممنوع عقدتين بنفس الاسم.
+- اسم العقدة موضوع حقيقي (زي «الأضلاع والفقرة الصدرية»)، مش رقم ولا «جزء 1»."""
 
 
 # Goals the platform runs on its own (processing an uploaded lecture). Their model calls are our cost, not the
@@ -519,21 +524,43 @@ def t_persist_web(c: Ctx) -> dict[str, Any]:
 # ------------------------------------------------------------------ tools: quiz (one question about one concept)
 @tool("retrieve_concept", "Find the lecture segments about the concept (no model call)")
 def t_retrieve_concept(c: Ctx) -> dict[str, Any]:
-    from ..learning.mastery import concepts_of
+    """Never refuse a concept. The study units are the lecture's topics (a list item such as «عضلة 5» belongs to
+    «عضلات البطن»), so the search widens instead of failing: the topic, the items folded into it, the nearest topic,
+    then the whole lecture. The student is told which one answered (anchor_kind), and the question is saved on that
+    anchor so progress lands on a real topic."""
+    from ..learning.mastery import canonical_concept, concepts_of, members_of
+    from ..learning.clarify import pick_concept
+    from .study import keywords
     if not c.lecture or c.lecture.user_id != c.user.id or not c.lecture.transcript:
         raise StepFailed("lecture_not_found")
-    concept = c.state.get("concept", "")
-    if concept not in concepts_of(c.lecture):
-        raise StepFailed("unknown_concept")
-    hits = retrieve(c.segs, concept, 3)
-    if not hits:  # a grouping node ("hormonal control") has no words of its own in the text: look under its child nodes
-        nodes = ((c.lecture.pack or {}).get("map") or {}).get("nodes") or []
-        ids = {n.get("id") for n in nodes if n.get("label") == concept}
-        kids = " ".join(str(n.get("label", "")) for n in nodes if n.get("parent") in ids)
-        hits = retrieve(c.segs, kids, 3) if kids else []
+    asked = str(c.state.get("concept") or "").strip()
+    concepts = concepts_of(c.lecture)
+    canon = canonical_concept(c.lecture, asked)
+    if canon and canon == asked:
+        anchor, kind = canon, "concept"
+    elif canon:                     # a list item, or another spelling of a topic: answer about the topic
+        anchor, kind = canon, "group"
+    else:
+        near = pick_concept(asked, "", concepts)   # a topic that is not this lecture's, spelled differently
+        if near:
+            anchor, kind = near, "nearest"
+        else:
+            anchor, kind = (concepts[0] if concepts else (c.lecture.title or "المحاضرة")), "lecture"
+    hits = retrieve(c.segs, anchor, 3)
+    if not hits and canon:
+        # a grouping node ("hormonal control") may have no words of its own: search the items that were folded into it
+        folded = members_of(c.lecture, anchor)
+        hits = retrieve(c.segs, " ".join(folded), 3) if folded else []
+    if not hits:
+        # lecture level: the title and the words that repeat through the lecture
+        hits = retrieve(c.segs, f"{c.lecture.title or ''} {' '.join(keywords(c.lecture.transcript))}", 3)
+    if not hits:
+        hits = list(c.segs[:3])
+        kind = "lecture"
     if not hits:
         raise Abstain("nothing_retrieved")
-    return {"hits": [h.n for h in hits]}
+    c.state["concept"], c.state["anchor_kind"] = anchor, kind
+    return {"hits": [h.n for h in hits], "anchor": anchor, "anchor_kind": kind}
 
 
 @tool("generate_quiz", "One model call: one multiple-choice question from the retrieved segments only", kind="llm")

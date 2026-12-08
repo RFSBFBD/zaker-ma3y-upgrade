@@ -58,6 +58,10 @@ class RepairOut(_Out):
 
 class Hits(_Out):
     hits: list[int]
+    # What the question is really about when the asked concept has no support of its own: the topic it belongs to,
+    # the nearest topic, or the lecture as a whole. The page tells the student which one it got.
+    anchor: Optional[str] = None
+    anchor_kind: Optional[str] = None
 
 
 class AnswerOut(_Out):
