@@ -137,6 +137,8 @@ import { NoteCanvas } from './note-canvas';
       background-attachment:local!important}
     .cv{width:100%;max-width:640px;aspect-ratio:2/1;border-radius:var(--r);touch-action:none;cursor:crosshair;display:block;margin:var(--sp-2) 0}
     .swatches{grid-template-columns:repeat(12,1fr);padding:0}
+    /* الموبايل: ١٢ لون في سطر واحد أوسع من الشاشة، فبينزلوا صفّين ٦×٢ بدل ما يعملوا سكرول أفقي */
+    @media (max-width:600px){.swatches{grid-template-columns:repeat(6,1fr)}}
     .imgs{display:flex;gap:var(--sp-2);flex-wrap:wrap}
     figure{margin:0;display:grid;gap:var(--sp-1);justify-items:start}
     .thumb{border:var(--bw-strong) solid var(--line);background:var(--card);border-radius:var(--r);padding:0;cursor:zoom-in;overflow:hidden}

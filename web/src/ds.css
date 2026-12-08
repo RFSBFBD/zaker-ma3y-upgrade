@@ -156,6 +156,11 @@
   linear-gradient(to inline-end,transparent 0,transparent 12%,var(--paper-margin) 12%,var(--paper-margin) calc(12% + 1px),transparent calc(12% + 1px))}
 .sheet canvas,.sheet .cv{background:transparent;touch-action:none}
 .sheet:focus-visible{outline:var(--ring-w) solid var(--ring);outline-offset:3px}
+/* جوه الورقة كل حاجة بتاخد ألوان الورقة، حتى في الوضع الداكن: الحقول والنصوص واللابل بتفضل مقروءة على الورق الفاتح */
+.sheet{color-scheme:light}
+.sheet input,.sheet select,.sheet textarea{background:var(--paper-sheet);color:var(--paper-ink);border-color:color-mix(in srgb,var(--paper-ink) 22%,transparent)}
+.sheet .field label,.sheet label{color:var(--paper-ink)}
+.sheet ::placeholder{color:color-mix(in srgb,var(--paper-ink) 45%,transparent)}
 
 /* شريط أدوات المحرر: زرار ٤٤×٤٤، والأداة المختارة بتاخد لون البراند */
 .tools{display:flex;align-items:center;gap:var(--sp-1);flex-wrap:wrap}
@@ -169,10 +174,10 @@
 
 /* لوحة الألوان: ١٢ لون، شبكة ٦×٢، كل لون زرار ٣٢ بدايرة بيضا لما يختار */
 .swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:var(--sp-2);padding:var(--sp-2)}
-.sw{width:var(--ctl-sm);height:var(--ctl-sm);border-radius:50%;border:1px solid rgba(0,0,0,.18);cursor:pointer;position:relative}
-.sw[aria-pressed="true"]{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--ink)}
-.sw:focus-visible{outline:var(--ring-w) solid var(--ring);outline-offset:2px}
-.sw.wide{width:100%;border-radius:var(--r-pill);height:10px}  /* عيّنة عريضة لسُمك الماركر */
+.swatches .sw{width:var(--ctl-sm);height:var(--ctl-sm);border-radius:50%;border:1px solid rgba(0,0,0,.18);cursor:pointer;position:relative}
+.swatches .sw[aria-pressed="true"]{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--ink)}
+.swatches .sw:focus-visible{outline:var(--ring-w) solid var(--ring);outline-offset:2px}
+.swatches .sw.wide{width:100%;border-radius:var(--r-pill);height:10px}  /* عيّنة عريضة لسُمك الماركر */
 
 /* الاستيكرز */
 .sticker{display:inline-grid;place-items:center;border-radius:var(--r-lg);background:var(--card);
