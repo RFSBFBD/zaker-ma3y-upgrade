@@ -8,6 +8,9 @@ from fastapi.testclient import TestClient
 from app.main import app
 from conftest import make_user
 
+# Not session-based: this route is guarded by the internal key header instead of a login and a CSRF token.
+# It is covered by tests/test_inline_jobs.py (403 without the key, 200 with it).
+INTERNAL = {("POST", "/api/internal/tick")}
 PUBLIC = {("GET", "/api/meta"), ("POST", "/api/auth/signup"), ("POST", "/api/auth/login"), ("POST", "/api/auth/reset"), ("GET", "/api/health"), ("GET", "/api/ready")}
 
 
@@ -28,6 +31,8 @@ def test_the_sweep_actually_sees_routes():
 def test_anonymous_is_refused_everywhere_except_public_routes(method, path, db):
     if (method, path) in PUBLIC:
         pytest.skip("public by design")
+    if (method, path) in INTERNAL:
+        pytest.skip("internal key, not a session: covered by test_inline_jobs.py")
     r = TestClient(app).request(method, path, json={})
     assert r.status_code in (401, 403), (method, path, r.status_code)
 
@@ -41,7 +46,7 @@ def test_student_cannot_use_admin_routes(method, path, db):
     assert r.status_code == 403, (method, path, r.status_code)
 
 
-@pytest.mark.parametrize("method,path", [r for r in routes() if r[0] in ("POST", "PUT", "PATCH", "DELETE") and r not in PUBLIC and r[1] != "/api/auth/logout"])
+@pytest.mark.parametrize("method,path", [r for r in routes() if r[0] in ("POST", "PUT", "PATCH", "DELETE") and r not in PUBLIC and r not in INTERNAL and r[1] != "/api/auth/logout"])
 def test_writes_need_the_csrf_token(method, path, db):
     make_user(db, phone="01299990002")
     c = TestClient(app)
