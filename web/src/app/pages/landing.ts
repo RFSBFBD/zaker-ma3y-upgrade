@@ -3,6 +3,7 @@ import { Prefs, T } from '../i18n';
 import { Router, RouterLink } from '@angular/router';
 import { Api } from '../api';
 import { Logo } from '../logo';
+import { environment } from '../../environments/environment';
 
 /** One inline icon set for the landing. Line icons on purpose: they sit on the identity palette without shouting. */
 @Component({
@@ -214,13 +215,49 @@ interface Faq { q: string; a: string }
           <a class="btn teal big" routerLink="/signup">ابدأ مذاكرة</a>
           <p class="trial small">٣ أيام مجانًا · مادة واحدة · من غير أي دفع</p>
         </div>
-        <footer class="foot">
-          <div class="foot-brand"><nb-logo [size]="24" /><span>ذاكر معي · Zaker Ma'aya</span></div>
-          <p class="foot-note">أداة مذاكرة بالذكاء الاصطناعي. مش دكتور ومش بديل عن المراجع. راجع المعلومة الطبية من مصدرك قبل ما تعتمد عليها.</p>
-          <p class="foot-copy">© ٢٠٢٦ ذاكر معي</p>
-        </footer>
       </div>
     </section>
+
+    <!-- ٨ · الفوتر -->
+    <footer class="site-foot" id="contact">
+      <div class="wrap">
+        <div class="fgrid">
+          <div class="fbrand">
+            <a class="fbrand-row" routerLink="/" aria-label="ذاكر معي">
+              <nb-logo [size]="34" />
+              <span class="fbrand-t"><b>ذاكر معي</b><small>Zaker Ma'aya</small></span>
+            </a>
+            <p class="fbrand-p">محاضراتك وملخصاتك وبطاقاتك، كلها من نص محاضرتك إنت.</p>
+            <a class="btn teal" routerLink="/signup">ابدأ مذاكرة</a>
+          </div>
+
+          <nav class="fcol" aria-label="المنصة">
+            <h3>المنصة</h3>
+            <a routerLink="/signup">حساب جديد</a>
+            <a routerLink="/login">دخول</a>
+            <a href="#how">إزاي بتشتغل</a>
+          </nav>
+
+          <nav class="fcol" aria-label="المزايا">
+            <h3>المزايا</h3>
+            <a href="#what">من يومك</a>
+            <a href="#faq">الكليات</a>
+            <a href="#faq">الأسئلة الشائعة</a>
+          </nav>
+
+          <nav class="fcol" aria-label="تواصل">
+            <h3>تواصل</h3>
+            <a [attr.href]="waLink" target="_blank" rel="noopener">واتساب الدعم</a>
+            <a [attr.href]="waLink" target="_blank" rel="noopener">استرجاع كلمة السر</a>
+          </nav>
+        </div>
+
+        <div class="flegal">
+          <p class="fnote">ذاكر معي أداة مذاكرة بالذكاء الاصطناعي، وليست بديلًا عن المراجع الطبية المعتمدة.</p>
+          <p class="fcopy">© {{ year }} ذاكر معي · Zaker Ma'aya</p>
+        </div>
+      </div>
+    </footer>
   </div>`,
   styles: [`
     :host{display:block}
@@ -361,10 +398,46 @@ interface Faq { q: string; a: string }
     .cta-card p{margin:0;color:var(--fg2);font-size:var(--fs-2)}
     .cta-card .btn{background:var(--gold);color:var(--onGold);margin-top:.6rem;text-decoration:none;font-weight:800}
     .cta-card .trial{color:var(--mute)}
-    .foot{display:grid;gap:.55rem;padding:1.8rem 0 0;text-align:center;justify-items:center}
-    .foot-brand{display:inline-flex;align-items:center;gap:.4rem;font-weight:700;font-size:var(--fs-2);color:var(--fg)}
-    .foot-note{margin:0;font-size:var(--fs-1);color:var(--mute);line-height:1.85;max-width:36rem}
-    .foot-copy{margin:0;font-size:var(--fs-1);color:var(--mute)}
+    /* الفوتر نسختين: باندا البراند (الافتراضي)، أو «calm» — سطح من الباليتة وشريط براند رفيع.
+       النص كله بياخد --band-fg، فتباينه ٨.٦–١٣ في الباندا و٥.٥–١٧ في الهادية. */
+    .site-foot{--band-bg:var(--teal2);--band-fg:var(--btn-fg);
+      background:var(--band-bg);color:var(--band-fg);margin-top:2.6rem;padding:2.6rem 0 1.4rem}
+    .site-foot:not(.calm) nb-logo{--brand-mark:var(--btn-fg);--mark-line:var(--teal2)}
+    .site-foot.calm{--band-bg:var(--surface-2);--band-fg:var(--ink);
+      border-block-start:3px solid var(--teal)}
+    .fgrid{display:grid;gap:1.9rem}
+    .fbrand{display:grid;gap:.9rem;justify-items:start}
+    .fbrand-row{display:inline-flex;align-items:center;gap:.55rem;color:var(--band-fg);text-decoration:none}
+    .fbrand-t{display:grid;line-height:1.15}
+    .fbrand-t b{font-size:1.05rem;font-weight:800}
+    .fbrand-t small{font-size:.62rem;letter-spacing:.1em;opacity:.78}
+    .fbrand-p{margin:0;justify-self:stretch;font-size:var(--fs-2);line-height:1.8;max-width:26rem;
+      color:color-mix(in srgb,var(--band-fg) 84%,transparent)}
+    .site-foot .btn.teal{background:var(--band-fg);color:var(--band-bg);font-weight:800;text-decoration:none}
+    .site-foot .btn.teal:hover{background:color-mix(in srgb,var(--band-fg) 90%,transparent)}
+    .site-foot.calm .btn.teal{background:var(--teal);color:var(--btn-fg)}
+    .fcol{display:grid;gap:.45rem;align-content:start}
+    .fcol h3{margin:0 0 .3rem;font-size:var(--fs-1);font-weight:800;letter-spacing:.02em;
+      color:color-mix(in srgb,var(--band-fg) 72%,transparent)}
+    .fcol a{color:var(--band-fg);text-decoration:none;font-size:var(--fs-2);font-weight:600;
+      width:max-content;max-width:100%;padding:.15rem 0}
+    .fcol a:hover{text-decoration:underline;text-underline-offset:3px}
+    .fcol a:focus-visible{outline:2px solid var(--band-fg);outline-offset:3px;border-radius:4px}
+    .flegal{display:grid;gap:.5rem;margin-top:1.9rem;padding-top:1.1rem;
+      border-block-start:1px solid color-mix(in srgb,var(--band-fg) 24%,transparent)}
+    .fnote{margin:0;font-size:var(--fs-2);line-height:1.85;max-width:54ch;
+      color:color-mix(in srgb,var(--band-fg) 88%,transparent)}
+    .fcopy{margin:0;font-size:var(--fs-1);color:color-mix(in srgb,var(--band-fg) 70%,transparent)}
+    @media (min-width:640px){
+      .fgrid{grid-template-columns:1fr 1fr;gap:1.6rem 2rem}
+      .fbrand{grid-column:1 / -1}
+    }
+    @media (min-width:900px){
+      .fgrid{grid-template-columns:1.7fr 1fr 1fr 1fr;gap:2.4rem;align-items:start}
+      .fbrand{grid-column:auto}
+      .site-foot{padding:3.4rem 0 1.6rem}
+      .flegal{grid-template-columns:1fr auto;align-items:center;gap:1.2rem}
+    }
 
     /* الحركة */
     @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
@@ -414,6 +487,16 @@ export class LandingPage implements OnInit {
   private api = inject(Api);
   private router = inject(Router);
   prefs = inject(Prefs);
+
+  /**
+   * رقم الدعم على واتساب، جاي من `environment.supportPhone` (بيتبدل من ملف البيئة وقت البيلد).
+   * الرقم الافتراضي هنا احتياطي بس — ومفيش رقم مكتوب في أي مكان تاني في الصفحة.
+   */
+  supportPhone = environment.supportPhone ?? '201509986867';
+  get waLink() { return `https://wa.me/${this.supportPhone}`; }
+
+  /** سنة الحقوق بالأرقام العربي، بتتحسب كل مرة عشان ما تقدمش */
+  year = new Date().getFullYear().toString().replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[+d]);
 
   pick = signal(0);
   open = signal<number | null>(0);
@@ -471,4 +554,5 @@ export class LandingPage implements OnInit {
 
   toggle(i: number): void { this.open.set(this.open() === i ? null : i); }
 }
+
 
