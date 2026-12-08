@@ -1,7 +1,26 @@
 # Semantic retrieval for the sourced answer: plan, costs, and what it changes
 
-Status: **plan only, nothing implemented.** Written 8 Dec 2026 after live testing found that the sourced answer misses
-sentences that are literally in the lecture.
+Status: **(أ), (ب), (ج) implemented on `feat/medical-knowledge-layer`; (د) behind a switch, off by default.**
+Written 8 Dec 2026 after live testing found that the sourced answer misses sentences that are literally in the lecture.
+
+## 0. What was measured, and what was not
+
+`backend/eval/o2` now carries 29 questions (the original 26 plus three built from the live failures) and a fourth fictional
+lecture `lec4.txt` that holds the target sentences. Run from `backend/`: `PYTHONPATH=. python eval/o2/run.py --before` for the
+old behaviour, `python eval/o2/run.py` for the new one.
+
+| run | top 1 | top 3 | top 5 |
+|---|---|---|---|
+| **before**: old tokenizer, words only | 18/29 | 23/29 | 24/29 |
+| **after**: new tokenizer, words only | 19/29 | 24/29 | 25/29 |
+| with the embedding ranking | *not measured tonight* | | |
+
+The one question the word-level fix moves is «بتنشأ إمتى؟» — the dialect form that failed live now finds «تنشأ» in the lecture.
+**The embedding column is not measured**: it needs the Cloudflare Workers AI token, and the vault refuses to release it into
+this sandbox without Mohamed's approval (two approval links were raised, one per field). Either he taps them, or the run
+happens on a machine where the token is already configured. Do not read this table as the full result: the paraphrase case
+(«What number should anticoagulation aim for in a replaced valve?») is a question with no shared words, and only the embedding
+row can show whether it is fixed.
 
 ## 1. What is actually broken (not a rewrite)
 

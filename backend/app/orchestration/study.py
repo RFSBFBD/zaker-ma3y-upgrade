@@ -98,6 +98,12 @@ def tokenize(s: str) -> list[str]:
                 break
         if len(t) >= 2 and t not in _STOP:
             out.append(t)
+        # a single-letter prefix carries the same word: «بتنشأ» is «تنشأ». Both forms are indexed and queried, so the
+        # dialect form finds the lecture's wording and the wording finds the dialect form.
+        if len(t) >= 4 and t[0] in "بلكف":
+            bare = t[1:]
+            if len(bare) >= 3 and bare not in _STOP and bare not in out:
+                out.append(bare)
     return out
 
 
