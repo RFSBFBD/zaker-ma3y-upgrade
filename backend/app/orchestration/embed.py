@@ -3,6 +3,7 @@ Embeddings come from Cloudflare Workers AI inside its free allowance; nothing ru
 Any failure (no key, quota, network) returns None and the caller keeps the word-based result: Q&A never depends on this."""
 from __future__ import annotations
 import hashlib
+import logging
 import math
 import re
 import struct
@@ -16,6 +17,7 @@ BATCH = 20
 MAX_SEGMENTS = 400
 MIN_SEMANTIC = 0.40   # measured: off-topic questions score 0.26-0.36 against a lecture, on-topic paraphrases 0.27-0.73 (no clean line: the answer gates still decide)
 client_factory = lambda: None     # tests replace this with a mocked httpx.Client
+log = logging.getLogger(__name__)
 
 
 def credentials(db: Session) -> tuple[str, str] | None:
@@ -103,6 +105,9 @@ def hybrid_hits(db: Session, lecture, segs, question: str, lexical: list, k: int
         return None
     cs = [_cos(qv[0], v) for v in vs]
     if not lexical and max(cs) < MIN_SEMANTIC:
+        # Calibration signal only: one number, no question and no lecture text. Read it from the service log to tune
+        # MIN_SEMANTIC on real rejections instead of the estimated band in the comment above.
+        log.info("embed.reject max_cs=%.3f segments=%d", max(cs), len(segs))
         return None            # no shared words and not even close in meaning: leave it to abstain, as before
     sem = [segs[j].n for j in sorted(range(len(segs)), key=lambda j: -cs[j])]
     from .study import retrieve

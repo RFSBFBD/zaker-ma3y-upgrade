@@ -53,10 +53,14 @@ def _nums(t: str) -> set[str]:
     return {n.replace(",", ".") for n in _NUM.findall(t.translate(_DIG))}
 
 
-def unanchored(answer: str, source: str) -> list[str]:
-    """Numbers (always) and Latin terms (only when the source is Latin script) in the answer that the source lacks."""
+def unanchored(answer: str, source: str, terms: bool = True) -> list[str]:
+    """Numbers (always) and, when terms=True, Latin terms the source lacks.
+
+    The answer flow checks numbers only (`terms=False`) and sends terms to the judge: a correct Arabic answer reuses
+    Latin medical terms, and a cheap lexical check cannot fairly decide whether a term was invented or just appears in
+    another retrieved segment. The judge is a separate fail-closed call, so nothing is let through unexamined."""
     miss = sorted(_nums(answer) - _nums(source))
-    if script(source) == "lat":
+    if terms and script(source) == "lat":
         src = {t.lower() for t in _TERM.findall(source)}
         miss += sorted({t.lower() for t in _TERM.findall(answer)} - src - _COMMON_EN)
     return miss

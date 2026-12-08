@@ -393,11 +393,12 @@ def t_verify_answer(c: Ctx) -> dict[str, Any]:
     from ..learning import xcheck
     src = "\n".join(x.text for x in cited)
     if xcheck.is_cross(ans["answer"], src):
-        # different script from the source: lexical overlap is meaningless, so anchors + a judge call decide
-        # Anchors are checked against every segment the model was given, not only the ones it cited: an answer may
-        # legitimately cite a subset of the segments while using a term that appears in another retrieved one.
+        # different script from the source: lexical overlap is meaningless, so a number anchor plus a judge call decide.
+        # Numbers must appear in the segments the model was given (an invented figure abstains before the judge). Latin
+        # terms go to the judge instead: a correct Arabic answer reuses medical terms that a cheap lexical check cannot
+        # fairly judge (it abstained on answers that were right), and the judge is a separate fail-closed call.
         context = "\n".join(by_n[n].text for n in c.state.get("hits", []) if n in by_n) or src
-        if xcheck.unanchored(ans["answer"], context):
+        if xcheck.unanchored(ans["answer"], context, terms=False):
             raise Abstain("unanchored_claim")
         return {"cross": True}
     ratio = support_ratio(ans["answer"], cited)
