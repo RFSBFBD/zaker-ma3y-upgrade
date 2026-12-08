@@ -1,8 +1,9 @@
-const puppeteer = require('/tmp/live/web/node_modules/puppeteer-core');
+// npm i -D puppeteer-core  (uses the Chrome already installed on the machine)
+const puppeteer = require('puppeteer-core');
 const URL = 'http://localhost:4321/' + ['الإدارة', 'المكتبة-الطبية'].map(encodeURIComponent).join('/');
 const OUT = '/downloads';
 (async () => {
-  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  const b = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const p = await b.newPage();
   const go = async (w, h) => { await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 }); await p.goto(URL, { waitUntil: 'networkidle2' }); await new Promise(r => setTimeout(r, 700)); await p.addStyleTag({ content: 'header{position:static !important}' }); await new Promise(r => setTimeout(r, 200)); };
   const shot = async (name, full = true) => { await p.screenshot({ path: `${OUT}/${name}.png`, fullPage: full }); console.log('shot', name); };
