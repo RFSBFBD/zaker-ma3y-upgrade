@@ -9,7 +9,7 @@ from ..access.service import can_add_subject, get_access
 from ..core.errorlog import SYSTEM_CODES, log_error
 from ..core.settings_store import get_num
 from ..jobs.queue import enqueue
-from ..models import Lecture, Subject, Upload, User
+from ..models import Lecture, Subject, Upload, User, Job
 from ..orchestration import budget
 from ..orchestration.agent import run_goal
 from ..orchestration.provider import AiProvider, ProviderError, TransientProviderError
@@ -174,6 +174,14 @@ def convert_job(db: Session, provider: AiProvider | None, payload: dict) -> None
     if not up or not lec:
         return
     if up.status == "converted" or not up.temp_path:
+        # Already converted (or the original is gone). Never leave the lecture sitting at "queued" with no job: either
+        # the text is there and only the pack job is missing, or the file is lost and the student needs a reason.
+        if lec.status in ("queued", "transcribing", "processing"):
+            if lec.transcript:
+                enqueue(db, "study_pack", {"lecture_id": lec.id}, f"pack:{lec.id}:heal{int(datetime.now(timezone.utc).timestamp())}")
+            else:
+                _fail_upload(db, up, lec, "upload_lost")
+            db.commit()
         return
     user = db.get(User, lec.user_id)
     assert user
@@ -314,3 +322,29 @@ def _images_to_markdown(db: Session, provider: AiProvider | None, user: User, le
     if len(re.sub(r"^## .*$", "", md, flags=re.M).strip()) < 20:
         raise convert.ConversionError("too_little_text")
     return md
+
+
+def heal_stuck(db: Session, older_than_minutes: int = 10) -> list[dict]:
+    """A lecture whose job disappeared (a restart mid-job, an enqueue lost with a rollback) spins on "queued" forever,
+    because nothing is left to move it. This gives it a job again, or a reason the student can read."""
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=older_than_minutes)
+    live = {int(x) for x in db.scalars(select(Job.payload["lecture_id"].astext).where(Job.status.in_(("queued", "running"))))
+            if x and str(x).isdigit()}
+    fixed: list[dict] = []
+    for lec in db.scalars(select(Lecture).where(Lecture.status.in_(("queued", "transcribing", "processing")),
+                                                Lecture.created_at < cutoff)):
+        if lec.id in live:
+            continue
+        stamp = int(datetime.now(timezone.utc).timestamp())
+        up = db.scalar(select(Upload).where(Upload.lecture_id == lec.id, Upload.temp_path.is_not(None)).order_by(Upload.id.desc()))
+        if lec.transcript:
+            enqueue(db, "study_pack", {"lecture_id": lec.id}, f"pack:{lec.id}:heal{stamp}")
+            fixed.append({"lecture_id": lec.id, "action": "requeued_pack"})
+        elif up is not None:
+            enqueue(db, "convert_lecture", {"upload_id": up.id, "lecture_id": lec.id}, f"convert:{up.id}:heal{stamp}")
+            fixed.append({"lecture_id": lec.id, "action": "requeued_convert"})
+        else:
+            lec.status, lec.error = "failed", "upload_lost"
+            fixed.append({"lecture_id": lec.id, "action": "failed_upload_lost"})
+    db.commit()
+    return fixed

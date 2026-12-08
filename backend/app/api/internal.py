@@ -37,5 +37,10 @@ def tick(x_internal_key: str = Header(default="")) -> dict:
         raise HTTPException(status_code=503, detail="internal_key_not_configured")
     if not secrets.compare_digest(x_internal_key.encode(), key.encode()):
         raise HTTPException(status_code=403, detail="forbidden")
+    from ..core.db import session_scope
+    from ..lectures.service import heal_stuck
+
+    with session_scope() as db:
+        healed = heal_stuck(db)          # a lecture whose job vanished gets a new one instead of waiting forever
     ran = inline.drain(limit=3)
-    return {"ran": ran, **inline.queue_state()}
+    return {"ran": ran, "healed": healed, **inline.queue_state()}
