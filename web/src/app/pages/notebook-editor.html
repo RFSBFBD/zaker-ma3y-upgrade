@@ -373,6 +373,18 @@
       }
       @if (modelEl(); as mel) {
         @if (overlayRect(mel); as r) {
+          <svg class="nbx-leaders" aria-hidden="true">
+            @for (a of anchors(); track a.id) {
+              @if (a.visible && noteFor(mel, a.id); as n) {
+                @if (n.point) {
+                  <line [attr.x1]="r.left + a.x" [attr.y1]="r.top + a.y"
+                        [attr.x2]="r.left + a.x + 38" [attr.y2]="r.top + a.y - 30" stroke="#8E3A5D" stroke-width="1.4" />
+                  <circle [attr.cx]="r.left + a.x" [attr.cy]="r.top + a.y" r="3.2" fill="#8E3A5D" />
+                  <text [attr.x]="r.left + a.x + 42" [attr.y]="r.top + a.y - 26" fill="#3E2C0C" font-size="11">{{ n.text }}</text>
+                }
+              }
+            }
+          </svg>
           <div class="nbx-model" [style.left.px]="r.left" [style.top.px]="r.top"
                [style.width.px]="r.width" [style.height.px]="r.height">
             <div class="nbx-model-grip" (pointerdown)="gripDown($event, mel)" (pointermove)="gripMove($event)"
@@ -381,8 +393,9 @@
             </div>
             <nb-model [src]="assetUrl(mel.content.asset_id ?? 0)" [camera]="mel.content.camera || null"
                       [frozen]="isFrozen(mel)" [structure]="mel.content.structure || null"
-                      [hidden]="mel.content.hidden || []"
-                      (cameraChange)="onCamera(mel.id, $event)" (structures)="onStructures($event)" />
+                      [hidden]="mel.content.hidden || []" [notes]="mel.content.annotations ?? []"
+                      (cameraChange)="onCamera(mel.id, $event)" (structures)="onStructures($event)"
+                      (pointPick)="onPointPick(mel, $event)" (anchors)="anchors.set($event)" />
           </div>
         }
       }
@@ -424,10 +437,19 @@
             <p class="nbx-muted">{{ 'مربوط بالأطلس:' | t:'Anchored to the atlas:' }} <b dir="ltr">{{ el.content.structure_id }}</b></p>
           }
           @for (n of el.content.annotations ?? []; track n.id) {
-            <div class="nbx-row">
+            <div class="nbx-row nbx-note">
               <span>{{ n.text }}</span>
+              @if (!meshPresent(n.mesh)) {
+                <span class="nbx-gone" [title]="'التعليق لسه في مكانه، بس المجسم اللي كان عليه مش في النسخة دي' | t:'The note stays on its spot; the mesh it was made on is not in this version'">{{ 'المجسم مش في النسخة دي' | t:'mesh gone in this version' }}</span>
+              }
               <button type="button" (click)="removeStructureNote(n.id)" [title]="'امسح التعليق' | t:'Delete note'">✕</button>
             </div>
+          }
+          @if (pendingPoint(); as pt) {
+            <p class="nbx-muted">{{ 'النقطة المختارة:' | t:'Picked point:' }} <b dir="ltr">{{ pt[0] }}, {{ pt[1] }}, {{ pt[2] }}</b>
+              <button type="button" (click)="pendingPoint.set(null)">{{ 'امسحها' | t:'clear' }}</button></p>
+          } @else {
+            <p class="nbx-muted">{{ 'دوس على المجسم تختار نقطة، والتعليق هيتعلق بيها.' | t:'Click the model to pick a point; the note will hang off it.' }}</p>
           }
           <div class="nbx-row">
             <input [value]="noteDraft()" (input)="noteDraft.set($any($event.target).value)"

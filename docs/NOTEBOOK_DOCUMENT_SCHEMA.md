@@ -231,15 +231,15 @@ run above.
 | --- | --- | --- |
 | Editor UI, infinite canvas, page mode, vector strokes, operation-level undo | Phase B2 | the format had to exist and be reviewed first |
 | Asset versions, checksums, object storage, thumbnails, deep GLB validation | Phase B3/D | `asset_version` is stored and refused when unverifiable rather than pretended |
-| 3D camera/selection behaviour, pinned views | Phase E | the fields exist (`camera`, `structure`, `systems`, `hidden`, `isolated`); no code interprets them yet, and nothing claims to |
-| Structure-anchored annotations | Phase F (needs the atlas structure model) | an annotation needs a structure id that does not exist yet |
+| Pinned views shared between elements, `systems` and `isolated` | later | `camera`, `structure` and `hidden` are read by the viewer now; `systems` and `isolated` are still stored and not interpreted |
+| Structure-anchored annotations | done: `content.annotations[]` with `structure_id`, `mesh` and `point` (section 4) | shipped with the atlas structure model, not before it |
 | Notebook indexing for the AI, element-level citations | Phase H | the document is the input; the pipeline is not built |
 | Importing legacy `notes` into the new format | after the owner decides (audit §12) | it is a data migration with a product decision attached |
 | Pruning old versions | later, with a retention policy | history is cheap now and losing it silently is worse than keeping it |
 
 ## 6. Tests
 
-`backend/tests/test_notebook_engine.py` — 20 tests, all run against a real PostgreSQL 16:
+`backend/tests/test_notebook_engine.py` — 35 tests, all run against a real PostgreSQL 16:
 
 | test | proves |
 | --- | --- |
@@ -340,6 +340,13 @@ the asset pins read, exactly like images and models.
 | `annotations[].text` | note | required, non-empty |
 | `annotations[].structure_id` | note | the atlas key, same shape rule as `content.structure_id`; refused otherwise |
 | `annotations[].mesh` | note | the raw mesh name the note was made on, the fallback when the atlas cannot resolve the key |
+| `annotations[].point` | note | the spot on the mesh, in the model's own coordinate system: exactly three numbers, each within ±1e6, rounded to 5 decimals; optional, because a note can be attached to a structure without a picked spot |
 
 A note with only a mesh name is valid on purpose: it is what a model that the atlas does not cover produces, and
 refusing it would mean a student cannot annotate a model until an admin imports an atlas for it.
+
+A `point` is model space, not page space. That is the whole point of storing it: a page coordinate would break the
+moment the element is moved or resized on the board, while a model-space point survives a camera change, a re-open
+and a re-export of the same geometry. The schema checks only the shape (three finite numbers, sane magnitude) and
+never the geometry: the backend does not open the GLB, so a point that no longer sits on any mesh is still a valid
+note, and the editor is what shows the mesh as gone instead of dropping the annotation.

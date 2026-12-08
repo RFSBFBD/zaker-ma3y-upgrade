@@ -85,6 +85,9 @@ export class NotebookEditor implements OnInit, OnDestroy {
   readonly atlasSystems = signal<{ key: string; name_ar: string; name_en: string;
     structures: { key: string; name_ar: string; name_en: string; children: any[] }[] }[]>([]);
   readonly noteDraft = signal('');
+  /** The spot on the model the next note will point at, in model space. */
+  readonly pendingPoint = signal<number[] | null>(null);
+  readonly anchors = signal<{ id: string; x: number; y: number; visible: boolean }[]>([]);
   /** Every 3D element on the page, selected or not: the unselected ones get buttons over their static card. */
   readonly modelled = computed(() => this.elements().filter(e => e.type === 'model3d' || e.type === 'sticker3d'));
   private dragStickerItem: NbStickerItem | null = null;
@@ -1304,8 +1307,35 @@ export class NotebookEditor implements OnInit, OnDestroy {
     setTimeout(() => (document.getElementById('nb-text') as HTMLTextAreaElement | null)?.focus(), 60);
   }
 
-  /** A note on the structure the model has picked. The atlas key is stored beside the mesh name, so the note can be
-   *  reattached when the model is replaced. */
+  /** A click on the mesh: keep the spot (in the model's own space), and keep the mesh and its atlas key in step with
+   *  it. The key is what reattaches a note when the model is replaced. */
+  onPointPick(el: NbElement, ev: { mesh: string | null; point: number[] }) {
+    this.pendingPoint.set(ev.point);
+    if (!ev.mesh || ev.mesh === el.content.structure) return;
+    const before: NbElement = { ...el, content: { ...el.content } };
+    this.patchEl(before, { ...el, content: { ...el.content, structure: ev.mesh } }, 'structure');
+    const assetId = el.content.asset_id;
+    if (!assetId) return;
+    void this.api.atlasLookup(assetId, ev.mesh).then(r => {
+      if (!r.structure_id) return;
+      this.elements.update(list => list.map(e => (e.id === el.id ? { ...e, content: { ...e.content, structure_id: r.structure_id! } } : e)));
+      this.queueSave();
+    }).catch(() => { /* an unmapped mesh is fine: the mesh name stands on its own */ });
+  }
+
+  /** Whether the model still reports this mesh. A note whose mesh is gone keeps its point and its text: the point is
+   *  in the model's own space, so it stays on the same physical spot. The panel says the mesh is gone instead of
+   *  dropping the note. */
+  meshPresent(name: string | null | undefined) {
+    if (!name) return true;
+    const list = this.structures();
+    return !list.length || list.includes(name);
+  }
+
+  noteFor(el: NbElement, id: string) {
+    return (el.content.annotations ?? []).find(n => n.id === id) ?? null;
+  }
+
   addStructureNote() {
     const one = this.single();
     const text = this.noteDraft().trim();
@@ -1313,10 +1343,14 @@ export class NotebookEditor implements OnInit, OnDestroy {
     const target = one.content.structure_id || one.content.structure;
     if (!target) { this.error.set('اختار التركيب الأول، بعدين اكتب التعليق.'); return; }
     const before: NbElement = { ...one, content: { ...one.content, annotations: [...(one.content.annotations ?? [])] } };
-    const note = { id: this.uid(), text, structure_id: one.content.structure_id, mesh: one.content.structure, at: new Date().toISOString() };
+    const note = {
+      id: this.uid(), text, structure_id: one.content.structure_id, mesh: one.content.structure,
+      point: this.pendingPoint() ?? undefined, at: new Date().toISOString(),
+    };
     const notes = [...(one.content.annotations ?? []), note];
     this.patchEl(before, { ...one, content: { ...one.content, annotations: notes } }, 'annotate');
     this.noteDraft.set('');
+    this.pendingPoint.set(null);
   }
 
   removeStructureNote(id: string) {

@@ -401,3 +401,37 @@ def test_an_annotation_needs_text_and_a_valid_key(db):
                         "content": {"asset_id": up["id"], "asset_version": up["version"],
                                     "annotations": [{"id": "n1", "text": "x", "structure_id": "Heart Atrium"}]}}]
     assert create(c, h, document=bad).status_code == 422
+
+
+def test_a_note_can_point_at_a_spot_on_the_model(db):
+    """The point is in the model's own space, so it is camera-independent and survives a reload unchanged."""
+    make_user(db, phone="01250000091")
+    c, h = login("01250000091")
+    up = c.post("/api/assets", files={"file": ("p.png", PNG, "image/png")}, headers=h).json()
+    d = doc()
+    d["elements"] = [{
+        "id": "e1", "type": "model3d", "geometry": {"x": 0.2, "y": 0.2, "w": 0.3, "h": 0.3},
+        "content": {"asset_id": up["id"], "asset_version": up["version"], "structure": "atrium", "structure_id": "heart.atrium",
+                    "annotations": [{"id": "n1", "text": "هنا الصمام", "structure_id": "heart.atrium",
+                                     "mesh": "atrium", "point": [0.25, -0.5, 1.75]}]},
+        "refs": [{"kind": "upload", "id": up["id"], "version": up["version"]}],
+    }]
+    r = create(c, h, document=d)
+    assert r.status_code == 201, r.text
+    note = c.get(f"/api/notebooks/{r.json()['id']}", headers=h).json()["document"]["elements"][0]["content"]["annotations"][0]
+    assert note["point"] == [0.25, -0.5, 1.75]
+    assert note["structure_id"] == "heart.atrium" and note["mesh"] == "atrium"
+
+
+def test_a_point_must_have_three_numbers(db):
+    make_user(db, phone="01250000092")
+    c, h = login("01250000092")
+    up = c.post("/api/assets", files={"file": ("p.png", PNG, "image/png")}, headers=h).json()
+    d = doc()
+    d["elements"] = [{
+        "id": "e1", "type": "model3d", "geometry": {"x": 0.2, "y": 0.2, "w": 0.3, "h": 0.3},
+        "content": {"asset_id": up["id"], "asset_version": up["version"],
+                    "annotations": [{"id": "n1", "text": "x", "point": [1, 2]}]},
+        "refs": [{"kind": "upload", "id": up["id"], "version": up["version"]}],
+    }]
+    assert create(c, h, document=d).status_code == 422

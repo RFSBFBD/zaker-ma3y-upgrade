@@ -66,6 +66,11 @@ The script draws a pressure-varying stroke, a mouse stroke, a highlighter band, 
 and a sticky note, then checks undo/redo step by step, waits for the autosave, prints what the server received, and
 screenshots board mode and page mode.
 
+`shots-point-notes.js` drives the point notes on a live 3D element: it places a sticker, selects it, clicks the mesh,
+types a note and adds it, then prints the leader-line count, the anchor dot and what the server received, reloads and
+checks the line comes back, orbits the camera and checks the anchor moved while the line stayed, and finally patches
+the note's mesh to one the model does not have and checks the panel flags it while the line still draws.
+
 ## Assets: upload, id, version, checksum
 
 The document never carries bytes. An image element stores `asset_id` + `asset_version` and one `upload` ref;
@@ -214,11 +219,35 @@ type the note and add it. Each note stores:
 
 - `text`, the note itself;
 - `structure_id`, the atlas key, when the atlas knows the structure;
-- `mesh`, the raw mesh name the model reported.
+- `mesh`, the raw mesh name the model reported;
+- `point`, the spot on the mesh the note hangs off, in the model's own space, when the note was made by clicking the
+  model.
 
 The key is what reattaches the note when the model is replaced; the mesh name is what keeps the note readable on a
 model the atlas does not cover. When a model is upgraded and the mapping changes, the note still resolves through
 its key, and only a note with no key at all depends on the mesh name.
+
+**A note pinned to a spot.** Clicking the mesh picks a point, so a note can point at the valve rather than at the
+whole atrium. The click is raycast against the model's meshes and the hit is converted into the model's own
+coordinate system before it is stored, so the stored point means the same physical spot at any camera angle and at
+any size the element has on the board. Only a click picks: the picker gives up when the pointer moved more than 5px
+or the button was held longer than 700ms, so turning the model never drops a note. The picked spot shows in the panel
+(«النقطة المختارة» with the three numbers) with a clear button until the note is added.
+
+A note that has a point draws a leader line: a dot on the spot itself and a line out to the note's text. The line is
+re-projected from the model on every draw, so it follows the camera while the model is turned, and it follows the
+element when it is dragged around the board. It is not stored as a page coordinate: on reopen the line comes back
+from the stored point, whatever camera the element was left with.
+
+**When the structure a point belonged to is gone.** A new version of a model can drop or rename a mesh, and the note
+is not dropped with it. Its text, key and point all stay, and the line keeps drawing on the same spot, because the
+point lives in the model's own coordinate system and re-exporting the same geometry does not change that. The panel
+says the mesh is gone («المجسم مش في النسخة دي») instead of pretending the note is still attached to it. The key is
+what can reattach the note: if the atlas maps the same structure to a different mesh in the new version, the note
+already carries that key. If the model's own coordinate system itself changed (a re-export with a different origin or
+scale), the stored point can no longer be trusted, and the honest fix is to delete the note and add it again on the
+new mesh; nothing guesses a new spot. Notes made before points existed carry no `point`: they still list in the panel
+with their key and mesh, they just draw no line.
 
 ## The atlas browser
 

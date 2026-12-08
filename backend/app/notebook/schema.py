@@ -137,7 +137,21 @@ class StructureNote(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_TEXT)
     structure_id: str | None = Field(default=None, max_length=80)
     mesh: str | None = Field(default=None, max_length=80)
+    # The spot on the model the note points at, in the model's own coordinate space. Camera-independent and
+    # stable across a reload; it survives a model version swap as long as the model keeps its own axes.
+    point: list[float] | None = None
     at: str | None = Field(default=None, max_length=40)
+
+    @field_validator("point")
+    @classmethod
+    def _point3(cls, v: list[float] | None) -> list[float] | None:
+        if v is None:
+            return None
+        if len(v) != 3:
+            raise ValueError("point_has_three_numbers")
+        if any(abs(float(n)) > 1e6 for n in v):
+            raise ValueError("point_out_of_range")
+        return [round(float(n), 5) for n in v]
 
     @field_validator("structure_id")
     @classmethod

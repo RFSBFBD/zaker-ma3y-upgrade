@@ -86,6 +86,9 @@ button.nbx-ghost { background: transparent; }
 .nbx-props button.nbx-danger { color: #8C2B1E; border-color: #E9C6BE; }
 .nbx-props button.nbx-primary.nbx-wide { width: 100%; padding: 9px 12px; margin-top: 10px; background: var(--accent, #8E3A5D); color: #fff; border-color: transparent; }
 .nbx-props .nbx-muted { font-size: 12.5px; color: var(--muted, #6B6560); line-height: 1.6; }
+.nbx-props .nbx-note { flex-wrap: wrap; gap: 6px; align-items: center; }
+.nbx-props .nbx-note > span:first-child { flex: 1 1 auto; }
+.nbx-props .nbx-gone { font-size: 11px; color: #8A6A12; background: #FBF3DC; border: 1px solid #EBDCAF; border-radius: 6px; padding: 1px 6px; }
 
 @media (max-width: 860px) {
   .nbx-props { display: none; }
@@ -154,3 +157,5 @@ button.nbx-ghost { background: transparent; }
 .nbx-cta { position: absolute; z-index: 4; display: flex; gap: 6px; justify-content: center; padding: 0 6px 6px; pointer-events: none; }
 .nbx-cta button { pointer-events: auto; padding: 4px 10px; border-radius: 8px; border: 1px solid #1F5FA8; background: #fff; color: #1F5FA8; font-size: 11px; font-weight: 600; cursor: pointer; box-shadow: 0 6px 14px -8px rgba(0,0,0,.5); }
 .nbx-cta button.nbx-cta-live { background: #1F5FA8; color: #fff; }
+
+.nbx-leaders { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }

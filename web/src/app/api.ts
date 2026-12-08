@@ -387,7 +387,9 @@ export type NbElementType = 'text' | 'heading' | 'paragraph' | 'list' | 'stroke'
 /** Position and size as fractions of the board/page, so a notebook opens the same on any screen. */
 export interface NbGeometry { x: number; y: number; w: number; h: number; rotation?: number; scale?: number }
 export interface NbStructureNote {
-  id: string; text: string; structure_id?: string; mesh?: string; at?: string;
+  id: string; text: string; structure_id?: string; mesh?: string;
+  /** The spot on the model, in the model's own coordinate space. */
+  point?: number[]; at?: string;
 }
 export interface NbContent {
   text?: string; points?: number[][]; color?: string; width?: number; alpha?: number;
