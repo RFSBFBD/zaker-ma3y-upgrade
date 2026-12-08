@@ -11,25 +11,28 @@ import { NotesPopup } from './notes-popup';
   selector: 'lecture-page',
   imports: [FormsModule, RouterLink, MindMap, T, NotesPopup],
   styles: [`
-    .tabs{display:flex;gap:.4rem;flex-wrap:wrap;margin:1rem 0}
-    .tab{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:.4rem 1rem;cursor:pointer;font-weight:600}
-    .tab[aria-selected=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
-    .cite{display:inline-block;min-width:1.5rem;text-align:center;font-size:.72rem;font-weight:700;background:#d8e9f7;color:#245d8f;border-radius:6px;margin:0 .15rem;cursor:pointer;border:0}
-    mark.key{background:#ffd9d6;color:#7a1410;padding:.05rem .25rem;border-radius:4px}
-    .keytag{font-size:.72rem;font-weight:700;color:#9b1c14;margin-inline-end:.3rem}
-    .genbox{margin:0;background:#eaf4ee;border-radius:10px;padding:.6rem .7rem}
-    .gentag{font-size:.72rem;font-weight:700;color:#1f6b45}
+    .tabs{display:flex;gap:.35rem;flex-wrap:wrap;margin:.9rem 0}
+    .tab{border:1px solid var(--line);background:var(--card);color:var(--ink2);border-radius:99px;padding:.35rem .85rem;cursor:pointer;font-weight:600;font-size:.92rem;white-space:nowrap}
+    .tab[aria-selected=true]{background:var(--teal);color:var(--btn-fg);border-color:var(--teal)}
+    .cite{display:inline-block;min-width:1.35rem;text-align:center;font-size:.72rem;font-weight:700;background:color-mix(in srgb,var(--teal) 12%,transparent);color:var(--teal2);border-radius:5px;margin:0 .15rem;cursor:pointer;border:0}
+    mark.key{background:color-mix(in srgb,var(--amber) 16%,transparent);color:inherit;padding:.1rem .45rem;border-inline-start:3px solid var(--amber);border-radius:4px}
+    .keytag{font-size:.72rem;font-weight:600;color:var(--ink2);margin-inline-end:.35rem}
+    .genbox{margin:0;background:color-mix(in srgb,var(--ok) 12%,transparent);border-radius:8px;padding:.6rem .7rem}
+    .gentag{font-size:.72rem;font-weight:700;color:var(--ok)}
     .weak{border-inline-start:4px solid var(--amber);padding-inline-start:.7rem}
     .crow{display:grid;gap:.25rem;padding:.8rem 0;border-top:1px solid var(--line)} .crow:first-of-type{border-top:0}
     .cname{font-weight:700;font-size:1.05rem}
     .cbtn{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.3rem}
     .sec{padding:.9rem 0;border-top:1px solid var(--line)} .sec:first-child{border-top:0}
-    .bub{padding:.7rem 1rem;border-radius:16px;max-width:88%;white-space:pre-wrap}
-    .me{background:var(--ink);color:#fff;margin-inline-start:auto} .ai{background:#fff;border:1px solid var(--line)}
+    .bub{padding:.7rem 1rem;border-radius:12px;max-width:88%;white-space:pre-wrap}
+    .me{background:var(--teal);color:var(--btn-fg);margin-inline-start:auto} .ai{background:var(--card);border:1px solid var(--line)}
     .chat{display:grid;gap:.6rem;margin-bottom:1rem}
     .idea{display:flex;gap:.6rem;padding:.6rem 0}
     .idea i{flex:none;width:1.6rem;height:1.6rem;border-radius:50%;background:var(--amber);color:#fff;display:grid;place-items:center;font-style:normal;font-weight:700;font-size:.85rem}
-    pre.seg{white-space:pre-wrap;background:#f1ead9;border-radius:12px;padding:.8rem;font-family:inherit;font-size:.92rem;max-height:340px;overflow:auto}
+    pre.seg{white-space:pre-wrap;background:color-mix(in srgb,var(--ink) 5%,transparent);border-radius:8px;padding:.8rem;font-family:inherit;font-size:.92rem;max-height:340px;overflow:auto}
+    .row>select{width:auto;min-width:9rem}
+    .row>input{width:auto}
+    @media (max-width:600px){.tab{padding:.3rem .65rem;font-size:.88rem}}
   `],
   template: `
   <a routerLink="/" class="small">{{ '← محاضراتك' | t:'← Your lectures' }}</a>

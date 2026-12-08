@@ -1,6 +1,6 @@
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { RouterLink, RouterLinkActive } from '@angular/router';
 import { Api, ApiError, mb } from '../api';
 import { Prefs, T } from '../i18n';
 
@@ -27,33 +27,39 @@ const LABELS: Record<string, string> = {
 
 @Component({
   selector: 'admin-page',
-  imports: [FormsModule, RouterLink, T],
+  imports: [FormsModule, RouterLink, RouterLinkActive, T],
   styles: [`
     .item{display:grid;gap:.35rem;padding:.85rem 0;border-top:1px solid var(--line)} .item:first-of-type{border-top:0}
     .nm{font-weight:700} label.chk{display:flex;align-items:center;gap:.4rem} label.chk input{width:1.1rem;height:1.1rem} .acts{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
-    input.q{width:6.5rem;border:1.5px solid var(--line);border-radius:10px;padding:.4rem;min-height:36px}
-    .set{display:grid;grid-template-columns:minmax(0,1fr) 8rem;gap:.4rem .8rem;align-items:center}
-    .set input{border:1.5px solid var(--line);border-radius:10px;padding:.4rem;min-height:40px}
-    @media (max-width:520px){.set{grid-template-columns:minmax(0,1fr)}}
+    input.q{width:6.5rem;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:.4rem;min-height:36px}
+    .set{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem 1.2rem;align-items:start}
+    .pair{display:grid;grid-template-columns:minmax(0,1fr) 7rem;gap:.6rem;align-items:center;cursor:text}
+    .set input{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:.4rem .55rem;min-height:40px}
+    @media (max-width:860px){.set{grid-template-columns:minmax(0,1fr)}}
     .sw{display:flex;align-items:center;gap:.6rem;min-height:44px}
     .sw input{width:1.4rem;height:1.4rem}
     .key{color:var(--mute);font-size:.75rem}
+    .admin-tabs{display:flex;gap:.4rem;flex-wrap:wrap;margin:.2rem 0 1rem}
+    .admin-tabs a{display:inline-flex;align-items:center;text-decoration:none;font-size:.9rem;font-weight:600;color:var(--ink2);border:1px solid var(--line);border-radius:8px;padding:.4rem .8rem;background:var(--card)}
+    .admin-tabs a.on{background:var(--teal);border-color:var(--teal);color:var(--btn-fg)}
+    .item{padding:.7rem 0}
+    .nm{font-size:.95rem}
   `],
   template: `
   <h1>{{ 'الإدارة' | t:'Admin' }}</h1>
-  <p><a routerLink="/الإدارة/اقتراحات" class="btn small" id="suggestions-link">{{ 'اقتراحات النظام' | t:'Suggestions' }}</a> <a routerLink="/الإدارة/سجل-المشاكل" class="btn small" id="problems-link">{{ 'سجل المشاكل' | t:'Problem log' }}</a> <a routerLink="/الإدارة/الذكاء" class="btn teal small" id="ai-link">{{ 'إدارة الذكاء الاصطناعي' | t:'AI Management' }}</a> <a routerLink="/الإدارة/مراجعة-الأجوبة" class="btn ghost small" id="qa-link">{{ 'مراجعة الأجوبة' | t:'Answer review' }}</a></p>
+  <nav class="admin-tabs"><a routerLink="/الإدارة/اقتراحات" routerLinkActive="on" class="small" id="suggestions-link">{{ 'اقتراحات النظام' | t:'Suggestions' }}</a> <a routerLink="/الإدارة/سجل-المشاكل" routerLinkActive="on" class="small" id="problems-link">{{ 'سجل المشاكل' | t:'Problem log' }}</a> <a routerLink="/الإدارة/الذكاء" routerLinkActive="on" class="small" id="ai-link">{{ 'إدارة الذكاء الاصطناعي' | t:'AI Management' }}</a> <a routerLink="/الإدارة/مراجعة-الأجوبة" routerLinkActive="on" class="small" id="qa-link">{{ 'مراجعة الأجوبة' | t:'Answer review' }}</a></nav>
   @if (ov(); as o) {
     <section class="card" style="margin-bottom:1rem">
       <div class="row"><h2 class="grow" style="margin:0">{{ 'الذكاء الاصطناعي' | t:'Artificial intelligence' }}</h2>
         <span class="pill" [class]="'pill ' + (o.ai.connected ? 'ok' : 'warn')">{{ o.ai.connected ? (('متوصل: ' | t:'Connected: ') + o.ai.model) : ('مش متوصل (مفيش مفتاح)' | t:'Not connected (no key)') }}</span></div>
       @if (!o.ai.connected) { <p class="muted">{{ 'من غير مفتاح، التحويل والتخزين والحسابات شغالة، لكن الملخص والشرح والأسئلة والإجابات مش هتتولد.' | t:'Without a key, conversion, storage and accounts work, but summaries, explanations, questions and answers are not generated.' }}</p> }
       @if (o.ai.privacy_note) { <div class="note">{{ o.ai.privacy_note }}</div> }
-      <label class="sw"><input type="checkbox" [(ngModel)]="aiOn" id="kill"> <span><b>{{ 'تشغيل الذكاء الاصطناعي' | t:'AI enabled' }}</b><br><span class="small muted">{{ 'لو قفلته، أي عملية ذكاء اصطناعي جديدة بتترفض فورًا.' | t:'If you turn it off, any new AI operation is refused immediately.' }}</span></span></label>
+      <label class="sw switch"><input type="checkbox" [(ngModel)]="aiOn" id="kill"> <span><b>{{ 'تشغيل الذكاء الاصطناعي' | t:'AI enabled' }}</b><br><span class="small muted">{{ 'لو قفلته، أي عملية ذكاء اصطناعي جديدة بتترفض فورًا.' | t:'If you turn it off, any new AI operation is refused immediately.' }}</span></span></label>
       <p class="small">{{ 'صُرف النهارده:' | t:'Spent today:' }} <b>\${{ o.spent_today_usd }}</b> · {{ 'عدد الحسابات:' | t:'Accounts:' }} {{ o.users }}</p>
     </section>
     <section class="card" style="margin-bottom:1rem"><h2>{{ 'الحدود' | t:'Limits' }}</h2>
       <div class="set">@for (k of keys(o); track k) {
-        <label [for]="k">{{ label(k) }}<br><span class="key" dir="ltr">{{ k }}</span></label><input [id]="k" [(ngModel)]="vals[k]" dir="ltr"> }</div>
+        <label class="pair" [for]="k"><span>{{ label(k) }}<br><span class="key" dir="ltr">{{ k }}</span></span><input [id]="k" [(ngModel)]="vals[k]" dir="ltr"></label> }</div>
       <div class="row" style="margin-top:.8rem"><button class="btn teal" id="save" (click)="save()">{{ 'حفظ' | t:'Save' }}</button>@if (msg()) { <span class="small" role="status">{{ msg() }}</span> }</div>
     </section>
   }

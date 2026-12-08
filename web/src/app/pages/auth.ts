@@ -9,7 +9,9 @@ const CSS = `
   .wrap{display:grid;grid-template-columns:1.05fr 1fr;gap:2rem;align-items:start;margin-top:1rem}
   .hero{padding:1rem .5rem}
   .hero h1{font-size:clamp(1.9rem,5vw,2.9rem)}
-  .hero h1 em{font-style:normal;background:linear-gradient(transparent 62%,rgba(240,166,31,.55) 62%)}
+  .hero h1 em{font-style:normal;text-decoration-line:underline;
+    text-decoration-color:var(--amber);text-decoration-thickness:.16em;
+    text-underline-offset:.12em;text-decoration-skip-ink:none}
   .steps{display:grid;gap:.8rem;margin:1.5rem 0;padding:0;list-style:none}
   .steps li{display:flex;gap:.8rem;align-items:flex-start}
   .steps b{flex:none;width:2rem;height:2rem;border-radius:50%;display:grid;place-items:center;color:#fff}
@@ -26,7 +28,7 @@ const CSS = `
   <div class="wrap">
     <section class="hero">
       <nb-logo [size]="56" />
-      <h1>{{ 'سجّل المحاضرة.' | t:'Record the lecture.' }} <em>{{ 'نبراس' | t:'Nibras' }}</em> {{ 'يذاكرها معاك.' | t:'studies it with you.' }}</h1>
+      <h1>{{ 'سجّل المحاضرة.' | t:'Record the lecture.' }} <em>{{ 'ذاكر معي' | t:"Zaker Ma'aya" }}</em> {{ 'يذاكرها معاك.' | t:'studies it with you.' }}</h1>
       <p class="muted">{{ 'بعد ما التسجيل يخلص بتلاقي ملخص وشرح وخريطة محتوى وأسئلة، وكلها مربوطة بمكانها في المحاضرة.' | t:'When the recording ends you get a summary, an explanation, a concept map and questions, each linked to where it comes from in the lecture.' }}</p>
     </section>
     <form class="card" (ngSubmit)="go()" autocomplete="on">
@@ -142,3 +144,4 @@ export class ForgotPage {
     this.busy.set(false);
   }
 }
+

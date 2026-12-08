@@ -1,0 +1,33 @@
+name: preview
+# Builds the front end and deploys it as a PREVIEW for the branch, never touching the production URL.
+# The preview lives at <branch-alias>.nebras-9d6.pages.dev; the main site stays on nebras-9d6.pages.dev.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feat/design-**"]
+    paths: ["web/**", ".github/workflows/preview.yml"]
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build
+        run: cd web && npm ci && npx ng build
+      - name: Deploy preview to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: web
+          command: pages deploy dist/web/browser --project-name=nebras --branch=${{ github.ref_name }} --commit-dirty=true
