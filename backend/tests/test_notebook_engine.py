@@ -269,3 +269,75 @@ def test_text_marks_and_direction_round_trip_and_stay_bounded(db):
     bad_style = doc("نص")
     bad_style["elements"][0]["style"] = {"font_style": "oblique"}
     assert create(c, h, document=bad_style).status_code == 422
+
+
+# ---------------------------------------------------------------- pages (schema version 2)
+
+def el(eid: str, text: str = "قلب") -> dict:
+    return {"id": eid, "type": "text", "geometry": {"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.1},
+            "content": {"text": text}}
+
+
+def paged(pages: list[dict], **over) -> dict:
+    d = {"schema": "nibras.notebook/v1", "schema_version": 2, "mode": "page",
+         "page": {"size": "a4", "width_pt": 595, "height_pt": 842, "background": "ruled", "margin_pt": 36},
+         "pages": pages}
+    d.update(over)
+    return d
+
+
+def test_version_two_reads_every_page():
+    """A version 2 document keeps each page's elements in its own block, and everything that walks a document
+    (refs, stats, asset pins) walks all of them."""
+    d = nbs.validate_document(paged([
+        {"id": "p1", "elements": [el("e1"), el("e2")]},
+        {"id": "p2", "elements": [el("e3")]},
+    ]))
+    assert [e.id for e in d.iter_elements()] == ["e1", "e2", "e3"]
+    _bytes, elements = nbs.document_stats(d)
+    assert elements == 3
+
+
+def refused(document: dict, needle: str) -> None:
+    with pytest.raises(nbs.SchemaError) as e:
+        nbs.validate_document(document)
+    assert needle in f"{e.value.code} {e.value.message}", e.value.message
+
+
+def test_version_two_refuses_top_level_elements():
+    refused(paged([{"id": "p1", "elements": []}], elements=[el("e1")]), "elements_belong_to_pages")
+
+
+def test_the_same_element_id_on_two_pages_is_refused():
+    refused(paged([{"id": "p1", "elements": [el("e1")]},
+                   {"id": "p2", "elements": [el("e1")]}]), "duplicate_element_id")
+
+
+def test_the_board_stays_one_page():
+    refused(paged([{"id": "p1", "elements": []}, {"id": "p2", "elements": []}], mode="canvas", page=None),
+            "canvas_has_one_page")
+
+
+def test_version_one_documents_are_still_valid_and_are_one_page():
+    d = nbs.validate_document(doc())
+    assert [e.id for e in d.iter_elements()] == ["e1"]
+    assert d.pages == [] and d.schema_version == 1
+
+
+def test_pages_without_version_two_are_refused():
+    refused(doc(pages=[{"id": "p1", "elements": []}]), "pages_need_schema_version_2")
+
+
+def test_pages_round_trip_through_the_api_and_keep_their_own_elements(db):
+    make_user(db, phone="01250000051")
+    c, h = login("01250000051")
+    d = paged([{"id": "p1", "elements": [el("e1", "صفحة أولى")]},
+               {"id": "p2", "elements": [el("e2", "صفحة تانية")]}])
+    r = create(c, h, document=d)
+    assert r.status_code == 201, r.text
+    got = c.get(f"/api/notebooks/{r.json()['id']}", headers=h).json()
+    assert got["schema_version"] == 2
+    pages = got["document"]["pages"]
+    assert [p["id"] for p in pages] == ["p1", "p2"]
+    assert [p["elements"][0]["content"]["text"] for p in pages] == ["صفحة أولى", "صفحة تانية"]
+    assert got["document"]["elements"] == []

@@ -115,6 +115,7 @@ http.createServer((req, res) => {
       return json(card(), 201);
     }
     if (p === '/api/notebooks' && req.method === 'GET') return json({ items: [card()], next_cursor: null });
+    if (p === '/api/notebooks/export' && req.method === 'GET') return json({ pdf: 'raster', selectable_text: false });
     if (p === '/api/__last-put') return json({ puts, version, lastPut });
     if (p.startsWith('/api/')) return json({ ok: true });
 

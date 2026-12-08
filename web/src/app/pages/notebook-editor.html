@@ -9,6 +9,25 @@
       <button type="button" [class.on]="mode() === 'canvas'" data-mode="canvas" (click)="setMode('canvas')">{{ 'بورد' | t:'Board' }}</button>
       <button type="button" [class.on]="mode() === 'page'" data-mode="page" (click)="setMode('page')">{{ 'صفحة' | t:'Page' }}</button>
     </div>
+    @if (mode() === 'page') {
+      <div class="nbx-pages" role="group" [attr.aria-label]="'صفحات النوتبوك' | t:'Notebook pages'">
+        <button type="button" (click)="switchPage(pageIdx() - 1)" [disabled]="pageIdx() === 0"
+                [title]="'الصفحة اللي قبل' | t:'Previous page'">›</button>
+        <span class="nbx-pages-n">{{ 'صفحة' | t:'Page' }} {{ pageIdx() + 1 }} / {{ pageCount() }}</span>
+        <button type="button" (click)="switchPage(pageIdx() + 1)" [disabled]="pageIdx() >= pageCount() - 1"
+                [title]="'الصفحة اللي بعد' | t:'Next page'">‹</button>
+        <button type="button" class="nbx-ghost" (click)="addPage()" [title]="'صفحة جديدة' | t:'Add page'">+</button>
+        <button type="button" class="nbx-ghost" (click)="dupPage()" [title]="'انسخ الصفحة' | t:'Duplicate page'">⧉</button>
+        <button type="button" class="nbx-ghost" (click)="delPage()" [disabled]="pageCount() <= 1"
+                [title]="'امسح الصفحة' | t:'Delete page'">🗑</button>
+      </div>
+    }
+    @if (pdfMode() === 'raster') {
+      <button type="button" class="nbx-ghost nbx-pdf" (click)="exportPdf()" [disabled]="pdfBusy()"
+              [title]="'نزّل PDF · النص هيطلع صور مش قابل للتحديد' | t:'Download PDF · text is pixels, not selectable'">
+        {{ pdfBusy() ? '…' : 'PDF' }}
+      </button>
+    }
     <div class="nbx-zoom">
       <button type="button" (click)="zoomOut()" aria-label="zoom out">−</button>
       <span>{{ zoomPct() }}%</span>

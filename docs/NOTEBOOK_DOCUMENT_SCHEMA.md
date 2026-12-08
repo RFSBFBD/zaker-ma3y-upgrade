@@ -269,3 +269,51 @@ cd backend && python -m pytest -q tests/test_notebook_engine.py tests/test_zz_al
 ```
 
 The full suite needs `ffmpeg` (CI installs it) for the audio tests; the notebook tests do not.
+
+### Version 2: pages
+
+```json
+{
+  "schema": "nibras.notebook/v1",
+  "schema_version": 2,
+  "mode": "page",
+  "page": {"size": "a4", "width_pt": 595, "height_pt": 842, "background": "ruled", "margin_pt": 36},
+  "pages": [
+    {"id": "p1", "size": "a4", "width_pt": 595, "height_pt": 842, "background": "ruled", "margin_pt": 36,
+     "elements": [{"id": "e1", "type": "text", "geometry": {"x": 0.12, "y": 0.1, "w": 0.76, "h": 0.12},
+                   "content": {"text": "الجهاز القلبي"}}]}
+  ],
+  "elements": []
+}
+```
+
+A page block carries its own `elements`. The rules the server enforces:
+
+| Rule | Refusal |
+| --- | --- |
+| version 2 keeps elements inside pages, never at the top level | `elements_belong_to_pages` |
+| `pages` is only allowed with `schema_version: 2` | `pages_need_schema_version_2` |
+| board mode is exactly one page | `canvas_has_one_page` |
+| an element id is unique across the whole document, not per page | `duplicate_element_id` |
+| at most 100 pages, and the per-document element cap still applies across all pages | `document_too_large` |
+| version 1 documents stay valid and are read as a single page | n/a |
+
+Everything that walks a document goes through `NotebookDocument.iter_elements()`: reference checks, element
+counts, owner stamping and asset pins therefore cover every page, and a v1 document keeps working because its
+top-level `elements` are the one page.
+
+Why a page block rather than a flat list with a `page` field on each element: adding, duplicating or deleting a
+page is then one block changing, and a page can be deleted on its own without rewriting the coordinates of every
+element after it.
+
+New tests in `tests/test_notebook_engine.py`:
+
+| Test | What it proves |
+| --- | --- |
+| `test_version_two_reads_every_page` | `iter_elements()` and the element count cover all pages |
+| `test_version_two_refuses_top_level_elements` | `elements_belong_to_pages` |
+| `test_the_same_element_id_on_two_pages_is_refused` | `duplicate_element_id` across pages |
+| `test_the_board_stays_one_page` | `canvas_has_one_page` |
+| `test_version_one_documents_are_still_valid_and_are_one_page` | backward compatibility |
+| `test_pages_without_version_two_are_refused` | `pages_need_schema_version_2` |
+| `test_pages_round_trip_through_the_api_and_keep_their_own_elements` | a save and a read keep each page's elements apart |

@@ -123,3 +123,13 @@ button.nbx-ghost { background: transparent; }
 .nbx-model { position: absolute; z-index: 3; display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1.5px #1F5FA8; background: #eef2f1; }
 .nbx-model nb-model { flex: 1; min-height: 0; }
 .nbx-model-grip { display: flex; align-items: center; justify-content: center; height: 18px; flex: 0 0 18px; cursor: move; background: #1F5FA8; color: #fff; font-size: 10px; user-select: none; touch-action: none; }
+
+.nbx-pages { display: flex; align-items: center; gap: 4px; padding: 2px 6px; border: 1px solid #d9d2c6; border-radius: 10px; background: #fbf9f4; }
+.nbx-pages button { min-width: 26px; height: 26px; border: 0; border-radius: 8px; background: transparent; color: #26332f; font-size: 14px; cursor: pointer; }
+.nbx-pages button:hover:not(:disabled) { background: #efe9dd; }
+.nbx-pages button:disabled { opacity: .35; cursor: default; }
+.nbx-pages-n { font-size: 12px; color: #5c6f6a; white-space: nowrap; }
+
+.nbx-pdf { height: 30px; padding: 0 12px; border: 1px solid #d9d2c6; border-radius: 10px; background: #fbf9f4; color: #26332f; font-size: 12px; font-weight: 600; cursor: pointer; }
+.nbx-pdf:hover:not(:disabled) { background: #efe9dd; }
+.nbx-pdf:disabled { opacity: .5; cursor: default; }

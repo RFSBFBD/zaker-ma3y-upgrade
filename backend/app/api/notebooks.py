@@ -39,6 +39,13 @@ def _guard_write(db: Session, user: User) -> None:
         raise HTTPException(403, {"code": "account_locked", "message": "الحساب مقفول. شغلك المحفوظ زي ما هو، بس التعديل موقوف لحد ما الإدارة تفتحه."})
 
 
+# PDF export switch. "raster" is the default because it is the only path that shapes Arabic correctly today: the
+# page is captured as pixels, so the text in the PDF is not selectable. The vector path needs a shaping pipeline and
+# a font licence, which is the owner's decision (docs/NOTEBOOK_EDITOR.md). Set MSP_NOTEBOOK_PDF_EXPORT=off to hide
+# the button entirely without touching the front end.
+PDF_EXPORT = os.getenv("MSP_NOTEBOOK_PDF_EXPORT", "raster").strip().lower()
+
+
 class CreateBody(BaseModel):
     title: str = Field("", max_length=120)
     subject_id: int | None = None
@@ -87,6 +94,13 @@ def list_notebooks(limit: int = Query(50, ge=1, le=200), cursor: str | None = Qu
     except NotebookError as e:
         _fail(e)
         raise
+
+
+@router.get("/notebooks/export")
+def export_config(user: User = Depends(current_user)) -> dict[str, Any]:
+    """What the editor may offer for export, and what that export costs."""
+    mode = PDF_EXPORT if PDF_EXPORT in {"raster", "off"} else "raster"
+    return {"pdf": mode, "selectable_text": False}
 
 
 @router.get("/notebooks/{notebook_id}")

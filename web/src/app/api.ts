@@ -278,6 +278,7 @@ export class Api {
     fd.append('file', file, file.name);
     return this.sendForm<NbAsset>('/api/assets', fd);
   }
+  notebookExport() { return this.call<{ pdf: 'raster' | 'off'; selectable_text: boolean }>('GET', '/api/notebooks/export'); }
   assets() { return this.call<{ items: NbAsset[]; count: number }>('GET', '/api/assets'); }
   assetMeta(id: number) { return this.call<NbAsset>('GET', `/api/assets/${id}/meta`); }
   deleteAsset(id: number) { return this.call<void>('DELETE', `/api/assets/${id}`); }
@@ -378,9 +379,15 @@ export interface NbElement {
   content: NbContent; style?: NbStyle; refs?: NbRef[]; created_at?: string; updated_at?: string; owner_id?: number | null;
 }
 export interface NbPage { size: string; width_pt: number; height_pt: number; background: string; margin_pt: number }
+export interface NbPageBlock {
+  id: string; size: 'canvas' | 'a4' | 'a5' | 'letter' | 'custom';
+  width_pt: number; height_pt: number; background: string; margin_pt: number; elements: NbElement[];
+}
 export interface NbDocument {
   schema: string; schema_version: number; mode: 'canvas' | 'page'; page?: NbPage | null;
   elements: NbElement[]; assets?: { kind: string; id: number; version: number }[]; meta?: Record<string, string | number | boolean>;
+  /** Version 2 documents carry one block per page and leave `elements` empty. */
+  pages?: NbPageBlock[] | null;
 }
 export interface NbAsset {
   id: number; kind: 'image' | 'model3d'; mime: string; byte_size: number; sha256: string; version: number;

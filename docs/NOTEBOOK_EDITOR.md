@@ -112,3 +112,65 @@ and carries the view with it:
 
 Not done yet: no per-structure annotation list on the model (the structure id is stored and highlighted, but the
 annotation UI belongs with the atlas work), no clipping planes or exploded views, no model version bump.
+
+## Pages
+
+Page mode is a stack of pages, and the document is written as schema version 2: one block per page, each with its
+own element list (see `NOTEBOOK_DOCUMENT_SCHEMA.md`). A version 1 document still opens: it is read as a single
+page, and it becomes version 2 the first time a page is added.
+
+The strip in the top bar shows `صفحة N / M` with previous, next, add, duplicate and delete. Delete is refused on
+the last page, and board mode is one page: switching to board while more than one page exists is refused with a
+message instead of quietly dropping pages.
+
+Two behaviours worth knowing:
+
+- Elements belong to the page you are on. Switching pages writes the working buffer back into the page it came
+  from and loads the next one, so a save only ever touches the pages it changed.
+- Undo history is cleared when you switch pages. Undoing across a page boundary would have to restore elements
+  into a page the student is not looking at, which reads as a ghost edit; a per-page history is the safer default
+  and it is what a paper notebook does.
+
+## PDF export
+
+The `PDF` button in the top bar downloads the notebook as a PDF, one PDF page per notebook page, A4 (landscape if
+the page is wider than it is tall).
+
+**The raster path is the default, and it is the only path shipped tonight.** Each page is captured from the
+browser at 2x, as a JPEG, and wrapped into a PDF by a hand-written writer (`web/src/app/pages/notebook-pdf.ts`)
+with no new dependency: a catalog, a page tree, and one `/DCTDecode` image per page.
+
+What that means for the student:
+
+- What you see is what you get, Arabic shaping included, because the browser shaped it before capture.
+- The text in the PDF is **pixels**: not selectable, not searchable, not copyable, and it does not sharpen when
+  zoomed. Around 200 KB per page at 2x.
+- Glyph shapes can differ slightly from the screen when a webfont is involved, because the capture uses the fonts
+  available to the renderer.
+- A 3D model exports as its static card, not a live view: a WebGL canvas cannot be serialised into the page image.
+
+Switch: `MSP_NOTEBOOK_PDF_EXPORT` (`raster` by default, `off` hides the button). The editor reads it from
+`GET /api/notebooks/export`, which also reports `selectable_text: false`, so the UI can tell the truth in the
+button's tooltip instead of letting the student discover it after the download.
+
+### The vector path is the known follow-up, and it needs a decision
+
+Selectable, searchable text in the PDF is worth having. It is not a small change and it needs two things that are
+the product owner's call, not something to slip in on a branch at night:
+
+1. **A shaping pipeline.** Either a server-side Arabic shaper (contextual forms, ligatures, bidi, line breaking)
+   writing text into the PDF, or a headless browser that embeds fonts. The browser already does this correctly;
+   the server does not.
+2. **A font licence.** Embedding a typeface in a PDF that a student downloads and keeps is a licence question.
+   The screen font and a PDF-embeddable font are not necessarily the same licence. Until that is answered, do not
+   embed one.
+
+Until both are settled, raster stays the default. The switch exists so the vector path can be turned on per
+environment the day it lands, without a second UI change.
+
+Known issues in this area:
+
+- Raster export of a page that holds a 3D model exports the static card. A printable still of the model needs the
+  viewer to render one frame into a PNG asset on demand.
+- The board's selection handles are stripped from the capture, but anything drawn in a live canvas over the board
+  (the 3D viewport) is outside the SVG and therefore outside the picture.

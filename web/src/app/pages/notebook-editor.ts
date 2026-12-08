@@ -1,6 +1,7 @@
 import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { Api, ApiError, NbAsset, NbCard, NbDocument, NbElement, NbElementType, NbStyle } from '../api';
+import { Api, ApiError, NbAsset, NbCard, NbDocument, NbElement, NbElementType, NbPageBlock, NbStyle } from '../api';
+import { PageShot, pagesToPdf, shootSvg } from './notebook-pdf';
 import { HIGHLIGHTERS, MARKERS, PAPER, PEN_WIDTHS, PENS } from '../ds-tokens';
 import { T } from '../i18n';
 import { NotebookModel } from './notebook-model';
@@ -49,6 +50,12 @@ export class NotebookEditor implements OnInit, OnDestroy {
   readonly title = signal('');
   readonly version = signal(0);
   readonly mode = signal<'canvas' | 'page'>('canvas');
+  /** Page mode only: the pages other than the one being edited, plus the current one. */
+  readonly pages = signal<NbPageBlock[]>([]);
+  readonly pageIdx = signal(0);
+  readonly pageCount = computed(() => (this.mode() === 'page' ? Math.max(1, this.pages().length) : 1));
+  readonly pdfMode = signal<'raster' | 'off'>('raster');
+  readonly pdfBusy = signal(false);
   readonly elements = signal<NbElement[]>([]);
   readonly view = signal<View>({ x: 0, y: 0, w: W, h: BOARD_H });
   readonly tool = signal<Tool>('pen');
@@ -120,6 +127,7 @@ export class NotebookEditor implements OnInit, OnDestroy {
     try {
       const card = await this.api.notebook(id);
       this.adopt(card);
+      void this.api.notebookExport().then(c => this.pdfMode.set(c.pdf)).catch(() => { /* keep the default */ });
       const draft = this.readStash();
       if (draft) this.stash.set({ at: draft.at });
     } catch (e) {
@@ -147,7 +155,7 @@ export class NotebookEditor implements OnInit, OnDestroy {
     this.version.set(card.version);
     const doc = card.document;
     this.mode.set(doc?.mode === 'page' ? 'page' : 'canvas');
-    this.elements.set((doc?.elements ?? []).map(e => ({ ...e })));
+    this.applyDoc(doc);
     this.sel.set([]);
     this.ops = [];
     this.future = [];
@@ -160,17 +168,125 @@ export class NotebookEditor implements OnInit, OnDestroy {
   }
 
   private doc(): NbDocument {
+    if (this.mode() === 'page') {
+      // version 2: one block per page, so adding or deleting a page never rewrites the others
+      return {
+        schema: 'nibras.notebook/v1',
+        schema_version: 2,
+        mode: 'page',
+        page: { size: 'a4', width_pt: 595, height_pt: 842, background: 'ruled', margin_pt: 36 },
+        pages: this.pagesWithBuffer(),
+        elements: [],
+        assets: [],
+        meta: {},
+      };
+    }
     return {
       schema: 'nibras.notebook/v1',
       schema_version: 1,
-      mode: this.mode(),
-      page: this.mode() === 'page'
-        ? { size: 'a4', width_pt: 595, height_pt: 842, background: 'ruled', margin_pt: 36 }
-        : null,
+      mode: 'canvas',
+      page: null,
       elements: this.elements(),
       assets: [],
       meta: {},
     };
+  }
+
+  /** One place that turns a stored document into editor state, whichever version wrote it. */
+  private applyDoc(doc: NbDocument | undefined) {
+    const pages = (doc?.pages ?? []).map(p => ({ ...p, elements: (p.elements ?? []).map(e => ({ ...e })) }));
+    if (pages.length) {
+      this.pages.set(pages);
+      this.pageIdx.set(0);
+      this.elements.set(pages[0].elements.map(e => ({ ...e })));
+      return;
+    }
+    this.pages.set([]);
+    this.pageIdx.set(0);
+    this.elements.set((doc?.elements ?? []).map(e => ({ ...e })));
+    if (this.mode() === 'page') this.seedPages();
+  }
+
+  // ---------------------------------------------------------------- pages
+
+  private pagesWithBuffer(): NbPageBlock[] {
+    const list = this.pages();
+    if (!list.length) return [];
+    return list.map((p, i) => (i === this.pageIdx() ? { ...p, elements: this.elements() } : p));
+  }
+
+  private blankPage(): NbPageBlock {
+    const first = this.pages()[0];
+    return {
+      id: this.newPageId(),
+      size: 'a4', width_pt: 595, height_pt: 842,
+      background: first?.background ?? 'ruled', margin_pt: first?.margin_pt ?? 36,
+      elements: [],
+    };
+  }
+
+  private seedPages() {
+    if (this.pages().length) return;
+    this.pages.set([{
+      id: 'p1', size: 'a4', width_pt: 595, height_pt: 842, background: 'ruled', margin_pt: 36,
+      elements: this.elements().map(e => ({ ...e })),
+    }]);
+    this.pageIdx.set(0);
+  }
+
+  private newPageId(): string {
+    const used = new Set(this.pages().map(p => p.id));
+    let n = this.pages().length + 1;
+    while (used.has('p' + n)) n++;
+    return 'p' + n;
+  }
+
+  private loadPage(i: number) {
+    this.pageIdx.set(i);
+    this.elements.set(this.pages()[i].elements.map(e => ({ ...e })));
+    this.sel.set([]);
+    this.ops = [];
+    this.future = [];
+    this.histLen.set(0);
+    this.futureLen.set(0);
+    this.queueSave();
+  }
+
+  switchPage(i: number) {
+    if (this.mode() !== 'page') return;
+    if (i < 0 || i >= this.pageCount() || i === this.pageIdx()) return;
+    this.pages.set(this.pagesWithBuffer());
+    this.loadPage(i);
+  }
+
+  addPage() {
+    if (this.mode() !== 'page') return;
+    this.pages.set(this.pagesWithBuffer());
+    const p = this.blankPage();
+    this.pages.update(l => [...l, p]);
+    this.loadPage(this.pages().length - 1);
+    this.status.set(`صفحة ${this.pageIdx() + 1} من ${this.pageCount()}`);
+  }
+
+  dupPage() {
+    if (this.mode() !== 'page') return;
+    this.pages.set(this.pagesWithBuffer());
+    const src = this.pages()[this.pageIdx()];
+    const copy: NbPageBlock = {
+      ...src, id: this.newPageId(),
+      elements: src.elements.map(e => ({ ...e, id: this.uid(), geometry: { ...e.geometry }, content: { ...e.content }, style: { ...(e.style ?? {}) } })),
+    };
+    const at = this.pageIdx() + 1;
+    this.pages.update(l => [...l.slice(0, at), copy, ...l.slice(at)]);
+    this.loadPage(at);
+  }
+
+  delPage() {
+    if (this.mode() !== 'page' || this.pageCount() <= 1) return;
+    this.pages.set(this.pagesWithBuffer());
+    const i = this.pageIdx();
+    this.pages.update(l => l.filter((_, k) => k !== i));
+    this.loadPage(Math.min(i, this.pages().length - 1));
   }
 
   private queueSave() {
@@ -223,7 +339,7 @@ export class NotebookEditor implements OnInit, OnDestroy {
   takeTheirs() {
     const c = this.conflict();
     if (!c?.document) return;
-    this.elements.set(c.document.elements.map(e => ({ ...e })));
+    this.applyDoc(c.document);
     this.version.set(c.version);
     this.ops = [];
     this.future = [];
@@ -257,8 +373,8 @@ export class NotebookEditor implements OnInit, OnDestroy {
   restoreStash() {
     const s = this.readStash();
     if (!s) { this.stash.set(null); return; }
-    this.elements.set(s.document.elements.map(e => ({ ...e })));
     this.mode.set(s.document.mode === 'page' ? 'page' : 'canvas');
+    this.applyDoc(s.document);
     this.status.set('رجّعنا الشغل اللي ما اتحفظش');
     this.stash.set(null);
     this.ops = [];
@@ -709,9 +825,71 @@ export class NotebookEditor implements OnInit, OnDestroy {
 
   setMode(m: 'canvas' | 'page') {
     if (m === this.mode()) return;
+    if (m === 'canvas') {
+      if (this.pages().length > 1) {
+        this.error.set('الوضع الحر صفحة واحدة. امسح الصفحات الزيادة الأول أو افتح صفحة جديدة بعدين.');
+        return;
+      }
+      const only = this.pagesWithBuffer()[0];
+      this.pages.set([]);
+      this.pageIdx.set(0);
+      if (only) this.elements.set(only.elements.map(e => ({ ...e })));
+    } else {
+      this.seedPages();
+      this.pages.set(this.pagesWithBuffer());
+      this.pageIdx.set(0);
+    }
     this.mode.set(m);
     this.resetView();
     this.queueSave();
+  }
+
+  // ---------------------------------------------------------------- export
+
+  private nextFrame(): Promise<void> {
+    return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+  }
+
+  /**
+   * Download the notebook as a PDF. Raster: each page is captured exactly as the browser shaped it, so Arabic is
+   * correct, but the text is pixels and cannot be selected or searched. The switch lives on the server
+   * (`MSP_NOTEBOOK_PDF_EXPORT`), and the vector path is a documented follow-up with a font-licence decision.
+   */
+  async exportPdf() {
+    if (this.pdfBusy() || this.pdfMode() === 'off') return;
+    this.pdfBusy.set(true);
+    const keep = this.pageIdx();
+    try {
+      const shots: PageShot[] = [];
+      if (this.mode() === 'page') this.pages.set(this.pagesWithBuffer());
+      const count = this.mode() === 'page' ? this.pageCount() : 1;
+      for (let i = 0; i < count; i++) {
+        if (this.mode() === 'page') this.elements.set(this.pages()[i].elements.map(e => ({ ...e })));
+        this.sel.set([]);
+        await this.nextFrame();
+        const svg = document.querySelector<SVGSVGElement>('svg.nbx-stage');
+        if (!svg) throw new Error('no_stage');
+        shots.push(await shootSvg(svg, 2));
+      }
+      if (this.mode() === 'page') {
+        this.pageIdx.set(keep);
+        this.elements.set(this.pages()[keep].elements.map(e => ({ ...e })));
+      }
+      const blob = pagesToPdf(shots);
+      const name = `${(this.title() || 'notebook').replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      this.status.set(`PDF جاهز · ${shots.length} صفحة · النص صور مش قابل للتحديد`);
+    } catch (e) {
+      this.error.set(this.msg(e));
+    } finally {
+      this.pdfBusy.set(false);
+    }
   }
 
   setTool(t: Tool) { this.tool.set(t); }
