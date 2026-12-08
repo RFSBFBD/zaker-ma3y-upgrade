@@ -196,6 +196,12 @@ class Style(BaseModel):
     background: str | None = None
     opacity: float | None = Field(default=None, ge=0.01, le=1.0)
     stroke_dash: Literal["solid", "dashed", "dotted"] | None = None
+    # Text marks and layout. Additive: an old document without them is still valid and renders as before.
+    font_style: Literal["normal", "italic"] | None = None
+    underline: bool | None = None
+    strike: bool | None = None
+    line_height: float | None = Field(default=None, ge=0.8, le=3.0)
+    dir: Literal["auto", "rtl", "ltr"] | None = None
 
     @field_validator("color", "background")
     @classmethod

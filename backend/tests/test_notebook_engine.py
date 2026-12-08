@@ -248,3 +248,24 @@ def test_switch_on_refuses_writes_from_a_locked_account_and_keeps_reads(db, monk
     db.execute(text("UPDATE users SET status = 'active', active_until = now() + interval '30 days' WHERE phone = '01250000032'"))
     db.commit()
     assert save(c, h, nb["id"], 1, doc("مفتوح"), rid="req-00000033").status_code == 200
+
+
+def test_text_marks_and_direction_round_trip_and_stay_bounded(db):
+    """B2 text: bold/italic/underline/strike, line height and a forced base direction survive the round trip,
+    and the bounds still refuse nonsense."""
+    make_user(db, phone="01250000041")
+    c, h = login("01250000041")
+    d = doc("نص")
+    d["elements"][0]["style"] = {"font_weight": 700, "font_style": "italic", "underline": True, "strike": False,
+                                 "line_height": 1.4, "dir": "rtl", "align": "center", "font_size": 20}
+    r = create(c, h, document=d)
+    assert r.status_code == 201, r.text
+    style = c.get(f"/api/notebooks/{r.json()['id']}", headers=h).json()["document"]["elements"][0]["style"]
+    assert style["font_style"] == "italic" and style["underline"] is True and style["dir"] == "rtl"
+
+    too_tall = doc("نص")
+    too_tall["elements"][0]["style"] = {"line_height": 9}
+    assert create(c, h, document=too_tall).status_code == 422
+    bad_style = doc("نص")
+    bad_style["elements"][0]["style"] = {"font_style": "oblique"}
+    assert create(c, h, document=bad_style).status_code == 422

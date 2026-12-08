@@ -1,6 +1,6 @@
 import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { Api, ApiError, NbCard, NbDocument, NbElement, NbElementType } from '../api';
+import { Api, ApiError, NbCard, NbDocument, NbElement, NbElementType, NbStyle } from '../api';
 import { HIGHLIGHTERS, MARKERS, PAPER, PEN_WIDTHS, PENS } from '../ds-tokens';
 import { T } from '../i18n';
 
@@ -9,6 +9,7 @@ type Tool = 'select' | 'hand' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'sti
 interface View { x: number; y: number; w: number; h: number }
 /** One undoable change, stored as the elements it touched: before and after. Not a copy of the document. */
 interface Op { label: string; before: NbElement[]; after: NbElement[] }
+interface TextLine { text: string; dir: 'rtl' | 'ltr'; x: number; y: number; anchor: string }
 interface Draft { tool: Tool; points: number[][]; rect: { x: number; y: number; w: number; h: number } }
 type DragKind = 'move' | 'resize' | 'rotate' | 'pan' | 'marquee' | 'erase';
 interface Drag {
@@ -788,7 +789,7 @@ export class NotebookEditor implements OnInit, OnDestroy {
     return dr.tool === 'highlighter' ? this.width() * 3 : this.width();
   }
 
-  fontSize(el: NbElement) { return el.style?.font_size ?? 16; }
+  fontSize(el: NbElement) { return el.style?.font_size ?? (el.type === 'sticky' ? 15 : 18); }
 
   clipBox(el: NbElement) {
     const r = this.rectOf(el);
@@ -841,4 +842,96 @@ export class NotebookEditor implements OnInit, OnDestroy {
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     void this.flush();
   }
+
+  // ---------------------------------------------------------------- text: wrapping, base direction, marks
+
+  readonly textFont = '"Cairo","Segoe UI","Noto Sans Arabic",Tahoma,Arial,system-ui,sans-serif';
+  private layoutCache = new Map<string, { lines: TextLine[] }>();
+  private mctx: CanvasRenderingContext2D | null = null;
+
+  private measureCtx() {
+    if (!this.mctx) this.mctx = document.createElement('canvas').getContext('2d');
+    return this.mctx!;
+  }
+
+  private fontOf(el: NbElement) {
+    const s = el.style;
+    return `${s?.font_style === 'italic' ? 'italic ' : ''}${s?.font_weight ?? 400} ${this.fontSize(el)}px ${this.textFont}`;
+  }
+
+  /** Base direction of one paragraph, from its first strong character, so an Arabic line and a Latin term in the
+   *  same paragraph each keep their own order. `style.dir` overrides it when the student wants to force it. */
+  private dirOf(text: string, el: NbElement): 'rtl' | 'ltr' {
+    const forced = el.style?.dir;
+    if (forced === 'rtl' || forced === 'ltr') return forced;
+    const m = text.match(/[A-Za-z\u00C0-\u024F\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/);
+    if (!m) return 'rtl';
+    return /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(m[0]) ? 'rtl' : 'ltr';
+  }
+
+  /** Wrapped lines inside the element's own box, each anchored on the side its direction starts from. */
+  textLayout(el: NbElement) {
+    const key = [el.id, el.content.text, el.geometry.w, el.geometry.h, JSON.stringify(el.style ?? {}), this.mode()].join('|');
+    const hit = this.layoutCache.get(key);
+    if (hit) return hit;
+
+    const box = this.rectOf(el);
+    const pad = el.type === 'sticky' ? 10 : 4;
+    const size = this.fontSize(el);
+    const lh = size * (el.style?.line_height ?? 1.45);
+    const maxW = Math.max(12, box.w - pad * 2);
+    const ctx = this.measureCtx();
+    ctx.font = this.fontOf(el);
+    const align = el.style?.align ?? 'start';
+    const lines: TextLine[] = [];
+    let y = box.y + pad + size * 0.92;
+
+    for (const para of (el.content.text ?? '').split('\n')) {
+      const dir = this.dirOf(para, el);
+      const words = para.split(/\s+/).filter(Boolean);
+      if (!words.length) { y += lh; continue; }
+      let line = '';
+      for (const word of words) {
+        const next = line ? line + ' ' + word : word;
+        if (ctx.measureText(next).width > maxW && line) {
+          lines.push({ text: line, dir, x: 0, y, anchor: 'start' });
+          y += lh;
+          line = word;
+        } else {
+          line = next;
+        }
+      }
+      if (line) { lines.push({ text: line, dir, x: 0, y, anchor: 'start' }); y += lh; }
+    }
+
+    for (const ln of lines) {
+      if (align === 'center') { ln.x = box.x + box.w / 2; ln.anchor = 'middle'; }
+      else if (align === 'end') { ln.x = ln.dir === 'rtl' ? box.x + pad : box.x + box.w - pad; ln.anchor = 'end'; }
+      else { ln.x = ln.dir === 'rtl' ? box.x + box.w - pad : box.x + pad; ln.anchor = 'start'; }
+    }
+
+    const result = { lines };
+    if (this.layoutCache.size > 600) this.layoutCache.clear();
+    this.layoutCache.set(key, result);
+    return result;
+  }
+
+  decoration(el: NbElement) {
+    const parts = [el.style?.underline ? 'underline' : '', el.style?.strike ? 'line-through' : ''].filter(Boolean);
+    return parts.length ? parts.join(' ') : null;
+  }
+
+  private stylePatch(patch: Partial<NbStyle>) {
+    const one = this.single();
+    if (!one) return;
+    const before: NbElement = { ...one, style: { ...(one.style ?? {}) } };
+    this.patchEl(before, { ...one, style: { ...(one.style ?? {}), ...patch } }, 'style');
+  }
+
+  toggleBold() { this.stylePatch({ font_weight: this.single()?.style?.font_weight === 700 ? 400 : 700 }); }
+  toggleItalic() { this.stylePatch({ font_style: this.single()?.style?.font_style === 'italic' ? 'normal' : 'italic' }); }
+  toggleUnderline() { this.stylePatch({ underline: !this.single()?.style?.underline }); }
+  toggleStrike() { this.stylePatch({ strike: !this.single()?.style?.strike }); }
+  setAlign(a: 'start' | 'center' | 'end') { this.stylePatch({ align: a }); }
+  setFontSize(n: number) { if (Number.isFinite(n) && n >= 8 && n <= 200) this.stylePatch({ font_size: n }); }
 }

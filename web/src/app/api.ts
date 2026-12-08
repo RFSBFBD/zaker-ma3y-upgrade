@@ -355,7 +355,11 @@ export interface NbContent {
   asset_id?: number; asset_version?: number; camera?: { position?: number[]; target?: number[]; zoom?: number };
   structure?: string; systems?: string[]; hidden?: string[]; isolated?: string[]; meta?: Record<string, string | number | boolean>;
 }
-export interface NbStyle { font_size?: number; font_weight?: number; align?: 'start' | 'center' | 'end' | 'justify'; color?: string; background?: string; opacity?: number; stroke_dash?: 'solid' | 'dashed' | 'dotted' }
+export interface NbStyle {
+  font_size?: number; font_weight?: number; align?: 'start' | 'center' | 'end' | 'justify';
+  color?: string; background?: string; opacity?: number; stroke_dash?: 'solid' | 'dashed' | 'dotted';
+  font_style?: 'normal' | 'italic'; underline?: boolean; strike?: boolean; line_height?: number; dir?: 'auto' | 'rtl' | 'ltr';
+}
 export interface NbRef { kind: 'library_asset' | 'note_image' | 'lecture' | 'medical_source'; id: number; version?: number | null }
 export interface NbElement {
   id: string; type: NbElementType; geometry: NbGeometry; z: number; locked?: boolean; group_id?: string | null;

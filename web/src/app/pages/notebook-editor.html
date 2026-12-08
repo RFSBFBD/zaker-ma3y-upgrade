@@ -123,12 +123,12 @@
               @case ('text') {
                 <rect [attr.x]="hitRect(el).x" [attr.y]="hitRect(el).y" [attr.width]="hitRect(el).w"
                       [attr.height]="hitRect(el).h" fill="transparent" pointer-events="all" />
-                <text [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y + fontSize(el)" [attr.fill]="el.content.color || '#1B1B1F'"
-                      [attr.font-size]="fontSize(el)" [attr.font-weight]="el.style?.font_weight || 400">
-                  @for (line of lines(el); track $index) {
-                    <tspan [attr.x]="rectOf(el).x" [attr.dy]="$index === 0 ? 0 : fontSize(el) * 1.5">{{ line }}</tspan>
-                  }
-                </text>
+                @for (ln of textLayout(el).lines; track $index) {
+                  <text [attr.x]="ln.x" [attr.y]="ln.y" [attr.direction]="ln.dir" [attr.text-anchor]="ln.anchor"
+                        [attr.fill]="el.content.color || '#1B1B1F'" [attr.font-size]="fontSize(el)"
+                        [attr.font-weight]="el.style?.font_weight || 400" [attr.font-style]="el.style?.font_style || 'normal'"
+                        [attr.font-family]="textFont" [attr.text-decoration]="decoration(el)">{{ ln.text }}</text>
+                }
               }
               @case ('sticky') {
                 <clipPath [attr.id]="'clip-' + el.id">
@@ -137,11 +137,13 @@
                 </clipPath>
                 <rect [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w" [attr.height]="rectOf(el).h"
                       rx="8" [attr.fill]="el.style?.background || '#FBF0B2'" stroke="#E4D48A" />
-                <text [attr.clip-path]="'url(#clip-' + el.id + ')'" [attr.x]="rectOf(el).x + 10" [attr.y]="rectOf(el).y + 24" fill="#3A3226" font-size="15">
-                  @for (line of lines(el); track $index) {
-                    <tspan [attr.x]="rectOf(el).x + 10" [attr.dy]="$index === 0 ? 0 : 20">{{ line }}</tspan>
-                  }
-                </text>
+                @for (ln of textLayout(el).lines; track $index) {
+                  <text [attr.clip-path]="'url(#clip-' + el.id + ')'" [attr.x]="ln.x" [attr.y]="ln.y"
+                        [attr.direction]="ln.dir" [attr.text-anchor]="ln.anchor" fill="#3A3226"
+                        [attr.font-size]="fontSize(el)" [attr.font-weight]="el.style?.font_weight || 400"
+                        [attr.font-style]="el.style?.font_style || 'normal'" [attr.font-family]="textFont"
+                        [attr.text-decoration]="decoration(el)">{{ ln.text }}</text>
+                }
               }
               @default {
                 <rect [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w" [attr.height]="rectOf(el).h"
@@ -213,6 +215,19 @@
           <textarea id="nb-text" rows="5" [value]="el.content.text || ''" (focus)="snapshotText()"
                     (input)="liveText($any($event.target).value)" (blur)="commitText()"
                     [attr.placeholder]="'اكتب هنا' | t:'Type here'"></textarea>
+          <div class="nbx-row nbx-marks">
+            <button type="button" [class.on]="el.style?.font_weight === 700" (click)="toggleBold()" [title]="'عريض' | t:'Bold'"><b>B</b></button>
+            <button type="button" [class.on]="el.style?.font_style === 'italic'" (click)="toggleItalic()" [title]="'مائل' | t:'Italic'"><i>I</i></button>
+            <button type="button" [class.on]="!!el.style?.underline" (click)="toggleUnderline()" [title]="'تحته خط' | t:'Underline'"><u>U</u></button>
+            <button type="button" [class.on]="!!el.style?.strike" (click)="toggleStrike()" [title]="'مشطوب' | t:'Strike'"><s>S</s></button>
+          </div>
+          <div class="nbx-row nbx-marks">
+            <button type="button" [class.on]="(el.style?.align || 'start') === 'start'" (click)="setAlign('start')" [title]="'لبداية السطر' | t:'Align start'">⇤</button>
+            <button type="button" [class.on]="el.style?.align === 'center'" (click)="setAlign('center')" [title]="'في النص' | t:'Center'">⇔</button>
+            <button type="button" [class.on]="el.style?.align === 'end'" (click)="setAlign('end')" [title]="'لآخر السطر' | t:'Align end'">⇥</button>
+            <input type="number" min="8" max="200" step="1" [value]="fontSize(el)" (change)="setFontSize(+$any($event.target).value)"
+                   [attr.aria-label]="'حجم الخط' | t:'Font size'" />
+          </div>
         }
         <div class="nbx-row nbx-btns">
           <button type="button" (click)="bringFront()">{{ 'لقدام' | t:'Front' }}</button>
