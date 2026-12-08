@@ -1,40 +1,47 @@
-"""The signup rate limit keys on the student's address, not on the shared address Render's proxy shows.
+"""Network rate limits are flood breakers, not per-student quotas.
 
-Launch blocker this pins down: every signup that came through the Pages bridge shared one bucket, so ten
-attempts from anybody locked signup for the whole site for an hour.
+Launch blocker this pins down: behind the Pages bridge every signup shared one address, so ten attempts from
+anybody locked signup for the whole site for an hour. The limits that protect against abuse are the per-number
+ones (signupphone, login:{phone}) and CSRF; the network limits only have to stop a flood.
 """
 from fastapi.testclient import TestClient
 
 from app.core import config
 from app.main import app
 
+BODY = {"name": "طالب", "password": "student-pass-123", "faculty_id": "pharmacy", "level": 2, "stage": "basic"}
 
-def _bridge(monkeypatch, ip: str = "41.33.10.50", secret: str = "s3cret") -> dict[str, str]:
+
+def _shared_address(monkeypatch, ip: str = "41.33.10.50") -> dict[str, str]:
+    """Every request arrives with the same address, the way a campus NAT or a proxy looks to the app."""
     s = config.get_settings()
     monkeypatch.setattr(s, "trust_proxy", True)
-    monkeypatch.setattr(s, "proxy_secret", secret)
-    return {"x-nibras-client-ip": ip, "x-nibras-proxy-secret": secret}
+    monkeypatch.setattr(s, "proxy_secret", "s3cret")
+    return {"x-nibras-client-ip": ip, "x-nibras-proxy-secret": "s3cret"}
 
 
 def _signup(client: TestClient, phone: str, headers: dict[str, str]):
-    return client.post("/api/auth/signup", headers=headers, json={
-        "name": "طالب", "phone": phone, "password": "student-pass-123",
-        "faculty_id": "pharmacy", "level": 2, "stage": "basic"})
+    return client.post("/api/auth/signup", headers=headers, json={**BODY, "phone": phone})
 
 
-def test_eleven_signups_through_the_bridge_hit_the_limit_on_the_eleventh(monkeypatch, db):
-    headers = _bridge(monkeypatch)
+def test_eleven_signups_from_one_address_all_pass(monkeypatch, db):
+    headers = _shared_address(monkeypatch)
     c = TestClient(app)
     codes = [_signup(c, f"0109000{i:04d}", headers).status_code for i in range(11)]
-    assert 429 not in codes[:10], codes
-    assert codes[10] == 429, codes
+    assert codes == [202] * 11, codes
 
 
-def test_a_different_student_through_the_bridge_is_not_blocked(monkeypatch, db):
-    """One student exhausting their own bucket must not lock out the next one."""
-    first = _bridge(monkeypatch, ip="41.33.10.50")
+def test_a_fourth_attempt_on_the_same_number_is_refused(monkeypatch, db):
+    """The per-number limit is what makes signup useless as an "is this phone registered?" oracle."""
+    headers = _shared_address(monkeypatch)
     c = TestClient(app)
-    for i in range(10):
-        _signup(c, f"0109100{i:04d}", first)
-    other = _bridge(monkeypatch, ip="41.33.10.51")
-    assert _signup(c, "01092000001", other).status_code == 202
+    codes = [_signup(c, "01093000001", headers).status_code for _ in range(4)]
+    assert codes[:3] == [202] * 3 and codes[3] == 429, codes
+
+
+def test_thirty_logins_from_one_address_are_not_blocked(monkeypatch, db):
+    headers = _shared_address(monkeypatch)
+    c = TestClient(app)
+    codes = [c.post("/api/auth/login", headers=headers,
+                    json={"phone": f"0109400{i:04d}", "password": "wrong-pass-123"}).status_code for i in range(30)]
+    assert 429 not in codes, codes

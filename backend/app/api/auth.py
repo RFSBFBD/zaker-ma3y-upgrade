@@ -84,8 +84,13 @@ def signup(body: SignupBody, request: Request, db: Session = Depends(get_db)) ->
     check_origin(request)
     # Two limits: the network, and the number itself. The number limit is what makes signup useless as a
     # mass "is this phone registered?" oracle.
+    #
+    # The network limit is a circuit breaker, not a per-student quota. Behind the Pages bridge the address is
+    # the student's own, but a shared address (a campus NAT, a carrier gateway, or the bridge itself) turns any
+    # per-student number into a cap on the whole platform: ten signups in an hour used to lock signup for
+    # everyone. The number limit and the CSRF check are what stop abuse; this only stops a flood.
     phone_key = normalize_phone(body.phone) or ("raw:" + body.phone.strip()[:20])
-    if not (rate_limit(db, f"signup:{client_ip(request)}", 10, 3600)
+    if not (rate_limit(db, f"signup:{client_ip(request)}", 300, 3600)
             and rate_limit(db, f"signupphone:{phone_key}", 3, 86400)):
         db.commit()
         raise HTTPException(429, "rate_limited")
@@ -110,7 +115,9 @@ def signup(body: SignupBody, request: Request, db: Session = Depends(get_db)) ->
 def login(body: LoginBody, request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
     check_origin(request)
     phone = normalize_phone(body.phone) or "bad"
-    if not (rate_limit(db, f"login:{phone}", 8, 600) and rate_limit(db, f"loginip:{client_ip(request)}", 30, 600)):
+    # Same reasoning as signup: loginip is a flood breaker for a shared address, not a per-student quota, so it
+    # must sit far above real traffic. login:{phone} stays tight and is what stops password guessing.
+    if not (rate_limit(db, f"login:{phone}", 8, 600) and rate_limit(db, f"loginip:{client_ip(request)}", 600, 600)):
         db.commit()
         raise HTTPException(429, "rate_limited")
     user = ident.authenticate(db, body.phone, body.password)
