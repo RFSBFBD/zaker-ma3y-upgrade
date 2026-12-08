@@ -424,7 +424,17 @@ def t_verify_cross(c: Ctx) -> dict[str, Any]:
     prompt = xcheck.judge_prompt(ans["answer"], body)
     system, _ = policy_for(c.profile)
     est = c.provider.estimate_cost(estimate_tokens(body) + estimate_tokens(ans["answer"]) + PROMPT_OVERHEAD, 60)
-    res = c.llm("verify_cross_language", "question", 1, est, lambda: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
+    retry_prompt = f"{prompt}\n\n{xcheck.JUDGE_SHAPE_REMINDER}"
+
+    def ask_judge():
+        """One call, plus one retry when the model answers without the verdict object (a reasoning model sometimes
+        replies in prose). Bounded at two calls, and a real "no" verdict is never retried: a no is an answer."""
+        r = c.provider.generate(system, prompt, json_mode=True)  # type: ignore[union-attr]
+        if xcheck.judge_object(r.text) is None:
+            r = c.provider.generate(system, retry_prompt, json_mode=True)  # type: ignore[union-attr]
+        return r
+
+    res = c.llm("verify_cross_language", "question", 1, est, ask_judge)
     if not xcheck.parse_judge(res.text):
         raise Abstain("cross_language_not_verified")
     return {"judged": True}

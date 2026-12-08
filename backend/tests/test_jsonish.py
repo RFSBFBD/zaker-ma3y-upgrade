@@ -46,3 +46,25 @@ def test_no_object_is_not_invented():
 def test_braces_inside_strings_do_not_break_the_scan():
     o = jsonish.loads('sure: {"answer":"keep {this} and {that}","cites":[1],"supported":true}')
     assert o is not None and o["answer"] == "keep {this} and {that}"
+
+
+def test_a_prose_judge_reply_is_retried_once_with_the_shape_and_then_accepted(db, monkeypatch):
+    """One real call answered the judge in prose. The retry asks for the object only; a second prose reply still abstains."""
+    import json
+    from app.orchestration.agent import run_goal
+    from conftest import FakeProvider, make_user
+    from test_agent import mk_lecture
+
+    EN = "Warfarin inhibits vitamin K epoxide reductase. The usual target INR for most patients is 2.5."
+    ANS = {"answer": "هدف الـ INR في معظم المرضى هو 2.5.", "cites": [1], "supported": True}
+    u = make_user(db, phone="01280000031")
+    lec = mk_lecture(db, u, EN); lec.status = "ready"; db.commit()
+    p = FakeProvider([json.dumps(ANS, ensure_ascii=False), JUDGE_PROSE, '{"supported":true,"contradicted":false}'])
+    run = run_goal(db, p, u, "answer", "retry-judge-1", lec.id, {"question": "إيه هدف الـ INR؟", "intent": "ask", "lang": None})
+    assert run.status == "done", run.error
+    assert p.calls == 3 and "JSON" in p.prompts[-1]
+
+    # a second prose reply still abstains: the retry repairs the framing, it does not buy the verdict
+    p2 = FakeProvider([json.dumps(ANS, ensure_ascii=False), JUDGE_PROSE, JUDGE_PROSE])
+    run2 = run_goal(db, p2, u, "answer", "retry-judge-2", lec.id, {"question": "إيه هدف الـ INR؟", "intent": "ask", "lang": None})
+    assert run2.status == "abstained" and run2.error == "cross_language_not_verified" and p2.calls == 3

@@ -74,14 +74,23 @@ def judge_prompt(answer: str, segments: str) -> str:
             f"{untrusted.wrap('answer', answer, limit=3000)}\n{untrusted.wrap('lecture_segments', segments)}")
 
 
+JUDGE_SHAPE_REMINDER = ('رد بالـ JSON بس، من غير أي كلام قبله أو بعده، وبالشكل ده بالحرف: '
+                        '{"supported": true, "contradicted": false}')
+
+
 def parse_judge(raw: str) -> bool:
     """True only for exactly supported=true and contradicted=false (real booleans).
 
     The framing is repaired (a wrapper key, a stray code fence), the verdict is not: a reply with no object carrying
     both keys, or any other combination of values, is a no."""
-    from ..core import jsonish
-    o = jsonish.find(raw, ("supported", "contradicted"))
+    o = judge_object(raw)
     return o is not None and o.get("supported") is True and o.get("contradicted") is False
+
+
+def judge_object(raw: str):
+    """The verdict object the judge meant, or None when it replied without one (prose, a stray brace, nothing)."""
+    from ..core import jsonish
+    return jsonish.find(raw, ("supported", "contradicted"))
 
 
 def rewrite_prompt(question: str, sample: str) -> str:

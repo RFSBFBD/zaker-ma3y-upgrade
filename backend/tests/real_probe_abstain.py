@@ -36,7 +36,7 @@ def test_abstain_probe(db):
         lec = mk_lecture(db, u, t); lec.status = "ready"; db.commit(); lecs[t] = lec
     rec = Rec(OpenRouterProvider(key, ["openai/gpt-oss-120b"]))
     bad = 0
-    for rnd in (1, 2):
+    for rnd in (1, 2, 3, 4):
         for text, q in QS:
             n0 = len(rec.rows)
             run = run_goal(db, rec, u, "answer", f"ab-{uuid.uuid4()}", lecs[text].id, {"question": q, "intent": "ask", "lang": None})
