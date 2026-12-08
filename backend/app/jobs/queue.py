@@ -8,14 +8,26 @@ from sqlalchemy.orm import Session
 from ..models import Job
 from . import inline, wake
 
-STALE_AFTER = timedelta(minutes=15)
+STALE_AFTER = timedelta(minutes=5)
+
+# A running job refreshes locked_at this often, so a job that is genuinely still working is never
+# mistaken for one whose worker died. It must stay well below STALE_AFTER.
+HEARTBEAT_SECONDS = 60.0
 
 
 def enqueue(db: Session, type_: str, payload: dict[str, Any], idem_key: str, max_attempts: int = 3) -> Job:
-    existing = db.scalar(select(Job).where(Job.idem_key == idem_key))
+    # Only a job that is still waiting or still running can stand in for this one. A done or failed row
+    # with the same key must never suppress a new job: a re-uploaded file reuses its Upload row, and
+    # returning the old finished job left the new lecture with no job at all (stuck on queued forever).
+    existing = db.scalar(select(Job).where(Job.idem_key == idem_key, Job.status.in_(('queued', 'running'))))
     if existing:
         return existing
-    job = Job(type=type_, payload=payload, idem_key=idem_key, max_attempts=max_attempts)
+    key = idem_key
+    if db.scalar(select(Job.id).where(Job.idem_key == idem_key).limit(1)) is not None:
+        # The key belongs to a job that already finished. Returning it (the old behaviour) left the new lecture
+        # with no job at all and stuck on queued forever, and the column is unique, so this job gets its own key.
+        key = f"{idem_key}#{int(datetime.now(timezone.utc).timestamp() * 1000)}"
+    job = Job(type=type_, payload=payload, idem_key=key, max_attempts=max_attempts)
     db.add(job)
     db.flush()
     wake.poke()  # the worker picks it up in about a second without polling the database
@@ -33,6 +45,14 @@ def claim(db: Session, now: datetime | None = None) -> Job | None:
     job.status, job.locked_at, job.attempts = "running", now, job.attempts + 1
     db.commit()
     return job
+
+
+def heartbeat(db: Session, job_id: int, now: datetime | None = None) -> None:
+    """Say "still working" for a claimed job, so a job that is genuinely running is never mistaken for one
+    whose worker died. The sweep in ``claim()`` only requeues a job whose beat has gone quiet."""
+    now = now or datetime.now(timezone.utc)
+    db.execute(update(Job).where(Job.id == job_id, Job.status == "running").values(locked_at=now))
+    db.commit()
 
 
 def complete(db: Session, job: Job) -> None:

@@ -2,6 +2,7 @@ from __future__ import annotations
 import logging
 import os
 import signal
+import threading
 import time
 from sqlalchemy.orm import Session
 
@@ -16,6 +17,28 @@ log = logging.getLogger("worker")
 # Set when a failed job is waiting for its retry: the worker wakes exactly then instead of
 # waiting for the next (long) idle poll.
 _RETRY_AT: list[float] = []
+
+
+def _start_heartbeat(job_id: int) -> tuple[threading.Event, threading.Thread]:
+    """Keep the claim fresh while the job runs. Without this a job that takes longer than the stale window is
+    requeued under its own worker, runs a second time, and pays the provider twice."""
+    stop = threading.Event()
+
+    def beat() -> None:
+        from ..core.db import new_session
+        db = new_session()
+        try:
+            while not stop.wait(queue.HEARTBEAT_SECONDS):
+                try:
+                    queue.heartbeat(db, job_id)
+                except Exception:  # noqa: BLE001 - a missed beat must never take the job down
+                    db.rollback()
+        finally:
+            db.close()
+
+    thread = threading.Thread(target=beat, daemon=True, name="job-heartbeat")
+    thread.start()
+    return stop, thread
 
 
 def _log_job_failure(db: Session, job) -> None:
@@ -36,6 +59,7 @@ def run_once(db: Session, provider: AiProvider | None) -> bool:
     job = queue.claim(db)
     if not job:
         return False
+    stop, thread = _start_heartbeat(job.id)
     try:
         if job.type == "convert_lecture":
             service.convert_job(db, provider, job.payload)
@@ -53,6 +77,9 @@ def run_once(db: Session, provider: AiProvider | None) -> bool:
             _RETRY_AT.append(job.run_after.timestamp())
         if job.status == "failed":
             _log_job_failure(db, job)
+    finally:
+        stop.set()
+        thread.join(timeout=2)
     return True
 
 
