@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ..core import secrets
 from ..core.config import DEFAULT_SETTINGS
 from ..models import AiProviderRow, AiRoute
-from .provider import AiProvider, CloudflareProvider, GeminiProvider, OpenAICompatProvider, GenResult, ProviderError, TransientProviderError, get_provider
+from .provider import AiProvider, ClaudeProvider, CloudflareProvider, GeminiProvider, OpenAICompatProvider, GenResult, ProviderError, TransientProviderError, get_provider
 
 client_factory = lambda: None   # tests replace this with a mocked httpx.Client; None means the adapter makes its own
 
@@ -32,6 +32,11 @@ def build(row: AiProviderRow, model: str = "") -> AiProvider:
     elif row.kind == "openai_compat":
         try:
             p = OpenAICompatProvider(key, row.base_url, m, c)
+        except ValueError as e:
+            raise ProviderError(str(e)) from e
+    elif row.kind == "anthropic":
+        try:
+            p = ClaudeProvider(key, m or "claude-sonnet-4-5", c)
         except ValueError as e:
             raise ProviderError(str(e)) from e
     else:
@@ -194,6 +199,15 @@ def resolve(db: Session, task: str, env=None) -> AiProvider | None:
     first = routed if routed and routed.enabled else (prim_rows[0] if prim_rows else rows[0])
     model = route.model if route and routed and routed.id == first.id else ""
     ordered = [first] + [r for r in prim_rows if r.id != first.id] + [r for r in rows if r.role != "primary" and r.id != first.id]
+    # Keys the admin gave the same priority share the load: the one with the fewest calls today goes first, so two keys of the
+    # same kind (two free-tier Gemini keys, for example) split the requests instead of the first one taking all of them.
+    # An explicit task route wins: a task the admin pinned to one provider keeps that provider first.
+    if len(ordered) > 1 and not (routed and routed.enabled and routed.id == ordered[0].id):
+        top = ordered[0].priority
+        pool = [r for r in ordered if r.priority == top]
+        if len(pool) > 1:
+            pool.sort(key=lambda r: (today_usage(db, r.name[:30])[0], r.id))
+            ordered = pool + [r for r in ordered if r not in pool]
     now = datetime.now(timezone.utc)
     built: list[AiProvider] = []
     skip: set[str] = set()
