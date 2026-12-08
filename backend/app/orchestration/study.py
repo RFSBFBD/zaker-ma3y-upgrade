@@ -197,6 +197,9 @@ def _cites(v: object, count: int) -> list[int]:
         return []
     out: list[int] = []
     for n in v:
+        if isinstance(n, str):   # models often send the segment number as a string ("3" or "٣") in an otherwise valid answer
+            t = n.strip().translate(_DIGITS)
+            n = int(t) if t.isdigit() else None
         if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= count and n not in out:
             out.append(n)
     return out[:8]

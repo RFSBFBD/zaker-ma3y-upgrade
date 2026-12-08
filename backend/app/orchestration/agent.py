@@ -373,14 +373,16 @@ def t_verify_answer(c: Ctx) -> dict[str, Any]:
     src = "\n".join(x.text for x in cited)
     if xcheck.is_cross(ans["answer"], src):
         # different script from the source: lexical overlap is meaningless, so anchors + a judge call decide
-        if xcheck.unanchored(ans["answer"], src):
+        # Anchors are checked against every segment the model was given, not only the ones it cited: an answer may
+        # legitimately cite a subset of the segments while using a term that appears in another retrieved one.
+        context = "\n".join(by_n[n].text for n in c.state.get("hits", []) if n in by_n) or src
+        if xcheck.unanchored(ans["answer"], context):
             raise Abstain("unanchored_claim")
         return {"cross": True}
     ratio = support_ratio(ans["answer"], cited)
     if ratio < 0.05:
         raise Abstain("no_lexical_support")
     return {"support": round(ratio, 3)}
-
 
 @tool("verify_cross_language", "Judge call for answers whose language differs from the cited source; fails closed", kind="llm")
 def t_verify_cross(c: Ctx) -> dict[str, Any]:

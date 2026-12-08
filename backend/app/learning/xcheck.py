@@ -13,6 +13,18 @@ _AR = re.compile(r"[\u0600-\u06FF]")
 _LAT = re.compile(r"[A-Za-z]")
 _DIG = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _TERM = re.compile(r"[A-Za-z][A-Za-z0-9\-]{2,}")
+# Function words and generic labels carry no clinical claim. An Arabic answer that keeps English connectives ("the", "with",
+# "therefore") or says "patients" must not be read as inventing terms: content words are still checked one by one, and every
+# number is still checked.
+_COMMON_EN = frozenset("""
+ a an the and or but nor so if then than that this these those there here of to in on at by for from with without within into
+ onto over under above below between among during after before while when where which who whom whose what how why all any both
+ each few many more most less least only very too also just even still yet not no nor can could may might must should would will
+ shall do does did doing done be been being is are was were has have had having it its their they them he she his her you your we
+ our us i me my one two three four five six seven eight nine ten first second third next last other another same such about
+ against through across per via etc eg ie
+ patients patient people person cases case usually often generally commonly mainly mostly typically approximately roughly
+""".split())
 _NUM = re.compile(r"\d+(?:[.,]\d+)?")
 
 
@@ -46,7 +58,7 @@ def unanchored(answer: str, source: str) -> list[str]:
     miss = sorted(_nums(answer) - _nums(source))
     if script(source) == "lat":
         src = {t.lower() for t in _TERM.findall(source)}
-        miss += sorted({t.lower() for t in _TERM.findall(answer)} - src)
+        miss += sorted({t.lower() for t in _TERM.findall(answer)} - src - _COMMON_EN)
     return miss
 
 
