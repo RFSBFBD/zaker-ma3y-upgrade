@@ -282,4 +282,36 @@ describe('LecturePage sourced answers (ask-sourced)', () => {
     expect(bub.querySelector('.sourced')).toBeNull();
     expect(bub.querySelector('.askweb')).not.toBeNull();
   });
+
+  it('a medical term is a chip with the reference sentence behind it, and «بسّطها أكتر» adds a simpler answer', async () => {
+    const { f, api, c, el } = await mount();
+    const withTerms = { ...ANSWER, terms: [{ term: 'mitral valve', sentence: 'The mitral valve sits between the left atrium and the left ventricle.', ref: 2 }] };
+    vi.spyOn(api, 'askSourced').mockResolvedValue(withTerms as any);
+    c.setMode('sourced'); c.tab.set('ask'); c.q = 'الصمام المترالي؟';
+    await c.ask(); f.detectChanges();
+    const chip = el.querySelector('.sourced [data-term]') as HTMLButtonElement;
+    expect(chip.textContent).toContain('mitral valve');
+    expect(el.querySelector('[data-termsrc]')).toBeNull();
+    chip.click(); f.detectChanges();
+    expect(el.querySelector('[data-termsrc]')!.textContent).toContain('left atrium');
+    const simpler = { ...ANSWER, id: 42, content: 'أبسط', sentences: [{ text: 'الصمام بين الأذين والبطين.', refs: [1], support: 0.6 }], terms: [] };
+    const sp = vi.spyOn(api, 'simplifySourced').mockResolvedValue(simpler as any);
+    expect(el.querySelector('.sourced [data-simplify]')).not.toBeNull();
+    await c.simplifyMore(c.msgs()[1]);
+    f.detectChanges();
+    expect(sp).toHaveBeenCalledWith(5, 40, expect.anything());
+    expect(c.msgs().length).toBe(3);
+    expect(c.msgs()[2].sentences?.[0].text).toContain('بين الأذين');
+  });
+
+  it('a simplification that leaves the reference shows a plain sentence instead of a made-up answer', async () => {
+    const { f, api, c } = await mount();
+    vi.spyOn(api, 'askSourced').mockResolvedValue(ANSWER as any);
+    c.setMode('sourced'); c.tab.set('ask'); c.q = 'الصمام المترالي؟';
+    await c.ask();
+    vi.spyOn(api, 'simplifySourced').mockResolvedValue({ ...ANSWER, id: 0, abstained: true, sentences: [], sources: [], terms: [] } as any);
+    await c.simplifyMore(c.msgs()[1]); f.detectChanges();
+    expect(c.err()).toContain('سيبتها زي ما هي');
+    expect(c.msgs().length).toBe(2);
+  });
 });

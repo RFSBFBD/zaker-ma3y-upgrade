@@ -655,6 +655,7 @@ PLANS: dict[str, list[str]] = {
     "flashcards": ["retrieve_concept", "generate_flashcards", "verify_flashcards", "persist_flashcards"],
     # medical answers grounded per sentence in the student's content and the approved library (orchestration/sourced.py)
     "answer_sourced": ["retrieve_sourced", "generate_sourced", "verify_sourced", "persist_sourced"],
+    "simplify_sourced": ["load_simplify_refs", "generate_simplify", "verify_simplify", "persist_simplify"],
 }
 
 
@@ -781,3 +782,4 @@ def _finish_abstain(db: Session, run: AgentRun, user: User, lecture: Lecture | N
 
 
 from . import sourced  # noqa: E402,F401  (registers the medical-knowledge tools used by the answer_sourced plan)
+from . import simplify_more  # noqa: E402,F401  (registers the «بسّطها أكتر» tools used by the simplify_sourced plan)
