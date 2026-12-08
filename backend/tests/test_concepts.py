@@ -16,7 +16,8 @@ from sqlalchemy import select
 from app.learning import mastery
 from app.models import Mastery, QuizItem
 from app.orchestration.agent import PACK_INSTRUCTIONS, run_goal
-from app.orchestration.study import condense_map, item_label, norm_label, parse_pack, retrieve, segment_transcript
+from app.orchestration.study import (condense_map, item_label, label_covers, norm_label, parse_pack, retrieve,
+                                    segment_transcript)
 from test_agent import mk_lecture
 from conftest import FakeProvider, make_user
 from test_library import login
@@ -139,6 +140,38 @@ def test_a_member_of_a_range_topic_is_answered_about_that_topic(db, monkeypatch)
     r = c.post(f"/api/lectures/{lec.id}/quiz", json={"concept": "العضلات 37‑38", "request_id": "q-range"}, headers=h)
     assert r.status_code == 200, r.text
     assert r.json()["anchor"] == RANGE_TOPICS[3] and r.json()["anchor_kind"] == "group"
+
+
+def test_a_number_inside_a_range_member_resolves_to_its_topic():
+    assert label_covers("العضلات 37‑44", "عضلة 40") is True
+    assert label_covers("العضلات 37‑44", "العضلة ٤٤") is True           # Arabic-Indic digits, singular head
+    assert label_covers("العضلات 37‑44", "عضلة 50") is False            # outside the range
+    assert label_covers("الفحص 37‑44", "عضلة 40") is False              # a different list, same number
+    assert label_covers("عضلات البطن", "عضلة 40") is False               # a topic with no range covers nothing
+
+
+def test_a_number_inside_a_range_lands_on_its_topic(db):
+    u = make_user(db); lec = range_lecture(db, u)
+    assert mastery.canonical_concept(lec, "عضلة 40") == RANGE_TOPICS[3]
+    assert mastery.canonical_concept(lec, "عضلة 5") == RANGE_TOPICS[0]   # inside the folded member «عضلات 1‑12»
+    assert mastery.canonical_concept(lec, "عضلة 50") is None             # no range of this lecture covers it
+    m = mastery.record(db, u.id, lec, "عضلة 40", True)                   # used to raise unknown_concept
+    assert m.concept == RANGE_TOPICS[3]
+
+
+def test_quiz_and_progress_on_a_number_inside_a_range(db, monkeypatch):
+    u = make_user(db, phone="01280000018"); lec = range_lecture(db, u)
+    monkeypatch.setattr("app.api.student.get_provider", lambda: FakeProvider(quiz_reply("عضلة 40")))
+    c, h = login("01280000018")
+    r = c.post(f"/api/lectures/{lec.id}/quiz", json={"concept": "عضلة 40", "request_id": "q-inrange"}, headers=h)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["anchor"] == RANGE_TOPICS[3] and body["anchor_kind"] == "group" and "عضلة 40" in body["note"]
+    ok = c.post(f"/api/lectures/{lec.id}/progress", json={"concept": "عضلة 40", "correct": True}, headers=h)
+    assert ok.status_code == 200, ok.text                                  # this call used to be 422
+    assert [i["concept"] for i in ok.json()["items"] if i["seen"]] == [RANGE_TOPICS[3]]
+    out = c.post(f"/api/lectures/{lec.id}/progress", json={"concept": "عضلة 50", "correct": True}, headers=h)
+    assert out.status_code == 422 and out.json()["detail"]["code"] == "unknown_concept"
 
 
 def test_a_real_topic_that_ends_in_a_number_is_not_a_list_item():

@@ -551,6 +551,9 @@ def t_retrieve_concept(c: Ctx) -> dict[str, Any]:
         # a grouping node ("hormonal control") may have no words of its own: search the items that were folded into it
         folded = members_of(c.lecture, anchor)
         hits = retrieve(c.segs, " ".join(folded), 3) if folded else []
+    if not hits and asked:
+        # the item the student named is inside the anchor's range: its own words ground the question
+        hits = retrieve(c.segs, asked, 3)
     if not hits:
         # lecture level: the title and the words that repeat through the lecture
         hits = retrieve(c.segs, f"{c.lecture.title or ''} {' '.join(keywords(c.lecture.transcript))}", 3)

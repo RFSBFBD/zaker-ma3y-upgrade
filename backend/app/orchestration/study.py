@@ -462,6 +462,23 @@ def item_label(label: str) -> tuple[str, int, int] | None:
     return (head, min(lo, hi), max(lo, hi))
 
 
+def _head_key(head: str) -> str:
+    """Same word family for a list's head: «عضلة» / «العضلات» / «عضلات» all key to «عضل» (article dropped, first three
+    letters), while «الفحص» keys to «فحص» and stays apart."""
+    t = norm_label(head)
+    t = t[2:] if t.startswith("\u0627\u0644") else t
+    return re.sub(r"\s+", "", t)[:3]
+
+
+def label_covers(member: str, name: str) -> bool:
+    """«العضلات 37\u201144» covers «عضلة 40»: the same word family and the number sits inside the member's range.
+    A single item that was never listed as its own node still belongs to the topic its range was folded into."""
+    m, n = item_label(member), item_label(name)
+    if not m or not n or _head_key(m[0]) != _head_key(n[0]):
+        return False
+    return m[1] <= n[1] and n[2] <= m[2]
+
+
 def condense_map(nodes: list, root: str = "") -> list[dict]:
     """The content map as study units. Deterministic, no model call.
 

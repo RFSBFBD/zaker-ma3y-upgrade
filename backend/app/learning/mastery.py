@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Lecture, Mastery, StudyEvent
-from ..orchestration.study import condense_map, norm_label
+from ..orchestration.study import condense_map, label_covers, norm_label
 
 INTERVAL_DAYS = [0, 1, 3, 7, 14]  # box 0 = review now
 MAX_BOX = len(INTERVAL_DAYS) - 1
@@ -49,6 +49,12 @@ def canonical_concept(lec: Lecture, name: str) -> str | None:
             return n["label"]
     for n in nodes:
         if any(norm_label(m) == k for m in (n.get("members") or [])):
+            return n["label"]
+    for n in nodes:                                    # «عضلة 40» inside «عضلات البطن (37\u201144)» itself
+        if label_covers(n["label"], name):
+            return n["label"]
+    for n in nodes:                                    # «عضلة 5» inside the folded member «عضلات 1\u201112»
+        if any(label_covers(m, name) for m in (n.get("members") or [])):
             return n["label"]
     return None
 
