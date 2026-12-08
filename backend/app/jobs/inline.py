@@ -18,7 +18,16 @@ import time
 
 log = logging.getLogger("inline")
 
-DEFAULT_WAIT_SECONDS = 10.0
+def _default_wait() -> float:
+    """How long the in-process kick waits for the row to be committed. A slow upload can take longer than ten seconds
+    to reach the database, and the kick then gave up and left the job to the worker's long poll."""
+    try:
+        return max(1.0, float(os.environ.get("MSP_INLINE_WAIT_SECONDS") or 45))
+    except ValueError:
+        return 45.0
+
+
+DEFAULT_WAIT_SECONDS = _default_wait()
 
 
 def enabled() -> bool:

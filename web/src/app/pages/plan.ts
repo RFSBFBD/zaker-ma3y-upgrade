@@ -15,7 +15,9 @@ import { T } from '../i18n';
   <h1>{{ 'خطة المذاكرة' | t:'Study plan' }}</h1>
   @if (err()) { <p role="alert" id="err">{{ err() }}</p> }
   <section class="card" id="exams"><h2>{{ 'مواعيد الامتحانات' | t:'Exam dates' }}</h2>
-    @for (s of subjects(); track s.id) { <div class="task"><span>{{ s.name }}</span><input type="date" [attr.aria-label]="s.name" [ngModel]="examOf(s.id)" (ngModelChange)="setExam(s.id, $event)" [name]="'e' + s.id"></div> }
+    @for (s of subjects(); track s.id) { <div class="task"><span>{{ s.name }}</span>
+      <button type="button" class="btn ghost small" (click)="pick(ep)" [attr.aria-label]="s.name">{{ examOf(s.id) ? fmtDate(examOf(s.id)) : ('اختار تاريخ' | t:'Pick a date') }}</button>
+      <input #ep type="date" [ngModel]="examOf(s.id)" (ngModelChange)="setExam(s.id, $event)" [name]="'e' + s.id" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></div> }
     @empty { <p class="muted">{{ 'ضيف مادة الأول.' | t:'Add a subject first.' }}</p> }
     <button class="btn teal" id="gen" style="margin-top:.6rem" (click)="generate()">{{ 'اعمل / حدّث الخطة' | t:'Build / update plan' }}</button>
     <p class="small muted">{{ 'الخطة بتتبني من مواعيد الامتحانات ونقاط ضعفك. المهام اللي خلّصتها واللي كتبتها بنفسك بتفضل زي ما هي.' | t:'The plan is built from exam dates and your weak points. Finished and self-written tasks are kept.' }}</p>
@@ -30,8 +32,8 @@ import { T } from '../i18n';
             @if (t.overdue) { <b class="od"> {{ 'متأخرة' | t:'Overdue' }}</b> } @if (t.today && !t.done) { <b> · {{ 'النهارده' | t:'Today' }}</b> }</span>
           <button class="btn ghost small" (click)="remove(t.id)">{{ 'امسح' | t:'Delete' }}</button></div>
       } @empty { <p class="muted">{{ 'مفيش مهام لسه.' | t:'No tasks yet.' }}</p> }
-      <div class="addrow"><input type="text" id="nt" dir="auto" maxlength="160" [placeholder]="'مهمة جديدة'" [(ngModel)]="title" name="nt"><input type="date" id="nd" [(ngModel)]="due" name="nd">
-        @if (due) { <small class="muted">{{ fmtDate(due) }}</small> }
+      <div class="addrow"><input type="text" id="nt" dir="auto" maxlength="160" [placeholder]="'مهمة جديدة'" [(ngModel)]="title" name="nt"><button type="button" class="btn ghost small" id="ndb" (click)="pick(dp)">{{ due ? fmtDate(due) : ('اختار تاريخ' | t:'Pick a date') }}</button>
+        <input #dp type="date" id="nd" [(ngModel)]="due" name="nd" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
         <button class="btn teal small" id="addt" (click)="add()">{{ 'ضيف' | t:'Add' }}</button></div>
     </section>
   }`,
@@ -41,6 +43,12 @@ export class PlanPage implements OnInit {
   subjects = signal<{ id: number; name: string }[]>([]); exams = signal<Record<number, string>>({}); p = signal<PlanList | null>(null); err = signal(''); msg = signal('');
   title = ''; due = '';
   examOf(id: number) { return this.exams()[id] ?? ''; }
+  /** The native picker is still what opens, but the field itself is hidden: the student reads «8 ديسمبر 2026», never mm/dd/yyyy. */
+  pick(el: HTMLInputElement) {
+    const any = el as HTMLInputElement & { showPicker?: () => void };
+    if (typeof any.showPicker === 'function') { try { any.showPicker(); return; } catch { /* not allowed without a gesture: fall through */ } }
+    el.focus(); el.click();
+  }
   async ngOnInit() { await this.load(); }
   /** The native date picker follows the phone's own locale (mm/dd/yyyy on an en-US phone), so the day the student actually picked
    *  is spelled out next to it in Latin digits with the month named. */

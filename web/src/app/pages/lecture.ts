@@ -37,10 +37,13 @@ import { NotesPopup } from './notes-popup';
   template: `
   <a routerLink="/الرئيسية" class="small">{{ '← محاضراتك' | t:'← Your lectures' }}</a>
   @if (d(); as l) {
-    <div class="row" style="margin-top:.4rem"><h1 class="grow" style="margin:0" dir="auto">{{ l.title }}</h1>
+    <div class="row" style="margin-top:.4rem"><h1 class="grow" style="margin:0" dir="auto"><bdi>{{ l.title }}</bdi></h1>
       <span class="pill" [class]="'pill ' + tone()">{{ label() | t:enLabel() }}</span></div>
     @if (locked()) { <div class="note" role="status" id="locked"><b>{{ 'حسابك مقفول:' | t:'Your account is locked:' }}</b> {{ lockReason() }} {{ 'المحتوى المحفوظ ظاهر للقراءة، وأدوات الذكاء الاصطناعي بترجع لما الحساب يتفتح تاني.' | t:'Saved content stays readable; the AI tools come back when the account is active again.' }}</div> }
-    @if (busy()) { <div class="note pulse" role="status">{{ 'بنجهّز المحاضرة في الخلفية. تقدر تقفل الصفحة وترجع، مش هتضيع.' | t:'We are preparing the lecture in the background. You can close the page and come back, nothing is lost.' }}</div> }
+    @if (busy()) { <div class="note pulse" role="status">{{ 'بنجهّز المحاضرة في الخلفية. تقدر تقفل الصفحة وترجع، مش هتضيع.' | t:'We are preparing the lecture in the background. You can close the page and come back, nothing is lost.' }}
+      @if (waited(); as w) { <span class="small muted"> · {{ 'مستنية' | t:'waiting' }} {{ w }}</span> }
+      @if (stuck()) { <div style="margin-top:.5rem"><button class="btn small ghost" id="runnow" (click)="runNow()" [disabled]="runBusy()" [attr.aria-busy]="runBusy() ? 'true' : null">{{ runBusy() ? ('بنجرّب نشغّلها…' | t:'Starting it…') : ('شغّله دلوقتي' | t:'Run it now') }}</button></div> }
+    </div> }
     @if (l.error_ar) { <div class="err">{{ l.error_ar }}</div> }
     @if (l.status === 'needs_ai') { <div class="note">{{ 'النص جاهز، لكن خدمة الذكاء الاصطناعي لسه مش متوصلة عند الإدارة. الملخص هيتعمل أول ما تتوصل.' | t:'The text is ready, but the AI service is not connected by the admin yet. The summary will be made as soon as it is.' }}</div> }
     @if (l.status === 'awaiting_approval') { <div class="note">{{ 'المعالجة دي كبيرة وبتستنى موافقة الإدارة.' | t:'This job is large and is waiting for admin approval.' }}</div> }
@@ -214,6 +217,28 @@ export class LecturePage implements OnInit, OnDestroy {
   q = ''; mbv = mb; private t: any;
   tabs = [{ id: 'sum', name: 'الملخص', en: 'Summary' }, { id: 'exp', name: 'الشرح', en: 'Explanation' }, { id: 'map', name: 'خريطة المحتوى', en: 'Content map' }, { id: 'ask', name: 'اسأل وفكّر', en: 'Ask and think' }, { id: 'prog', name: 'راجع تقدمك', en: 'Review progress' }, { id: 'exams', name: 'امتحانات سابقة', en: 'Past exams' }];
   busy() { return STATUS[this.d()?.status ?? '']?.busy ?? false; }
+  runBusy = signal(false);
+  /** Silence is worse than a wait: a lecture that has been queued for a minute says how long, and offers to run now. */
+  private ageSeconds(): number | null {
+    const c = this.d()?.created_at;
+    if (!c) return null;
+    const t = Date.parse(c);
+    return Number.isFinite(t) ? Math.max(0, Math.round((Date.now() - t) / 1000)) : null;
+  }
+  waited(): string {
+    const s = this.ageSeconds();
+    if (s === null || s < 60) return '';
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m} ${'د'}`;
+    const h = Math.floor(m / 60);
+    return `${h} ${'س'} ${m % 60} ${'د'}`;
+  }
+  stuck(): boolean { const s = this.ageSeconds(); return s !== null && s >= 60; }
+  async runNow() {
+    this.runBusy.set(true);
+    try { await this.api.retry(+this.id()); await this.load(); } catch { /* the poll below shows whatever the server says next */ }
+    finally { this.runBusy.set(false); }
+  }
   enLabel() { return ({ queued: 'Queued', transcribing: 'Transcribing', converting: 'Converting to text', processing: 'Studying it', awaiting_approval: 'Waiting for admin approval', ready: 'Ready', failed: 'Failed', needs_ai: 'Waiting for AI' } as Record<string, string>)[this.d()?.status ?? ''] ?? ''; }
   intentEn(i: string) { return ({ quiz_me: 'a quiz', memorize: 'to memorize', compare: 'a comparison', simplify: 'simpler', example: 'an example', clinical: 'application', summarize: 'a summary', explain: 'an explanation', define: 'a definition' } as Record<string, string>)[i] ?? i; }
   label() { return STATUS[this.d()?.status ?? '']?.label ?? ''; }
@@ -250,7 +275,6 @@ export class LecturePage implements OnInit, OnDestroy {
   async startQuiz(c: string) {
     const concept = (c ?? '').trim();
     this.lastC.set(concept);
-    this.quizErr.set('');
     if (!concept) { this.quizErr.set('اكتب المفهوم الأول، وبعدين اضغط اختبرني.'); this.revealQuiz(); return; }
     if (!this.aiOn()) { this.quizErr.set('الذكاء الاصطناعي متوقف مؤقتًا، فمش هينفع أولّد سؤال دلوقتي. النص والملخصات المحفوظة لسه متاحة.'); this.revealQuiz(); return; }
     this.quizBusy.set(true); this.result.set(null); this.quiz.set(null); this.queue.set([]);
@@ -258,7 +282,7 @@ export class LecturePage implements OnInit, OnDestroy {
       const r = await this.api.quiz(+this.id(), concept, { qtype: this.qtype, difficulty: this.qdiff || null, count: this.qcount });
       const all = 'items' in r ? r.items : [r];
       if (!all.length || !all[0]) { this.quizErr.set('مقدرتش أطلع سؤال مدعوم بنص المحاضرة للمفهوم ده. جرّب مفهوم تاني أو جرّب تاني بعد شوية.'); return; }
-      this.quiz.set(all[0]); this.queue.set(all.slice(1));
+      this.quizErr.set(''); this.quiz.set(all[0]); this.queue.set(all.slice(1));
     } catch (e) {
       this.quizErr.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.');
     } finally { this.quizBusy.set(false); this.revealQuiz(); }

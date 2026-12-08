@@ -51,7 +51,7 @@ export function fieldMessage(d: unknown): string {
   const first = Array.isArray(d) ? (d[0] as { loc?: unknown[] } | undefined) : undefined;
   const last = first && Array.isArray(first.loc) ? String(first.loc[first.loc.length - 1] ?? '') : '';
   const label = FIELD_LABELS[last] ?? '';
-  return label ? `البيانات مش مظبوطة: خانة «${label}» محتاجة مراجعة.` : 'البيانات اللي اتبعتت مش مظبوطة. راجع الخانات وجرب تاني.';
+  return label ? `البيانات مش مظبوطة: خانة «${label}» محتاجة مراجعة.` : 'راجع البيانات المدخلة وجرّب تاني.';
 }
 /** One place that turns any refusal body into the line a student reads. */
 export function shownMessage(status: number, d: unknown): string {

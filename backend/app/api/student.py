@@ -203,6 +203,8 @@ def lecture(lecture_id: int, db: Session = Depends(get_db), user: User = Depends
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id:
         raise HTTPException(404, "not_found")
+    if service.heal_one(db, lec):   # opening a stuck lecture repairs it now instead of waiting for the cron tick
+        db.refresh(lec)
     from ..models import QaFeedback
     my = {f.message_id: f.rating for f in db.scalars(select(QaFeedback).where(QaFeedback.user_id == user.id))}
     from ..orchestration.study import segment_transcript, segment_time, keywords

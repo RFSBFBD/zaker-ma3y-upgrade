@@ -141,7 +141,12 @@ def ingest_images(db: Session, user: User, subject_id: int, title: str, images: 
 
 def retry_lecture(db: Session, user: User, lecture_id: int, accept_loss: bool = False) -> bool:
     lec = db.get(Lecture, lecture_id)
-    if not lec or lec.user_id != user.id or lec.status not in ("failed", "needs_ai"):
+    if not lec or lec.user_id != user.id:
+        return False
+    if lec.status in ("queued", "transcribing", "processing"):
+        # The student pressed "run it now" on a lecture that looks stuck: give it a job even if a minute has not passed.
+        return heal_one(db, lec, older_than_seconds=0) is not None
+    if lec.status not in ("failed", "needs_ai"):
         return False
     up = db.scalar(select(Upload).where(Upload.lecture_id == lec.id).order_by(Upload.id.desc()))
     if lec.transcript:  # conversion already done: only the study pack is missing
@@ -322,6 +327,36 @@ def _images_to_markdown(db: Session, provider: AiProvider | None, user: User, le
     if len(re.sub(r"^## .*$", "", md, flags=re.M).strip()) < 20:
         raise convert.ConversionError("too_little_text")
     return md
+
+
+def heal_one(db: Session, lec: Lecture, older_than_seconds: int = 60) -> dict | None:
+    """The same repair as heal_stuck, for the one lecture a student just opened. The cron tick only runs every ten
+    minutes and heal_stuck waits ten minutes more, so a job lost to a restart left the student staring at "queued" for
+    up to twenty minutes with no error. Opening the lecture now fixes it in about a second, and costs one small query."""
+    if lec.status not in ("queued", "transcribing", "processing"):
+        return None
+    created = lec.created_at or datetime.now(timezone.utc)
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) - created < timedelta(seconds=older_than_seconds):
+        return None
+    live = db.scalar(select(Job.id).where(Job.status.in_(("queued", "running")),
+                                         Job.payload["lecture_id"].astext == str(lec.id)).limit(1))
+    if live:
+        return None
+    stamp = int(datetime.now(timezone.utc).timestamp())
+    up = db.scalar(select(Upload).where(Upload.lecture_id == lec.id, Upload.temp_path.is_not(None)).order_by(Upload.id.desc()))
+    if lec.transcript:
+        enqueue(db, "study_pack", {"lecture_id": lec.id}, f"pack:{lec.id}:heal{stamp}")
+        action = "requeued_pack"
+    elif up is not None:
+        enqueue(db, "convert_lecture", {"upload_id": up.id, "lecture_id": lec.id}, f"convert:{up.id}:heal{stamp}")
+        action = "requeued_convert"
+    else:
+        lec.status, lec.error = "failed", "upload_lost"
+        action = "failed_upload_lost"
+    db.commit()
+    return {"lecture_id": lec.id, "action": action}
 
 
 def heal_stuck(db: Session, older_than_minutes: int = 10) -> list[dict]:
