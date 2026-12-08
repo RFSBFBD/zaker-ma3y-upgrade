@@ -78,7 +78,7 @@ export function shownMessage(status: number, d: unknown): string {
 export const RETRY_DELAYS_MS = { v: [1500, 4000, 9000] };
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string) { super(message); }
+  constructor(public status: number, public code: string, message: string, public detail?: unknown) { super(message); }
 }
 
 @Injectable({ providedIn: 'root' })
@@ -143,7 +143,7 @@ export class Api {
       const raw = typeof d === 'string' && !MESSAGES[d] ? d : '';
       if (raw) console.warn('[api]', r.status, method, url, raw);
       const shown = shownMessage(r.status, d);
-      throw new ApiError(r.status, code, shown);
+      throw new ApiError(r.status, code, shown, d);
     }
     return data as T;
   }
@@ -250,6 +250,27 @@ export class Api {
   reviewNote(id: number, requestId = crypto.randomUUID()) { return this.call<NoteReview>('POST', `/api/notes/${id}/review`, { request_id: requestId }); }
   setLayout(noteId: number, imageId: number, l: Layout) { return this.call<NoteCard>('PATCH', `/api/notes/${noteId}/images/${imageId}/layout`, l); }
   setLabels(noteId: number, imageId: number, regions: Region[]) { return this.call<NoteCard>('PUT', `/api/notes/${noteId}/images/${imageId}/labels`, { regions }); }
+
+  // ---- notebook documents (nibras.notebook/v1) ----
+  notebooks(limit = 50, cursor?: string) {
+    const p = new URLSearchParams({ limit: String(limit) });
+    if (cursor) p.set('cursor', cursor);
+    return this.call<{ items: NbCard[]; next_cursor: string | null }>('GET', '/api/notebooks?' + p.toString());
+  }
+  notebook(id: number) { return this.call<NbCard>('GET', `/api/notebooks/${id}`); }
+  createNotebook(b: { title?: string; subject_id?: number | null; lecture_id?: number | null; mode?: 'canvas' | 'page'; document?: NbDocument }) {
+    return this.call<NbCard>('POST', '/api/notebooks', b);
+  }
+  /** Versioned save: `baseVersion` is the revision the editor holds. A 409 carries the server's own copy. */
+  saveNotebook(id: number, baseVersion: number, requestId: string, document: NbDocument) {
+    return this.call<NbCard>('PUT', `/api/notebooks/${id}`, { base_version: baseVersion, request_id: requestId, document });
+  }
+  notebookVersions(id: number, limit = 50) { return this.call<{ items: NbVersion[] }>('GET', `/api/notebooks/${id}/versions?limit=${limit}`); }
+  notebookVersion(id: number, version: number) { return this.call<{ version: number; created_at: string; document: NbDocument }>('GET', `/api/notebooks/${id}/versions/${version}`); }
+  restoreNotebook(id: number, version: number, baseVersion: number) {
+    return this.call<NbCard>('POST', `/api/notebooks/${id}/restore`, { version, base_version: baseVersion, request_id: crypto.randomUUID() });
+  }
+  deleteNotebook(id: number) { return this.call<void>('DELETE', `/api/notebooks/${id}`); }
   deleteNoteImage(id: number, imageId: number) { return this.call('DELETE', `/api/notes/${id}/images/${imageId}`); }
   adminForm<T>(path: string, form: FormData) { return this.call<T>('POST', '/api/admin' + path, undefined, form); }
   admin<T>(method: string, path: string, body?: unknown) { return this.call<T>(method, '/api/admin' + path, body); }
@@ -323,6 +344,33 @@ export interface Reply { id: string; text: string; at: string }
 export interface AiUsage { requests_used: number; requests_limit: number | null; tokens_used: number; tokens_limit: number | null; blocked: boolean; trial_questions_left: number | null; answers_from_cache_today: number; resets_at: string; ai_enabled: boolean }
 export interface ChatList { active: number; chats: { id: number; title: string; count: number }[] }
 export interface NoteCard { scene?: SceneObj[]; id: number; title: string; body: string; tags?: string[]; lecture_id: number | null; updated_at: string; images: NoteImg[] }
+
+// ---- notebook documents (nibras.notebook/v1), see docs/NOTEBOOK_DOCUMENT_SCHEMA.md ----
+export type NbElementType = 'text' | 'heading' | 'paragraph' | 'list' | 'stroke' | 'highlighter' | 'image' | 'sticker' | 'model3d'
+  | 'model_scene' | 'arrow' | 'line' | 'shape' | 'table' | 'sticky' | 'card' | 'reference' | 'lecture_excerpt';
+/** Position and size as fractions of the board/page, so a notebook opens the same on any screen. */
+export interface NbGeometry { x: number; y: number; w: number; h: number; rotation?: number; scale?: number }
+export interface NbContent {
+  text?: string; points?: number[][]; color?: string; width?: number; alpha?: number;
+  asset_id?: number; asset_version?: number; camera?: { position?: number[]; target?: number[]; zoom?: number };
+  structure?: string; systems?: string[]; hidden?: string[]; isolated?: string[]; meta?: Record<string, string | number | boolean>;
+}
+export interface NbStyle { font_size?: number; font_weight?: number; align?: 'start' | 'center' | 'end' | 'justify'; color?: string; background?: string; opacity?: number; stroke_dash?: 'solid' | 'dashed' | 'dotted' }
+export interface NbRef { kind: 'library_asset' | 'note_image' | 'lecture' | 'medical_source'; id: number; version?: number | null }
+export interface NbElement {
+  id: string; type: NbElementType; geometry: NbGeometry; z: number; locked?: boolean; group_id?: string | null;
+  content: NbContent; style?: NbStyle; refs?: NbRef[]; created_at?: string; updated_at?: string; owner_id?: number | null;
+}
+export interface NbPage { size: string; width_pt: number; height_pt: number; background: string; margin_pt: number }
+export interface NbDocument {
+  schema: string; schema_version: number; mode: 'canvas' | 'page'; page?: NbPage | null;
+  elements: NbElement[]; assets?: { kind: string; id: number; version: number }[]; meta?: Record<string, string | number | boolean>;
+}
+export interface NbCard {
+  id: number; title: string; subject_id: number | null; lecture_id: number | null; mode: string; version: number; schema_version: number;
+  faculty_id: string; doc_bytes: number; element_count: number; created_at: string; updated_at: string; document?: NbDocument;
+}
+export interface NbVersion { version: number; doc_bytes: number; element_count: number; request_id: string | null; created_at: string; created_by: number | null }
 
 export interface ExamCard { id: number; subject_id: number; title: string; lecturer: string; chars: number; questions: number }
 export interface Emphasis { exams: number; total_questions: number; small_sample: boolean; concepts: { concept: string; questions: number; examples: { exam: string; text: string }[] }[]; no_match: string[] }

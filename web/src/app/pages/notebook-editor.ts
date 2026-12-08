@@ -1,0 +1,844 @@
+import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { Api, ApiError, NbCard, NbDocument, NbElement, NbElementType } from '../api';
+import { HIGHLIGHTERS, MARKERS, PAPER, PEN_WIDTHS, PENS } from '../ds-tokens';
+import { T } from '../i18n';
+
+type Tool = 'select' | 'hand' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'sticky' | 'arrow' | 'line' | 'rect' | 'ellipse';
+
+interface View { x: number; y: number; w: number; h: number }
+/** One undoable change, stored as the elements it touched: before and after. Not a copy of the document. */
+interface Op { label: string; before: NbElement[]; after: NbElement[] }
+interface Draft { tool: Tool; points: number[][]; rect: { x: number; y: number; w: number; h: number } }
+type DragKind = 'move' | 'resize' | 'rotate' | 'pan' | 'marquee' | 'erase';
+interface Drag {
+  kind: DragKind; start: { x: number; y: number }; view: View; before: NbElement[];
+  handle?: string; center?: { x: number; y: number }; startAngle?: number; moved?: boolean;
+}
+
+const W = 1000;             // world width; every element coordinate is a fraction of the board
+const BOARD_H = 750;        // 4:3 board
+const PAGE_H = 1414;        // A4 page
+const MIN_SIZE = 0.02;
+const HISTORY = 200;
+const STASH_MS = 900;
+
+/**
+ * The notebook workspace: a board you can zoom and pan, or a page that behaves like paper, with pen, highlighter,
+ * text, sticky notes, arrows, lines, shapes and an eraser. Every change is an operation on the document (add / patch /
+ * remove), so undo and redo replay operations rather than restoring whole snapshots. Saves are versioned: the editor
+ * sends the revision it holds, and a conflict brings the server's copy back instead of overwriting it.
+ */
+@Component({
+  selector: 'nb-editor',
+  imports: [T, RouterLink],
+  templateUrl: './notebook-editor.html',
+  styleUrl: './notebook-editor.css',
+})
+export class NotebookEditor implements OnInit, OnDestroy {
+  private api = inject(Api);
+  private route = inject(ActivatedRoute);
+
+  @ViewChild('stage') stage?: ElementRef<SVGSVGElement>;
+
+  readonly id = signal(0);
+  readonly title = signal('');
+  readonly version = signal(0);
+  readonly mode = signal<'canvas' | 'page'>('canvas');
+  readonly elements = signal<NbElement[]>([]);
+  readonly view = signal<View>({ x: 0, y: 0, w: W, h: BOARD_H });
+  readonly tool = signal<Tool>('pen');
+  readonly color = signal<string>(PENS[0].hex);
+  readonly alpha = signal(1);
+  readonly width = signal<number>(PEN_WIDTHS[1]);
+  readonly sel = signal<string[]>([]);
+  readonly status = signal('');
+  readonly error = signal('');
+  readonly conflict = signal<{ version: number; document?: NbDocument } | null>(null);
+  readonly loading = signal(true);
+  readonly draft = signal<Draft | null>(null);
+  readonly marquee = signal<{ x: number; y: number; w: number; h: number } | null>(null);
+  readonly stash = signal<{ at: number } | null>(null);
+  readonly histLen = signal(0);
+  readonly futureLen = signal(0);
+
+  readonly pens = PENS;
+  readonly markers = MARKERS;
+  readonly highlighters = HIGHLIGHTERS;
+  readonly penWidths = PEN_WIDTHS;
+
+  private ops: Op[] = [];
+  private future: Op[] = [];
+  private drag: Drag | null = null;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private saving = false;
+  private queued = false;
+  private space = false;
+  private textBefore: NbElement | null = null;
+
+  readonly H = computed(() => (this.mode() === 'page' ? PAGE_H : BOARD_H));
+  readonly canUndo = computed(() => this.histLen() > 0);
+  readonly canRedo = computed(() => this.futureLen() > 0);
+  readonly ordered = computed(() => [...this.elements()].sort((a, b) => a.z - b.z));
+  readonly selected = computed(() => {
+    const ids = this.sel();
+    return this.elements().filter(e => ids.includes(e.id));
+  });
+  readonly single = computed(() => (this.selected().length === 1 ? this.selected()[0] : null));
+  readonly bbox = computed(() => this.bboxOf(this.selected()));
+  readonly zoomPct = computed(() => Math.round((W / this.view().w) * 100));
+
+  ngOnInit() {
+    const raw = this.route.snapshot.paramMap.get('id') ?? '';
+    const n = Number(raw);
+    if (Number.isFinite(n) && n > 0) void this.load(n);
+    else void this.create();
+  }
+
+  ngOnDestroy() {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+  }
+
+  // ---------------------------------------------------------------- load / save
+
+  private async load(id: number) {
+    this.loading.set(true);
+    try {
+      const card = await this.api.notebook(id);
+      this.adopt(card);
+      const draft = this.readStash();
+      if (draft) this.stash.set({ at: draft.at });
+    } catch (e) {
+      this.error.set(this.msg(e));
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  private async create() {
+    try {
+      const card = await this.api.createNotebook({ title: 'نوتبوك جديد', mode: 'canvas' });
+      this.adopt(card);
+      history.replaceState(null, '', `/notebook/${card.id}`);
+    } catch (e) {
+      this.error.set(this.msg(e));
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  private adopt(card: NbCard) {
+    this.id.set(card.id);
+    this.title.set(card.title);
+    this.version.set(card.version);
+    const doc = card.document;
+    this.mode.set(doc?.mode === 'page' ? 'page' : 'canvas');
+    this.elements.set((doc?.elements ?? []).map(e => ({ ...e })));
+    this.sel.set([]);
+    this.ops = [];
+    this.future = [];
+    this.histLen.set(0);
+    this.futureLen.set(0);
+    this.view.set(this.mode() === 'page'
+      ? { x: 0, y: 0, w: W, h: PAGE_H }
+      : { x: 0, y: 0, w: W, h: BOARD_H });
+    this.status.set(`نسخة ${card.version}`);
+  }
+
+  private doc(): NbDocument {
+    return {
+      schema: 'nibras.notebook/v1',
+      schema_version: 1,
+      mode: this.mode(),
+      page: this.mode() === 'page'
+        ? { size: 'a4', width_pt: 595, height_pt: 842, background: 'ruled', margin_pt: 36 }
+        : null,
+      elements: this.elements(),
+      assets: [],
+      meta: {},
+    };
+  }
+
+  private queueSave() {
+    this.status.set('لسه بنحفظ…');
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => void this.flush(), STASH_MS);
+    this.writeStash();
+  }
+
+  private async flush(retry = 0) {
+    if (!this.id()) return;
+    if (this.saving) { this.queued = true; return; }
+    this.saving = true;
+    try {
+      const card = await this.api.saveNotebook(this.id(), this.version(), crypto.randomUUID(), this.doc());
+      this.version.set(card.version);
+      this.status.set(`محفوظ · نسخة ${card.version}`);
+      this.error.set('');
+      this.conflict.set(null);
+      this.clearStash();
+    } catch (e) {
+      const err = e as ApiError;
+      if (err instanceof ApiError && err.status === 409) {
+        const d = err.detail as { current_version?: number; document?: NbDocument } | undefined;
+        this.conflict.set({ version: d?.current_version ?? this.version(), document: d?.document });
+        this.status.set('فيه نسخة أحدث على السيرفر');
+      } else if (retry < 3) {
+        this.status.set('الحفظ وقع، بنحاول تاني…');
+        this.retryTimer = setTimeout(() => void this.flush(retry + 1), 1500 * (retry + 1));
+      } else {
+        this.error.set('الحفظ فشل. شغلك محفوظ في المتصفح، وهنحاول تاني لما تشبك.');
+        this.status.set('مش محفوظ على السيرفر');
+      }
+    } finally {
+      this.saving = false;
+      if (this.queued) { this.queued = false; void this.flush(); }
+    }
+  }
+
+  /** Conflict: keep what is on screen and save it on top of the newer revision. */
+  keepMine() {
+    const c = this.conflict();
+    if (!c) return;
+    this.version.set(c.version);
+    this.conflict.set(null);
+    void this.flush();
+  }
+
+  /** Conflict: drop the local edits and open the server's copy. */
+  takeTheirs() {
+    const c = this.conflict();
+    if (!c?.document) return;
+    this.elements.set(c.document.elements.map(e => ({ ...e })));
+    this.version.set(c.version);
+    this.ops = [];
+    this.future = [];
+    this.histLen.set(0);
+    this.futureLen.set(0);
+    this.sel.set([]);
+    this.conflict.set(null);
+    this.status.set(`نسخة ${c.version}`);
+  }
+
+  private stashKey() { return `nb.editor.${this.id()}`; }
+
+  private writeStash() {
+    try {
+      localStorage.setItem(this.stashKey(), JSON.stringify({ at: Date.now(), version: this.version(), document: this.doc() }));
+    } catch { /* storage full or blocked: the server copy is still the source of truth */ }
+  }
+
+  private readStash(): { at: number; version: number; document: NbDocument } | null {
+    try {
+      const raw = localStorage.getItem(this.stashKey());
+      return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+  }
+
+  private clearStash() {
+    try { localStorage.removeItem(this.stashKey()); } catch { /* nothing to clear */ }
+    this.stash.set(null);
+  }
+
+  restoreStash() {
+    const s = this.readStash();
+    if (!s) { this.stash.set(null); return; }
+    this.elements.set(s.document.elements.map(e => ({ ...e })));
+    this.mode.set(s.document.mode === 'page' ? 'page' : 'canvas');
+    this.status.set('رجّعنا الشغل اللي ما اتحفظش');
+    this.stash.set(null);
+    this.ops = [];
+    this.future = [];
+    this.histLen.set(0);
+    this.futureLen.set(0);
+  }
+
+  dropStash() { this.clearStash(); }
+
+  private msg(e: unknown) {
+    if (e instanceof ApiError) return e.message;
+    return 'حصلت مشكلة في الاتصال. جرّب تاني.';
+  }
+
+  // ---------------------------------------------------------------- geometry
+
+  rectOf(el: NbElement) {
+    const h = this.H();
+    return { x: el.geometry.x * W, y: el.geometry.y * h, w: el.geometry.w * W, h: el.geometry.h * h };
+  }
+
+  private bboxOf(els: NbElement[]) {
+    if (!els.length) return null;
+    const rs = els.map(e => this.rectOf(e));
+    const x = Math.min(...rs.map(r => r.x));
+    const y = Math.min(...rs.map(r => r.y));
+    const x2 = Math.max(...rs.map(r => r.x + r.w));
+    const y2 = Math.max(...rs.map(r => r.y + r.h));
+    return { x, y, w: x2 - x, h: y2 - y };
+  }
+
+  private toWorld(e: PointerEvent) {
+    const svg = this.stage?.nativeElement;
+    if (!svg) return { x: 0, y: 0 };
+    const m = svg.getScreenCTM();
+    if (!m) return { x: 0, y: 0 };
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    return { x: p.x, y: p.y };
+  }
+
+  private clamp01(v: number) { return Math.max(0, Math.min(1, v)); }
+
+  private round(v: number) { return Math.round(v * 10000) / 10000; }
+
+  // ---------------------------------------------------------------- history
+
+  private pushOp(label: string, before: NbElement[], after: NbElement[]) {
+    if (!before.length && !after.length) return;
+    this.ops.push({ label, before: before.map(e => ({ ...e })), after: after.map(e => ({ ...e })) });
+    if (this.ops.length > HISTORY) this.ops.shift();
+    this.future = [];
+    this.histLen.set(this.ops.length);
+    this.futureLen.set(0);
+    this.queueSave();
+  }
+
+  private applyOp(op: Op, inverse: boolean) {
+    const put = inverse ? op.before : op.after;
+    const drop = inverse ? op.after : op.before;
+    const dropIds = new Set(drop.map(e => e.id));
+    const putIds = new Set(put.map(e => e.id));
+    this.elements.update(list => {
+      const kept = list.filter(e => !dropIds.has(e.id) || putIds.has(e.id));
+      const byId = new Map(kept.map(e => [e.id, e]));
+      for (const e of put) byId.set(e.id, { ...e });
+      return [...byId.values()];
+    });
+  }
+
+  undo() {
+    const op = this.ops.pop();
+    if (!op) return;
+    this.applyOp(op, true);
+    this.future.push(op);
+    this.histLen.set(this.ops.length);
+    this.futureLen.set(this.future.length);
+    this.pruneSel();
+    this.queueSave();
+  }
+
+  redo() {
+    const op = this.future.pop();
+    if (!op) return;
+    this.applyOp(op, false);
+    this.ops.push(op);
+    this.histLen.set(this.ops.length);
+    this.futureLen.set(this.future.length);
+    this.pruneSel();
+    this.queueSave();
+  }
+
+  private pruneSel() {
+    const live = new Set(this.elements().map(e => e.id));
+    this.sel.update(ids => ids.filter(i => live.has(i)));
+  }
+
+  private nextZ() {
+    const zs = this.elements().map(e => e.z);
+    return zs.length ? Math.max(...zs) + 1 : 1;
+  }
+
+  private uid() { return 'e' + crypto.randomUUID().replace(/-/g, '').slice(0, 12); }
+
+  // ---------------------------------------------------------------- editing
+
+  private addEl(type: NbElementType, geometry: NbElement['geometry'], content: NbElement['content'], style?: NbElement['style']) {
+    const el: NbElement = { id: this.uid(), type, geometry, content, style, z: this.nextZ(), locked: false, refs: [] };
+    this.elements.update(list => [...list, el]);
+    this.pushOp('add', [], [el]);
+    return el;
+  }
+
+  private patchEl(before: NbElement, after: NbElement, label = 'patch') {
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    this.elements.update(list => list.map(e => (e.id === after.id ? after : e)));
+    this.pushOp(label, [before], [after]);
+  }
+
+  private removeSel() {
+    const gone = this.selected().filter(e => !e.locked);
+    if (!gone.length) return;
+    const ids = new Set(gone.map(e => e.id));
+    this.elements.update(list => list.filter(e => !ids.has(e.id)));
+    this.sel.set([]);
+    this.pushOp('delete', gone, []);
+  }
+
+  duplicate() {
+    const src = this.selected();
+    if (!src.length) return;
+    const copies = src.map(e => ({
+      ...e,
+      id: this.uid(),
+      z: this.nextZ(),
+      geometry: { ...e.geometry, x: this.clamp01(e.geometry.x + 0.02), y: this.clamp01(e.geometry.y + 0.02) },
+    }));
+    this.elements.update(list => [...list, ...copies]);
+    this.sel.set(copies.map(c => c.id));
+    this.pushOp('duplicate', [], copies);
+  }
+
+  bringFront() {
+    const one = this.single();
+    if (!one) return;
+    this.patchEl(one, { ...one, z: this.nextZ() }, 'front');
+  }
+
+  sendBack() {
+    const one = this.single();
+    if (!one) return;
+    const zs = this.elements().map(e => e.z);
+    this.patchEl(one, { ...one, z: (zs.length ? Math.min(...zs) : 1) - 1 }, 'back');
+  }
+
+  toggleLock() {
+    const one = this.single();
+    if (!one) return;
+    this.patchEl(one, { ...one, locked: !one.locked }, 'lock');
+  }
+
+  snapshotText() { this.textBefore = this.single() ? { ...this.single()! } : null; }
+
+  liveText(value: string) {
+    const one = this.single();
+    if (!one) return;
+    this.elements.update(list => list.map(e => (e.id === one.id ? { ...e, content: { ...e.content, text: value } } : e)));
+  }
+
+  commitText() {
+    const one = this.single();
+    const before = this.textBefore;
+    if (!one || !before) return;
+    this.textBefore = null;
+    this.patchEl(before, { ...one }, 'text');
+  }
+
+  setRotation(deg: number) {
+    const one = this.single();
+    if (!one) return;
+    const before = { ...one };
+    const r = Math.round(deg) % 360;
+    this.elements.update(list => list.map(e => (e.id === one.id ? { ...e, geometry: { ...e.geometry, rotation: r } } : e)));
+    this.patchEl(before, { ...one, geometry: { ...one.geometry, rotation: r } }, 'rotate');
+  }
+
+  // ---------------------------------------------------------------- pointer
+
+  down(e: PointerEvent) {
+    const target = e.target as Element | null;
+    const w = this.toWorld(e);
+    try { (e.currentTarget as SVGSVGElement | null)?.setPointerCapture?.(e.pointerId); } catch { /* stale or synthetic pointer: the drag still works */ }
+
+    if (e.button === 1 || this.space || this.tool() === 'hand') {
+      this.drag = { kind: 'pan', start: { x: e.clientX, y: e.clientY }, view: { ...this.view() }, before: [] };
+      return;
+    }
+
+    const t = this.tool();
+
+    if (t === 'select') {
+      const handle = target?.closest?.('[data-handle]')?.getAttribute('data-handle');
+      const box = this.bbox();
+      if (handle && box) {
+        const center = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+        if (handle === 'rot') {
+          this.drag = {
+            kind: 'rotate', start: w, view: { ...this.view() }, before: this.selected().map(x => ({ ...x })), center,
+            startAngle: (Math.atan2(w.y - center.y, w.x - center.x) * 180) / Math.PI,
+          };
+        } else {
+          this.drag = { kind: 'resize', start: w, view: { ...this.view() }, before: this.selected().map(x => ({ ...x })), handle };
+        }
+        return;
+      }
+      const hitId = target?.closest?.('[data-id]')?.getAttribute('data-id');
+      if (hitId) {
+        const el = this.elements().find(x => x.id === hitId);
+        if (el?.locked) { this.sel.set([hitId]); return; }
+        this.sel.update(ids => (ids.includes(hitId) ? ids : [hitId]));
+        this.drag = { kind: 'move', start: w, view: { ...this.view() }, before: this.selected().map(x => ({ ...x })) };
+        return;
+      }
+      this.sel.set([]);
+      this.drag = { kind: 'marquee', start: w, view: { ...this.view() }, before: [] };
+      this.marquee.set({ x: w.x, y: w.y, w: 0, h: 0 });
+      return;
+    }
+
+    if (t === 'eraser') {
+      this.drag = { kind: 'erase', start: w, view: { ...this.view() }, before: [] };
+      this.eraseAt(w);
+      return;
+    }
+
+    if (t === 'text' || t === 'sticky') {
+      const el = t === 'text'
+        ? this.addEl('text', { x: this.clamp01(w.x / W), y: this.clamp01(w.y / this.H()), w: 0.3, h: 0.08 },
+          { text: '' }, { font_size: 18, color: this.color() })
+        : this.addEl('sticky', { x: this.clamp01(w.x / W - 0.06), y: this.clamp01(w.y / this.H() - 0.04), w: 0.14, h: 0.11 },
+          { text: '' }, { background: '#FBF0B2' });
+      this.tool.set('select');
+      this.sel.set([el.id]);
+      return;
+    }
+
+    this.draft.set({ tool: t, points: [[this.clamp01(w.x / W), this.clamp01(w.y / this.H()), e.pressure || 0.5]], rect: { x: w.x, y: w.y, w: 0, h: 0 } });
+  }
+
+  move(e: PointerEvent) {
+    const d = this.drag;
+    const w = this.toWorld(e);
+    const H = this.H();
+
+    if (!d) {
+      const dr = this.draft();
+      if (!dr) return;
+      if (dr.tool === 'pen' || dr.tool === 'highlighter') {
+        const pts = dr.points;
+        const last = pts[pts.length - 1];
+        const nx = this.clamp01(w.x / W);
+        const ny = this.clamp01(w.y / H);
+        if (Math.abs(nx - last[0]) * W + Math.abs(ny - last[1]) * H < 1.5) return;
+        this.draft.set({ ...dr, points: [...pts, [this.round(nx), this.round(ny), e.pressure || 0.5]] });
+      } else {
+        this.draft.set({ ...dr, rect: { x: Math.min(dr.rect.x, w.x), y: Math.min(dr.rect.y, w.y), w: Math.abs(w.x - dr.rect.x), h: Math.abs(w.y - dr.rect.y) } });
+      }
+      return;
+    }
+
+    if (d.kind === 'pan') {
+      const rect = this.stage?.nativeElement.getBoundingClientRect();
+      const scale = rect ? this.view().w / rect.width : 1;
+      const v = d.view;
+      this.view.set({ ...v, x: v.x - (e.clientX - d.start.x) * scale, y: v.y - (e.clientY - d.start.y) * scale });
+      return;
+    }
+
+    if (d.kind === 'marquee') {
+      this.marquee.set({ x: Math.min(d.start.x, w.x), y: Math.min(d.start.y, w.y), w: Math.abs(w.x - d.start.x), h: Math.abs(w.y - d.start.y) });
+      return;
+    }
+
+    if (d.kind === 'erase') { this.eraseAt(w); return; }
+
+    const dx = (w.x - d.start.x) / W;
+    const dy = (w.y - d.start.y) / H;
+    d.moved = true;
+
+    if (d.kind === 'move') {
+      const ids = new Set(d.before.map(b => b.id));
+      this.elements.update(list => list.map(el => {
+        if (!ids.has(el.id) || el.locked) return el;
+        const b = d.before.find(x => x.id === el.id)!;
+        return { ...el, geometry: { ...el.geometry, x: this.clamp01(b.geometry.x + dx), y: this.clamp01(b.geometry.y + dy) } };
+      }));
+      return;
+    }
+
+    if (d.kind === 'resize' && d.handle && d.before.length === 1) {
+      const b = d.before[0];
+      const r = { x: b.geometry.x, y: b.geometry.y, w: b.geometry.w, h: b.geometry.h };
+      const h = d.handle;
+      if (h.includes('e')) r.w = Math.max(MIN_SIZE, b.geometry.w + dx);
+      if (h.includes('s')) r.h = Math.max(MIN_SIZE, b.geometry.h + dy);
+      if (h.includes('w')) { const nw = Math.max(MIN_SIZE, b.geometry.w - dx); r.x = b.geometry.x + (b.geometry.w - nw); r.w = nw; }
+      if (h.includes('n')) { const nh = Math.max(MIN_SIZE, b.geometry.h - dy); r.y = b.geometry.y + (b.geometry.h - nh); r.h = nh; }
+      this.elements.update(list => list.map(el => (el.id === b.id
+        ? { ...el, geometry: { ...el.geometry, x: this.clamp01(r.x), y: this.clamp01(r.y), w: Math.min(r.w, 1 - this.clamp01(r.x)), h: Math.min(r.h, 1 - this.clamp01(r.y)) } }
+        : el)));
+      return;
+    }
+
+    if (d.kind === 'rotate' && d.center && d.startAngle !== undefined && d.before.length === 1) {
+      const b = d.before[0];
+      const angle = (Math.atan2(w.y - d.center.y, w.x - d.center.x) * 180) / Math.PI;
+      const rot = Math.round(((b.geometry.rotation ?? 0) + (angle - d.startAngle)) % 360);
+      this.elements.update(list => list.map(el => (el.id === b.id ? { ...el, geometry: { ...el.geometry, rotation: rot } } : el)));
+    }
+  }
+
+  up() {
+    const d = this.drag;
+    const dr = this.draft();
+    this.drag = null;
+
+    if (dr) {
+      this.draft.set(null);
+      this.commitDraft(dr);
+      return;
+    }
+    if (!d) return;
+
+    if (d.kind === 'marquee') {
+      const box = this.marquee();
+      this.marquee.set(null);
+      if (box && box.w > 2 && box.h > 2) {
+        const hits = this.elements()
+          .filter(el => {
+            const r = this.rectOf(el);
+            return r.x < box.x + box.w && r.x + r.w > box.x && r.y < box.y + box.h && r.y + r.h > box.y;
+          })
+          .map(el => el.id);
+        this.sel.set(hits);
+      }
+      return;
+    }
+
+    if ((d.kind === 'move' || d.kind === 'resize' || d.kind === 'rotate') && d.moved) {
+      const after = this.elements().filter(e => d.before.some(b => b.id === e.id));
+      this.pushOp(d.kind, d.before, after);
+    }
+  }
+
+  dbl(e: MouseEvent) {
+    const target = e.target as Element | null;
+    const hitId = target?.closest?.('[data-id]')?.getAttribute('data-id');
+    if (!hitId) return;
+    const el = this.elements().find(x => x.id === hitId);
+    if (!el || el.locked) return;
+    if (el.type === 'text' || el.type === 'sticky') {
+      this.sel.set([hitId]);
+      this.tool.set('select');
+      setTimeout(() => (document.getElementById('nb-text') as HTMLTextAreaElement | null)?.focus(), 0);
+    }
+  }
+
+  private commitDraft(dr: Draft) {
+    const H = this.H();
+    if (dr.tool === 'pen' || dr.tool === 'highlighter') {
+      if (dr.points.length < 2) return;
+      const xs = dr.points.map(p => p[0]);
+      const ys = dr.points.map(p => p[1]);
+      const x = Math.min(...xs);
+      const y = Math.min(...ys);
+      const w = Math.max(0.004, Math.max(...xs) - x);
+      const h = Math.max(0.004, Math.max(...ys) - y);
+      const high = dr.tool === 'highlighter';
+      this.addEl(high ? 'highlighter' : 'stroke', { x, y, w, h }, {
+        points: dr.points,
+        color: high ? this.highlighterHex() : this.color(),
+        width: high ? this.width() * 3 : this.width(),
+        alpha: high ? 0.35 : this.alpha(),
+      });
+      return;
+    }
+    const r = dr.rect;
+    if (r.w < 4 || r.h < 4) return;
+    const g = { x: this.clamp01(r.x / W), y: this.clamp01(r.y / H), w: Math.min(r.w / W, 1 - this.clamp01(r.x / W)), h: Math.min(r.h / H, 1 - this.clamp01(r.y / H)) };
+    if (dr.tool === 'arrow' || dr.tool === 'line') {
+      this.addEl(dr.tool === 'arrow' ? 'arrow' : 'line', g, {
+        points: [[r.x / W, r.y / H], [(r.x + r.w) / W, (r.y + r.h) / H]],
+        color: this.color(), width: this.width(),
+      });
+      return;
+    }
+    this.addEl('shape', g, { color: this.color(), width: this.width(), meta: { shape: dr.tool } });
+  }
+
+  private highlighterHex() {
+    const c = this.color();
+    const found = HIGHLIGHTERS.find(h => h.hex === c);
+    return found ? found.hex : HIGHLIGHTERS[0].hex;
+  }
+
+  private eraseAt(w: { x: number; y: number }) {
+    const R = 14;
+    const gone = this.elements().filter(el => {
+      if (el.locked) return false;
+      if (el.type === 'stroke' || el.type === 'highlighter') {
+        const H = this.H();
+        return (el.content.points ?? []).some(p => Math.abs(p[0] * W - w.x) < R && Math.abs(p[1] * H - w.y) < R);
+      }
+      const r = this.rectOf(el);
+      return w.x > r.x && w.x < r.x + r.w && w.y > r.y && w.y < r.y + r.h;
+    });
+    if (!gone.length) return;
+    const ids = new Set(gone.map(g => g.id));
+    this.elements.update(list => list.filter(e => !ids.has(e.id)));
+    this.sel.update(s => s.filter(i => !ids.has(i)));
+    this.pushOp('erase', gone, []);
+  }
+
+  // ---------------------------------------------------------------- view
+
+  zoom(factor: number, anchor?: { x: number; y: number }) {
+    const v = this.view();
+    const nw = Math.max(W * 0.12, Math.min(W * 1.6, v.w / factor));
+    const nh = (nw / v.w) * v.h;
+    const a = anchor ?? { x: v.x + v.w / 2, y: v.y + v.h / 2 };
+    const fx = (a.x - v.x) / v.w;
+    const fy = (a.y - v.y) / v.h;
+    this.view.set({ x: a.x - fx * nw, y: a.y - fy * nh, w: nw, h: nh });
+  }
+
+  wheel(e: WheelEvent) {
+    e.preventDefault();
+    const w = this.toWorld(e as unknown as PointerEvent);
+    this.zoom(e.deltaY < 0 ? 1.12 : 1 / 1.12, w);
+  }
+
+  zoomIn() { this.zoom(1.2); }
+  zoomOut() { this.zoom(1 / 1.2); }
+
+  resetView() {
+    this.view.set(this.mode() === 'page' ? { x: 0, y: 0, w: W, h: PAGE_H } : { x: 0, y: 0, w: W, h: BOARD_H });
+  }
+
+  setMode(m: 'canvas' | 'page') {
+    if (m === this.mode()) return;
+    this.mode.set(m);
+    this.resetView();
+    this.queueSave();
+  }
+
+  setTool(t: Tool) { this.tool.set(t); }
+
+  pick(hex: string) { this.color.set(hex); }
+
+  setWidth(w: number) { this.width.set(w); }
+
+  // ---------------------------------------------------------------- keys
+
+  @HostListener('window:keydown', ['$event'])
+  key(e: KeyboardEvent) {
+    const t = e.target as HTMLElement | null;
+    const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+    if (e.code === 'Space' && !typing) { this.space = true; return; }
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) this.redo(); else this.undo(); return; }
+    if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); this.redo(); return; }
+    if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); void this.flush(); return; }
+    if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); this.duplicate(); return; }
+    if (typing) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.removeSel(); return; }
+    if (e.key === 'Escape') { this.tool.set('select'); this.sel.set([]); return; }
+    const map: Record<string, Tool> = { v: 'select', h: 'hand', p: 'pen', m: 'highlighter', e: 'eraser', t: 'text', s: 'sticky', a: 'arrow', l: 'line', r: 'rect', o: 'ellipse' };
+    const tool = map[e.key.toLowerCase()];
+    if (tool) this.tool.set(tool);
+  }
+
+  @HostListener('window:keyup', ['$event'])
+  keyUp(e: KeyboardEvent) { if (e.code === 'Space') this.space = false; }
+
+  @HostListener('window:beforeunload')
+  leaving() { if (this.stash()) this.writeStash(); }
+
+  // ---------------------------------------------------------------- template helpers
+
+  /** A freehand stroke split into three pressure bands, so the line thins and thickens like a pen on paper. */
+  strokePaths(el: NbElement) {
+    const pts = el.content.points ?? [];
+    if (pts.length < 2) return [] as { d: string; w: number; color: string; alpha: number }[];
+    const H = this.H();
+    const base = el.content.width ?? 2;
+    const color = el.content.color ?? PAPER.ink;
+    const alpha = el.content.alpha ?? 1;
+    const bands = new Map<number, string[]>();
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const p = a.length > 2 ? a[2] : 0.5;
+      const k = p < 0.34 ? 0 : p < 0.67 ? 1 : 2;
+      const seg = `M${(a[0] * W).toFixed(1)} ${(a[1] * H).toFixed(1)}L${(b[0] * W).toFixed(1)} ${(b[1] * H).toFixed(1)}`;
+      const arr = bands.get(k) ?? [];
+      arr.push(seg);
+      bands.set(k, arr);
+    }
+    const widths = [base * 0.65, base, base * 1.45];
+    return [...bands.entries()].map(([k, segs]) => ({ d: segs.join(''), w: widths[k], color, alpha }));
+  }
+
+  linePath(el: NbElement) {
+    const pts = el.content.points ?? [];
+    if (pts.length < 2) return '';
+    const H = this.H();
+    return `M${(pts[0][0] * W).toFixed(1)} ${(pts[0][1] * H).toFixed(1)}L${(pts[1][0] * W).toFixed(1)} ${(pts[1][1] * H).toFixed(1)}`;
+  }
+
+  dashArray(el: NbElement) {
+    return el.style?.stroke_dash === 'dashed' ? '8 6' : el.style?.stroke_dash === 'dotted' ? '2 5' : '';
+  }
+
+  draftPath() {
+    const dr = this.draft();
+    if (!dr || dr.points.length < 2) return '';
+    const H = this.H();
+    return dr.points.map((p, i) => `${i ? 'L' : 'M'}${(p[0] * W).toFixed(1)} ${(p[1] * H).toFixed(1)}`).join('');
+  }
+
+  draftColor() {
+    const dr = this.draft();
+    return dr?.tool === 'highlighter' ? HIGHLIGHTERS[0].hex : this.color();
+  }
+
+  draftWidth() {
+    const dr = this.draft();
+    if (!dr) return 1;
+    return dr.tool === 'highlighter' ? this.width() * 3 : this.width();
+  }
+
+  fontSize(el: NbElement) { return el.style?.font_size ?? 16; }
+
+  clipBox(el: NbElement) {
+    const r = this.rectOf(el);
+    return { x: r.x + 5, y: r.y + 5, w: Math.max(4, r.w - 10), h: Math.max(4, r.h - 10) };
+  }
+
+  /** Text has no fill area of its own: this invisible box is what the pointer actually hits. */
+  hitRect(el: NbElement) {
+    const r = this.rectOf(el);
+    return { x: r.x, y: r.y, w: Math.max(r.w, 48), h: Math.max(r.h, this.fontSize(el) * 1.6) };
+  }
+
+  rot(el: NbElement) {
+    const g = el.geometry;
+    if (!g.rotation) return '';
+    const r = this.rectOf(el);
+    return `rotate(${g.rotation} ${(r.x + r.w / 2).toFixed(1)} ${(r.y + r.h / 2).toFixed(1)})`;
+  }
+
+  handles() {
+    const b = this.bbox();
+    if (!b || this.sel().length === 0) return [] as { id: string; x: number; y: number }[];
+    return [
+      { id: 'nw', x: b.x, y: b.y }, { id: 'n', x: b.x + b.w / 2, y: b.y }, { id: 'ne', x: b.x + b.w, y: b.y },
+      { id: 'e', x: b.x + b.w, y: b.y + b.h / 2 }, { id: 'se', x: b.x + b.w, y: b.y + b.h },
+      { id: 's', x: b.x + b.w / 2, y: b.y + b.h }, { id: 'sw', x: b.x, y: b.y + b.h }, { id: 'w', x: b.x, y: b.y + b.h / 2 },
+    ];
+  }
+
+  rotHandle() {
+    const b = this.bbox();
+    return b ? { x: b.x + b.w / 2, y: b.y - 26 } : null;
+  }
+
+  guideLines() {
+    const H = this.H();
+    const out: number[] = [];
+    for (let y = 56; y < H; y += 32) out.push(y);
+    return out;
+  }
+
+  lines(el: NbElement) {
+    const t = el.content.text ?? '';
+    return t.length ? t.split('\n') : [''];
+  }
+
+  setTitle(v: string) { this.title.set(v); }
+
+  saveNow() {
+    if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
+    void this.flush();
+  }
+}

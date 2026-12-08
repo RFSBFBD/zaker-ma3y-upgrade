@@ -6,12 +6,14 @@ alone, so a deployed front end keeps working while the new notebook is built nex
 """
 from __future__ import annotations
 
+import os
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from ..access.service import get_access
 from ..core.security import rate_limit
 from ..models import User
 from ..notebook import service
@@ -21,6 +23,20 @@ from .deps import current_user, get_db
 router = APIRouter(prefix="/api")
 
 SAVE_PER_MINUTE = 240     # a debounced autosave is a handful per minute; this stops a loop, not a student
+
+# The single switch for the locked-account question (audit §12, decision 1). Off by default: today a locked
+# account can still write its own notebook, and this module behaves exactly as it did before the switch existed.
+# Set MSP_NOTEBOOK_WRITE_REQUIRES_ACCESS=1 and the write path starts refusing locked accounts, in one place.
+WRITE_REQUIRES_ACCESS = os.getenv("MSP_NOTEBOOK_WRITE_REQUIRES_ACCESS", "0").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _guard_write(db: Session, user: User) -> None:
+    """Refuse writes from a locked account when the switch is on. Reads stay open either way: a locked
+    student keeps everything already saved, the same rule `/api/student` follows for AI work."""
+    if not WRITE_REQUIRES_ACCESS:
+        return
+    if get_access(db, user).state == "locked":
+        raise HTTPException(403, {"code": "account_locked", "message": "الحساب مقفول. شغلك المحفوظ زي ما هو، بس التعديل موقوف لحد ما الإدارة تفتحه."})
 
 
 class CreateBody(BaseModel):
@@ -52,6 +68,7 @@ def _fail(e: NotebookError) -> None:
 def create_notebook(body: CreateBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
     """A new notebook. The body may carry a first document; without one the server writes an empty
     valid document, so a client never has to invent the format."""
+    _guard_write(db, user)
     try:
         return service.create(db, user, title=body.title, subject_id=body.subject_id, lecture_id=body.lecture_id,
                               mode=body.mode, document=body.document)
@@ -90,6 +107,7 @@ def save_notebook(notebook_id: int, body: SaveBody, db: Session = Depends(get_db
     409 with `code: version_conflict`, `current_version` and the server's `document`, and nothing is
     overwritten. Repeating the same `request_id` returns the stored state without a new version.
     """
+    _guard_write(db, user)
     if not rate_limit(db, f"nbsave:{user.id}", SAVE_PER_MINUTE, 60):
         db.commit()      # keep the rate events; the request handler would roll them back on the 429
         raise HTTPException(429, "rate_limited")
@@ -125,6 +143,7 @@ def get_version(notebook_id: int, version: int, db: Session = Depends(get_db),
 def restore_version(notebook_id: int, body: RestoreBody, db: Session = Depends(get_db),
                     user: User = Depends(current_user)) -> dict:
     """Bring an old version back as a new version. Earlier versions are never rewritten or deleted."""
+    _guard_write(db, user)
     if not rate_limit(db, f"nbsave:{user.id}", SAVE_PER_MINUTE, 60):
         db.commit()
         raise HTTPException(429, "rate_limited")
@@ -140,6 +159,7 @@ def restore_version(notebook_id: int, body: RestoreBody, db: Session = Depends(g
 def delete_notebook(notebook_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> None:
     """Soft delete: the notebook leaves the list and stops counting toward quota, and an admin can
     still recover it."""
+    _guard_write(db, user)
     try:
         service.delete(db, user, notebook_id)
     except NotebookError as e:

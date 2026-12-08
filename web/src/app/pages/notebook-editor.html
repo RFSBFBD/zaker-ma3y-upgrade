@@ -1,0 +1,240 @@
+<div class="nbx" dir="rtl">
+  <div class="nbx-bar no-print">
+    <a class="nbx-back" routerLink="/النوتبوك">← {{ 'النوتبوك' | t:'Notebooks' }}</a>
+    <div class="nbx-brand">{{ 'استوديو النوتبوك' | t:'Notebook studio' }}</div>
+    <input class="nbx-title" [value]="title()" (input)="setTitle($any($event.target).value)" (blur)="saveNow()"
+           [attr.aria-label]="'عنوان النوتبوك' | t:'Notebook title'" />
+    <span class="nbx-state" [class.warn]="!!error()">{{ status() }}</span>
+    <div class="nbx-seg" role="group" [attr.aria-label]="'وضع الورقة' | t:'Mode'">
+      <button type="button" [class.on]="mode() === 'canvas'" data-mode="canvas" (click)="setMode('canvas')">{{ 'بورد' | t:'Board' }}</button>
+      <button type="button" [class.on]="mode() === 'page'" data-mode="page" (click)="setMode('page')">{{ 'صفحة' | t:'Page' }}</button>
+    </div>
+    <div class="nbx-zoom">
+      <button type="button" (click)="zoomOut()" aria-label="zoom out">−</button>
+      <span>{{ zoomPct() }}%</span>
+      <button type="button" (click)="zoomIn()" aria-label="zoom in">+</button>
+      <button type="button" class="nbx-ghost" (click)="resetView()">{{ 'وسط' | t:'Fit' }}</button>
+    </div>
+    <div class="nbx-hist">
+      <button type="button" [disabled]="!canUndo()" (click)="undo()" [title]="'تراجع · Ctrl+Z' | t:'Undo · Ctrl+Z'">↶</button>
+      <button type="button" [disabled]="!canRedo()" (click)="redo()" [title]="'إعادة · Ctrl+Shift+Z' | t:'Redo · Ctrl+Shift+Z'">↷</button>
+      <span class="nbx-hint">{{ histLen() }}</span>
+    </div>
+  </div>
+
+  @if (conflict(); as c) {
+    <div class="nbx-conflict no-print" role="alert">
+      <span>{{ 'فيه نسخة أحدث من النوتبوك ده على السيرفر (نسخة' | t:'A newer revision exists on the server (revision' }} {{ c.version }}).</span>
+      <button type="button" class="nbx-primary" (click)="keepMine()">{{ 'احفظ اللي عندي' | t:'Keep mine' }}</button>
+      <button type="button" class="nbx-ghost" (click)="takeTheirs()">{{ 'افتح نسخة السيرفر' | t:'Open server copy' }}</button>
+    </div>
+  }
+  @if (stash(); as s) {
+    <div class="nbx-conflict no-print" role="status">
+      <span>{{ 'فيه شغل مش متحفظ من آخر مرة.' | t:'There is unsaved work from last time.' }}</span>
+      <button type="button" class="nbx-primary" (click)="restoreStash()">{{ 'رجّعه' | t:'Restore' }}</button>
+      <button type="button" class="nbx-ghost" (click)="dropStash()">{{ 'امسحه' | t:'Discard' }}</button>
+    </div>
+  }
+  @if (error()) { <div class="nbx-err no-print" role="alert">{{ error() }}</div> }
+
+  <div class="nbx-work">
+    <aside class="nbx-tools no-print">
+      <button type="button" [class.on]="tool() === 'select'" (click)="setTool('select')" [title]="'تحديد · V' | t:'Select · V'">⬚</button>
+      <button type="button" [class.on]="tool() === 'hand'" (click)="setTool('hand')" [title]="'تحريك · H' | t:'Pan · H'">✋</button>
+      <button type="button" [class.on]="tool() === 'pen'" (click)="setTool('pen')" [title]="'قلم · P' | t:'Pen · P'">✎</button>
+      <button type="button" [class.on]="tool() === 'highlighter'" (click)="setTool('highlighter')" [title]="'هايلايتر · M' | t:'Highlighter · M'">🖍</button>
+      <button type="button" [class.on]="tool() === 'eraser'" (click)="setTool('eraser')" [title]="'ممحاة · E' | t:'Eraser · E'">⌫</button>
+      <button type="button" [class.on]="tool() === 'text'" (click)="setTool('text')" [title]="'نص · T' | t:'Text · T'">T</button>
+      <button type="button" [class.on]="tool() === 'sticky'" (click)="setTool('sticky')" [title]="'ستيكي · S' | t:'Sticky · S'">▤</button>
+      <button type="button" [class.on]="tool() === 'arrow'" (click)="setTool('arrow')" [title]="'سهم · A' | t:'Arrow · A'">↗</button>
+      <button type="button" [class.on]="tool() === 'line'" (click)="setTool('line')" [title]="'خط · L' | t:'Line · L'">╱</button>
+      <button type="button" [class.on]="tool() === 'rect'" (click)="setTool('rect')" [title]="'مستطيل · R' | t:'Rectangle · R'">▭</button>
+      <button type="button" [class.on]="tool() === 'ellipse'" (click)="setTool('ellipse')" [title]="'دايرة · O' | t:'Ellipse · O'">◯</button>
+      <div class="nbx-rule"></div>
+      @for (p of pens; track p.id) {
+        <button type="button" class="nbx-sw" [style.background]="p.hex" [class.on]="color() === p.hex" (click)="pick(p.hex)" [title]="p.name"></button>
+      }
+      <div class="nbx-rule"></div>
+      @for (w of penWidths; track w) {
+        <button type="button" class="nbx-w" [class.on]="width() === w" (click)="setWidth(w)" [title]="'سُمك ' + w">
+          <span [style.height.px]="w + 1"></span>
+        </button>
+      }
+    </aside>
+
+    <main class="nbx-stagewrap">
+      <svg #stage class="nbx-stage" [attr.viewBox]="view().x + ' ' + view().y + ' ' + view().w + ' ' + view().h"
+           [style.cursor]="tool() === 'hand' ? 'grab' : tool() === 'select' ? 'default' : 'crosshair'"
+           (pointerdown)="down($event)" (pointermove)="move($event)" (pointerup)="up()" (pointercancel)="up()"
+           (pointerleave)="up()" (dblclick)="dbl($event)" (wheel)="wheel($event)">
+        <defs>
+          <marker id="nb-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="context-stroke" />
+          </marker>
+          <pattern id="nb-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+            <path d="M32 0 L0 0 0 32" fill="none" stroke="#E8E0D4" stroke-width="1" />
+          </pattern>
+        </defs>
+
+        @if (mode() === 'page') {
+          <rect [attr.x]="0" [attr.y]="0" [attr.width]="1000" [attr.height]="1414" [attr.fill]="'#FFFDF8'" />
+          @for (y of guideLines(); track y) {
+            <line [attr.x1]="48" [attr.y1]="y" [attr.x2]="952" [attr.y2]="y" stroke="#EFE8DC" stroke-width="1" />
+          }
+          <line [attr.x1]="60" [attr.y1]="0" [attr.x2]="60" [attr.y2]="1414" stroke="#E9A9A2" stroke-width="1.5" />
+        } @else {
+          <rect [attr.x]="-2000" [attr.y]="-2000" [attr.width]="6000" [attr.height]="6000" fill="url(#nb-grid)" />
+        }
+
+        @for (el of ordered(); track el.id) {
+          <g [attr.data-id]="el.id" [attr.transform]="rot(el)" [class.locked]="el.locked">
+            @switch (el.type) {
+              @case ('stroke') {
+                @for (p of strokePaths(el); track $index) {
+                  <path [attr.d]="p.d" fill="none" [attr.stroke]="p.color" [attr.stroke-width]="p.w"
+                        [attr.stroke-opacity]="p.alpha" stroke-linecap="round" stroke-linejoin="round" />
+                }
+              }
+              @case ('highlighter') {
+                @for (p of strokePaths(el); track $index) {
+                  <path [attr.d]="p.d" fill="none" [attr.stroke]="p.color" [attr.stroke-width]="p.w"
+                        [attr.stroke-opacity]="p.alpha" stroke-linecap="round" stroke-linejoin="round" />
+                }
+              }
+              @case ('arrow') {
+                <path [attr.d]="linePath(el)" fill="none" [attr.stroke]="el.content.color || '#1B1B1F'"
+                      [attr.stroke-width]="el.content.width || 2" marker-end="url(#nb-arrow)" />
+              }
+              @case ('line') {
+                <path [attr.d]="linePath(el)" fill="none" [attr.stroke]="el.content.color || '#1B1B1F'"
+                      [attr.stroke-width]="el.content.width || 2" [attr.stroke-dasharray]="dashArray(el)" />
+              }
+              @case ('shape') {
+                @if (el.content.meta?.['shape'] === 'ellipse') {
+                  <ellipse [attr.cx]="rectOf(el).x + rectOf(el).w / 2" [attr.cy]="rectOf(el).y + rectOf(el).h / 2"
+                           [attr.rx]="rectOf(el).w / 2" [attr.ry]="rectOf(el).h / 2" fill="none"
+                           [attr.stroke]="el.content.color || '#1B1B1F'" [attr.stroke-width]="el.content.width || 2" />
+                } @else {
+                  <rect [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w" [attr.height]="rectOf(el).h"
+                        rx="6" fill="none" [attr.stroke]="el.content.color || '#1B1B1F'" [attr.stroke-width]="el.content.width || 2" />
+                }
+              }
+              @case ('text') {
+                <rect [attr.x]="hitRect(el).x" [attr.y]="hitRect(el).y" [attr.width]="hitRect(el).w"
+                      [attr.height]="hitRect(el).h" fill="transparent" pointer-events="all" />
+                <text [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y + fontSize(el)" [attr.fill]="el.content.color || '#1B1B1F'"
+                      [attr.font-size]="fontSize(el)" [attr.font-weight]="el.style?.font_weight || 400">
+                  @for (line of lines(el); track $index) {
+                    <tspan [attr.x]="rectOf(el).x" [attr.dy]="$index === 0 ? 0 : fontSize(el) * 1.5">{{ line }}</tspan>
+                  }
+                </text>
+              }
+              @case ('sticky') {
+                <clipPath [attr.id]="'clip-' + el.id">
+                  <rect [attr.x]="clipBox(el).x" [attr.y]="clipBox(el).y"
+                        [attr.width]="clipBox(el).w" [attr.height]="clipBox(el).h" rx="6" />
+                </clipPath>
+                <rect [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w" [attr.height]="rectOf(el).h"
+                      rx="8" [attr.fill]="el.style?.background || '#FBF0B2'" stroke="#E4D48A" />
+                <text [attr.clip-path]="'url(#clip-' + el.id + ')'" [attr.x]="rectOf(el).x + 10" [attr.y]="rectOf(el).y + 24" fill="#3A3226" font-size="15">
+                  @for (line of lines(el); track $index) {
+                    <tspan [attr.x]="rectOf(el).x + 10" [attr.dy]="$index === 0 ? 0 : 20">{{ line }}</tspan>
+                  }
+                </text>
+              }
+              @default {
+                <rect [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w" [attr.height]="rectOf(el).h"
+                      rx="8" fill="#F4F1EA" stroke="#C9C2B6" stroke-dasharray="6 5" />
+                <text [attr.x]="rectOf(el).x + 10" [attr.y]="rectOf(el).y + 22" fill="#6B6560" font-size="13">
+                  {{ el.type }} ({{ 'مش مدعوم في المحرر ده لسه' | t:'not in this editor yet' }})
+                </text>
+              }
+            }
+          </g>
+        }
+
+        @if (draft(); as d) {
+          @if (d.tool === 'pen' || d.tool === 'highlighter') {
+            <path [attr.d]="draftPath()" fill="none" [attr.stroke]="draftColor()" [attr.stroke-width]="draftWidth()"
+                  stroke-opacity="0.9" stroke-linecap="round" stroke-linejoin="round" />
+          } @else if (d.tool === 'rect' || d.tool === 'ellipse') {
+            @if (d.tool === 'ellipse') {
+              <ellipse [attr.cx]="d.rect.x + d.rect.w / 2" [attr.cy]="d.rect.y + d.rect.h / 2"
+                       [attr.rx]="d.rect.w / 2" [attr.ry]="d.rect.h / 2" fill="none" [attr.stroke]="color()" [attr.stroke-width]="width()" />
+            } @else {
+              <rect [attr.x]="d.rect.x" [attr.y]="d.rect.y" [attr.width]="d.rect.w" [attr.height]="d.rect.h" rx="6"
+                    fill="none" [attr.stroke]="color()" [attr.stroke-width]="width()" />
+            }
+          } @else {
+            <line [attr.x1]="d.rect.x" [attr.y1]="d.rect.y" [attr.x2]="d.rect.x + d.rect.w" [attr.y2]="d.rect.y + d.rect.h"
+                  [attr.stroke]="color()" [attr.stroke-width]="width()" [attr.marker-end]="d.tool === 'arrow' ? 'url(#nb-arrow)' : null" />
+          }
+        }
+
+        @if (marquee(); as m) {
+          <rect [attr.x]="m.x" [attr.y]="m.y" [attr.width]="m.w" [attr.height]="m.h" fill="#1F5FA8" fill-opacity="0.08"
+                stroke="#1F5FA8" stroke-dasharray="4 4" stroke-width="1.5" />
+        }
+
+        @if (bbox(); as b) {
+          <rect [attr.x]="b.x - 2" [attr.y]="b.y - 2" [attr.width]="b.w + 4" [attr.height]="b.h + 4" fill="none"
+                stroke="#1F5FA8" stroke-width="1.6" stroke-dasharray="5 4" pointer-events="none" />
+          @if (sel().length === 1) {
+            @for (h of handles(); track h.id) {
+              <rect [attr.data-handle]="h.id" [attr.x]="h.x - 6" [attr.y]="h.y - 6" [attr.width]="12" [attr.height]="12"
+                    rx="3" fill="#fff" stroke="#1F5FA8" stroke-width="1.6" class="nbx-handle" />
+            }
+            @if (rotHandle(); as rh) {
+              <line [attr.x1]="b.x + b.w / 2" [attr.y1]="b.y - 2" [attr.x2]="rh.x" [attr.y2]="rh.y + 6" stroke="#1F5FA8" stroke-width="1.2" pointer-events="none" />
+              <circle [attr.data-handle]="'rot'" [attr.cx]="rh.x" [attr.cy]="rh.y" r="7" fill="#fff" stroke="#1F5FA8" stroke-width="1.6" class="nbx-handle" />
+            }
+          }
+        }
+      </svg>
+      <div class="nbx-foot no-print">
+        <span>{{ 'عجلة الماوس = زوم · مسافة + سحب = تحريك · Ctrl+Z تراجع · Delete مسح' | t:'Wheel = zoom · Space+drag = pan · Ctrl+Z undo · Delete removes' }}</span>
+      </div>
+    </main>
+
+    <aside class="nbx-props no-print">
+      <h2>{{ 'المحدد' | t:'Selection' }}</h2>
+      @if (single(); as el) {
+        <div class="nbx-row"><span>{{ 'النوع' | t:'Type' }}</span><b>{{ el.type }}</b></div>
+        <div class="nbx-row"><span>X</span><b>{{ (el.geometry.x * 100).toFixed(1) }}%</b></div>
+        <div class="nbx-row"><span>Y</span><b>{{ (el.geometry.y * 100).toFixed(1) }}%</b></div>
+        <div class="nbx-row"><span>{{ 'عرض' | t:'W' }}</span><b>{{ (el.geometry.w * 100).toFixed(1) }}%</b></div>
+        <div class="nbx-row"><span>{{ 'طول' | t:'H' }}</span><b>{{ (el.geometry.h * 100).toFixed(1) }}%</b></div>
+        <label class="nbx-row">
+          <span>{{ 'دوران' | t:'Rotation' }}</span>
+          <input type="range" min="0" max="359" [value]="el.geometry.rotation || 0" (change)="setRotation(+$any($event.target).value)" />
+        </label>
+        @if (el.type === 'text' || el.type === 'sticky') {
+          <textarea id="nb-text" rows="5" [value]="el.content.text || ''" (focus)="snapshotText()"
+                    (input)="liveText($any($event.target).value)" (blur)="commitText()"
+                    [attr.placeholder]="'اكتب هنا' | t:'Type here'"></textarea>
+        }
+        <div class="nbx-row nbx-btns">
+          <button type="button" (click)="bringFront()">{{ 'لقدام' | t:'Front' }}</button>
+          <button type="button" (click)="sendBack()">{{ 'لورا' | t:'Back' }}</button>
+          <button type="button" (click)="toggleLock()">{{ el.locked ? ('فتح' | t:'Unlock') : ('قفل' | t:'Lock') }}</button>
+          <button type="button" (click)="duplicate()">{{ 'نسخة' | t:'Duplicate' }}</button>
+          <button type="button" class="nbx-danger" (click)="removeSel()">{{ 'امسح' | t:'Delete' }}</button>
+        </div>
+      } @else if (sel().length > 1) {
+        <p>{{ sel().length }} {{ 'عناصر محددة. تحريك بس؛ التحجيم لعنصر واحد.' | t:'elements selected. Move only; resize works on one element.' }}</p>
+        <div class="nbx-row nbx-btns">
+          <button type="button" (click)="duplicate()">{{ 'نسخة' | t:'Duplicate' }}</button>
+          <button type="button" class="nbx-danger" (click)="removeSel()">{{ 'امسح' | t:'Delete' }}</button>
+        </div>
+      } @else {
+        <p class="nbx-muted">{{ 'مفيش حاجة محددة. اختار أداة التحديد واضغط على عنصر.' | t:'Nothing selected. Use the select tool and click an element.' }}</p>
+      }
+      <h2>{{ 'المستند' | t:'Document' }}</h2>
+      <div class="nbx-row"><span>{{ 'عناصر' | t:'Elements' }}</span><b>{{ elements().length }}</b></div>
+      <div class="nbx-row"><span>{{ 'نسخة' | t:'Revision' }}</span><b>{{ version() }}</b></div>
+      <div class="nbx-row"><span>{{ 'المخطط' | t:'Schema' }}</span><b>nibras.notebook/v1</b></div>
+      <button type="button" class="nbx-primary nbx-wide" (click)="saveNow()">{{ 'احفظ دلوقتي' | t:'Save now' }}</button>
+    </aside>
+  </div>
+</div>

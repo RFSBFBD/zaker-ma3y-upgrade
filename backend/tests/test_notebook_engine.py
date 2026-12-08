@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from app.lectures import storage
 from app.main import app
@@ -213,3 +214,37 @@ def test_list_never_ships_the_documents_and_pages(db):
     second = c.get(f"/api/notebooks?limit=2&cursor={first['next_cursor']}", headers=h).json()
     assert len(second["items"]) == 1 and second["next_cursor"] is None
     assert c.get("/api/notebooks?cursor=garbage", headers=h).json()["detail"]["code"] == "bad_cursor"
+
+
+def test_locked_account_keeps_writing_while_the_switch_is_off(db):
+    """Decision 1 (audit §12) is a switch, not a redesign: default off = today's behaviour."""
+    from app.api import notebooks as nbapi
+    assert nbapi.WRITE_REQUIRES_ACCESS is False
+    make_user(db, phone="01250000031")
+    c, h = login("01250000031")
+    nb = create(c, h, document=doc()).json()
+    db.execute(text("UPDATE users SET status = 'locked' WHERE phone = '01250000031'"))
+    db.commit()
+    assert save(c, h, nb["id"], 1, doc("مقفول"), rid="req-00000031").status_code == 200
+
+
+def test_switch_on_refuses_writes_from_a_locked_account_and_keeps_reads(db, monkeypatch):
+    from app.api import notebooks as nbapi
+    monkeypatch.setattr(nbapi, "WRITE_REQUIRES_ACCESS", True)
+    make_user(db, phone="01250000032")
+    c, h = login("01250000032")
+    nb = create(c, h, document=doc("قبل القفل")).json()
+    db.execute(text("UPDATE users SET status = 'locked' WHERE phone = '01250000032'"))
+    db.commit()
+
+    r = save(c, h, nb["id"], 1, doc("بعد القفل"), rid="req-00000032")
+    assert r.status_code == 403
+    assert r.json()["detail"]["code"] == "account_locked"
+    assert create(c, h, document=doc()).status_code == 403
+    # reading is untouched: the student still sees everything already saved
+    got = c.get(f"/api/notebooks/{nb['id']}", headers=h)
+    assert got.status_code == 200 and got.json()["document"]["elements"][0]["content"]["text"] == "قبل القفل"
+    # an unlocked account writes normally with the switch on
+    db.execute(text("UPDATE users SET status = 'active', active_until = now() + interval '30 days' WHERE phone = '01250000032'"))
+    db.commit()
+    assert save(c, h, nb["id"], 1, doc("مفتوح"), rid="req-00000033").status_code == 200

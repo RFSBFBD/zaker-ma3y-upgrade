@@ -19,6 +19,7 @@ export const routes: Routes = [
   { path: 'app', redirectTo: 'الرئيسية' },
   { path: 'محاضرة/:id', canActivate: [authed], loadComponent: () => import('./pages/lecture').then(m => m.LecturePage) },
   { path: 'النوتبوك', canActivate: [authed], loadComponent: () => import('./pages/notebook').then(m => m.NotebookPage) },
+  { path: 'notebook/:id', canActivate: [authed], loadComponent: () => import('./pages/notebook-editor').then(m => m.NotebookEditor) },
   { path: 'الخطة', canActivate: [authed], loadComponent: () => import('./pages/plan').then(m => m.PlanPage) },
   { path: 'التقدم', canActivate: [authed], loadComponent: () => import('./pages/progress').then(m => m.ProgressPage) },
   { path: 'البطاقات', canActivate: [authed], loadComponent: () => import('./pages/flashcards').then(m => m.FlashcardsPage) },
