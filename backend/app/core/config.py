@@ -58,6 +58,10 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "ai_router_max_parallel": "4",      # independent work (the parts of one lecture) runs at most this many at a time
     "ai_router_light_chars": "2500",    # a prompt up to this size is light work: the free/local tier leads
     "ai_router_heavy_chars": "12000",   # a prompt from this size is heavy work: the paid tier leads
+    # OpenRouter: one key from the environment (OPENROUTER_API_KEY) and many vendors behind it. The list below is the
+    # model order, and the first model that can serve the request wins. Changing the model is this setting, not a deploy.
+    "ai_openrouter_enabled": "1",
+    "ai_openrouter_models": "openai/gpt-oss-120b,google/gemini-2.5-flash-lite,deepseek/deepseek-v4-flash",
     "ai_daily_requests_global": "0",          # 0 = off. Hard stop for ALL students once the platform made this many model calls today (free-tier request caps)
     "ai_daily_requests_per_student": "0",
     "ai_hourly_requests_per_student": "60",   # 0 = off. Per-account abuse cap: model calls in any rolling hour

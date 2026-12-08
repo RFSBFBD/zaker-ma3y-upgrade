@@ -72,6 +72,24 @@ request belongs to an account. `usage_ledger` keeps doing what it did: per-stude
 `ai_router_enabled = 0` returns the previous plain priority chain (`registry.FallbackProvider`), unchanged, for
 one release of safety.
 
+## OpenRouter (one key, many vendors)
+
+`OPENROUTER_API_KEY` in the environment is the only place this key lives: not in the database, not in a log line, not
+in an error string. With the key set and `ai_openrouter_enabled = 1`, `registry.build_openrouter` builds the provider
+and it joins the router's candidates next to the admin's own keys, so Cloudflare keeps working and the router can lead
+with OpenRouter, escalate heavy work to it, or fail over to it when a free-tier key runs out. Nothing is written to the
+database: switching this on is an environment change.
+
+- `ai_openrouter_models` is the model list, and its order is the fallback order. The default is
+  `openai/gpt-oss-120b, google/gemini-2.5-flash-lite, deepseek/deepseek-v4-flash`, priced from
+  https://openrouter.ai/api/v1/models (read 2026-12-08) at $0.09/$0.36, $0.10/$0.40 and $0.09/$0.18 per 1M tokens.
+- The model changes only when the model itself is the problem: 404 (unknown model), 400 (this model cannot serve the
+  request) or a cut-off answer. A 429, a 5xx or a dropped connection is raised as transient, so the router retries the
+  same model or fails over on its own terms. 401/403 stop the whole provider: that is the key, not the model.
+- An admin row of kind `openrouter` works too: the row then carries priority, weight and daily limits, while the key
+  still comes from the environment. The admin panel offers the kind and leaves the key field empty for it.
+- No real OpenRouter call has been made from this repo yet: every test uses a mocked transport.
+
 ## What is not done
 
 - **The admin panel is covered by component tests and a production build, not by a screenshot.** The section in

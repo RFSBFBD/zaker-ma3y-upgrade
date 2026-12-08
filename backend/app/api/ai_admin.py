@@ -21,7 +21,7 @@ TASKS = ("summary", "explain", "qa", "quiz", "flashcards", "concept_map", "video
 
 class ProviderBody(BaseModel):
     name: str = Field(min_length=2, max_length=60)
-    kind: Literal["gemini", "cloudflare", "openai_compat", "anthropic", "self_hosted"]
+    kind: Literal["gemini", "cloudflare", "openai_compat", "openrouter", "anthropic", "self_hosted"]
     base_url: str = Field(default="", max_length=200)
     model: str = Field(default="", max_length=100)
     account_id: str = Field(default="", max_length=80)

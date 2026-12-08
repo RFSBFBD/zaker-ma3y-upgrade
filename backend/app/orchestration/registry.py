@@ -10,7 +10,8 @@ from ..core import secrets
 from ..core.config import DEFAULT_SETTINGS
 from ..models import AiProviderRow, AiRoute
 from . import router, tiers
-from .provider import AiProvider, ClaudeProvider, CloudflareProvider, GeminiProvider, OpenAICompatProvider, GenResult, ProviderError, TransientProviderError, get_provider
+from .provider import (AiProvider, ClaudeProvider, CloudflareProvider, GeminiProvider, OpenAICompatProvider, OpenRouterProvider,
+                       GenResult, ProviderError, TransientProviderError, get_provider, openrouter_key, openrouter_models_from_env)
 
 client_factory = lambda: None   # tests replace this with a mocked httpx.Client; None means the adapter makes its own
 
@@ -22,8 +23,8 @@ class UnsupportedKind(Exception):
 def build(row: AiProviderRow, model: str = "") -> AiProvider:
     """Decrypts the key only here, in memory, for the lifetime of one provider object. Never logged or returned."""
     key = secrets.decrypt(row.key_enc) if row.key_enc else ""
-    if not key and row.kind != "self_hosted":
-        raise ProviderError("no_key")   # a model on our own server needs no key
+    if not key and row.kind not in ("self_hosted", "openrouter"):
+        raise ProviderError("no_key")   # a model on our own server needs no key; OpenRouter's key comes from the environment
     m = model or row.model
     c = client_factory()
     if row.kind == "gemini":
@@ -33,6 +34,16 @@ def build(row: AiProviderRow, model: str = "") -> AiProvider:
     elif row.kind in ("openai_compat", "self_hosted"):
         try:
             p = OpenAICompatProvider(key, row.base_url, m, c, allow_local=(row.kind == "self_hosted"))
+        except ValueError as e:
+            raise ProviderError(str(e)) from e
+    elif row.kind == "openrouter":
+        # The key is never in the DB column for this kind: it is read from OPENROUTER_API_KEY, so an admin row only
+        # carries the admin's own settings (priority, limits, and optionally one model instead of the configured list).
+        env_key = openrouter_key()
+        if not env_key:
+            raise ProviderError("no_key")
+        try:
+            p = OpenRouterProvider(env_key, [m] if m else openrouter_models_from_env(), c)
         except ValueError as e:
             raise ProviderError(str(e)) from e
     elif row.kind == "anthropic":
@@ -184,6 +195,38 @@ class FallbackProvider:
         return self.primary.estimate_cost(tokens_in, tokens_out, audio)
 
 
+def openrouter_models(db: Session) -> list[str]:
+    """The model list in fallback order. The admin setting wins, so the model can be changed without a deploy; the
+    environment variable covers a fresh install; the built-in list is the last resort."""
+    from ..core.settings_store import get_setting
+    try:
+        raw = get_setting(db, "ai_openrouter_models") or ""
+    except Exception:  # noqa: BLE001 - a missing or unreadable setting must never take the AI down
+        raw = ""
+    return [m.strip() for m in raw.split(",") if m.strip()] or openrouter_models_from_env()
+
+
+def build_openrouter(db: Session) -> AiProvider | None:
+    """OpenRouter from the environment key, or None when it is switched off or has no key. There is no DB row and no
+    stored key here: turning this provider on is an environment change, never a write to the production database."""
+    from ..core.settings_store import get_setting
+    try:
+        if get_setting(db, "ai_openrouter_enabled") != "1":
+            return None
+    except Exception:  # noqa: BLE001
+        return None
+    key = openrouter_key()
+    if not key:
+        return None
+    try:
+        p: AiProvider = OpenRouterProvider(key, openrouter_models(db))
+    except ValueError:
+        return None
+    p.label, p.row_id = "openrouter", None   # type: ignore[attr-defined]
+    p.limits = (0, 0)                        # type: ignore[attr-defined]  # no daily cap: OpenRouter bills per token
+    return p
+
+
 def resolve(db: Session, task: str, env=None, user_id: int | None = None, difficulty: str | None = None) -> AiProvider | None:
     """DB-configured providers win. With none configured the old environment provider is used. None = 'AI not connected'.
     The chain is: the route's provider (if set), then the primary, then the fallbacks by priority."""
@@ -234,6 +277,14 @@ def resolve(db: Session, task: str, env=None, user_id: int | None = None, diffic
                                       weight=r.weight or 100, priority=r.priority or 100, row_id=r.id, model=p.model,
                                       daily_requests=r.daily_requests or 0, daily_tokens=r.daily_tokens or 0,
                                       used_requests=n, used_tokens=tok, skipped=cooling))
+    # OpenRouter from the environment joins the chain next to the admin's own keys: the router can lead with it,
+    # escalate heavy work to it, or fail over to it when a free-tier key runs out. Cloudflare keeps working unchanged.
+    if not any(getattr(p, "name", "") == "openrouter" for p in built):
+        orp = build_openrouter(db)
+        if orp is not None:
+            built.append(orp)
+            cands.append(router.Candidate(provider=orp, label="openrouter", tier=2, weight=100, priority=200,
+                                          row_id=None, model=orp.model))
     if not built:
         return None
     if get_setting(db, "ai_router_enabled") == "1":
