@@ -1,5 +1,4 @@
 name: cf-probe
-# Temporary diagnostic: which Cloudflare account does CLOUDFLARE_API_TOKEN belong to, and can it manage R2/Workers?
 on:
   workflow_dispatch:
   push:
@@ -9,17 +8,17 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: accounts and projects
+      - name: probe the known account
         env:
           T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          A: 0bd875ea4682a9d3654c41201a31ca8f
         run: |
-          echo "token-present: ${#T} chars"
-          curl -s -H "Authorization: Bearer $T" https://api.cloudflare.com/client/v4/user/tokens/verify | jq -c '.success, .result.status, (.errors // [])'
-          ACCTS=$(curl -s -H "Authorization: Bearer $T" https://api.cloudflare.com/client/v4/accounts)
-          echo "$ACCTS" | jq -r '.result[]? | "ACCOUNT \(.id) \(.name)"'
-          A=$(echo "$ACCTS" | jq -r '.result[0].id // empty')
-          echo "PROBE-ACCOUNT: $A"
-          if [ -n "$A" ]; then
-            curl -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/accounts/$A/pages/projects" | jq -r '.result[]? | "PAGES \(.name) \(.subdomain)"'
-            curl -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/accounts/$A/r2/buckets" | jq -c '{r2_success:.success, r2_errors:(.errors//[])}'
-          fi
+          api() { curl -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4$1"; }
+          echo "== pages projects =="
+          api "/accounts/$A/pages/projects" | jq -c '{ok:.success, names:[.result[]?.name], err:(.errors//[])[0].code}'
+          echo "== r2 buckets =="
+          api "/accounts/$A/r2/buckets" | jq -c '{ok:.success, names:[.result.buckets[]?.name], err:(.errors//[])[0].code, msg:(.errors//[])[0].message}'
+          echo "== workers scripts =="
+          api "/accounts/$A/workers/scripts" | jq -c '{ok:.success, err:(.errors//[])[0].code, msg:(.errors//[])[0].message}'
+          echo "== token permissions =="
+          curl -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/user/tokens/verify" | jq -c '.result'
