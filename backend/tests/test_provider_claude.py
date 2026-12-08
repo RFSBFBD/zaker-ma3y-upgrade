@@ -108,3 +108,17 @@ def test_keys_with_the_same_priority_share_the_load(db, monkeypatch):
     assert getattr(p.primary, "label") == "cl-b"
     usage.update({"cl-a": 1, "cl-b": 6})                      # usage moves: so does the first key
     assert getattr(registry.resolve(db, "summary").primary, "label") == "cl-a"
+
+
+def test_a_cut_answer_escalates_before_it_fails():
+    import json as _json
+    budgets = []
+
+    def h(req):
+        budgets.append(_json.loads(req.content.decode())["max_tokens"])
+        if len(budgets) == 1:
+            return httpx.Response(200, json={"content": [], "stop_reason": "max_tokens", "usage": {}})
+        return ok(req)
+
+    r = make(h).generate("sys", "hi")
+    assert budgets == [4000, 8000] and r.text == "نص"

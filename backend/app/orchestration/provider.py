@@ -117,6 +117,21 @@ def capped_client(max_requests: int, inner: httpx.BaseTransport | None = None, t
 # USD per 1M tokens (input, output) from https://developers.cloudflare.com/workers-ai/platform/pricing/ (read 2026-11-25)
 CLOUDFLARE_PRICES = {"@cf/openai/gpt-oss-120b": (0.35, 0.75), "@cf/openai/gpt-oss-20b": (0.20, 0.30), "@cf/google/gemma-4-26b-a4b-it": (0.10, 0.30)}
 
+# A reasoning model can spend the whole output budget on hidden thinking and come back with finish_reason "length" and
+# no usable JSON. Failing there costs the student the whole wait (measured 11-21 s per question) and returns an error.
+# So the same call is repeated with more room before it is given up on. The cut attempt is still billed by the vendor and
+# its tokens are counted by the usage figures the vendor returns, so the cost ledger stays truthful.
+TRUNCATION_ESCALATION = (8000, 16000)
+
+
+class _CutByBudget(Exception):
+    """Internal signal: the answer was cut by the output budget. Escalated to a bigger budget, never surfaced."""
+
+
+def _budgets(base: int) -> list[int]:
+    """The configured budget first, then every escalation step above it (smallest to largest)."""
+    return [base] + [b for b in TRUNCATION_ESCALATION if b > base]
+
 
 class CloudflareProvider:
     """Workers AI via its OpenAI-compatible chat endpoint (https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/).
@@ -127,7 +142,8 @@ class CloudflareProvider:
     Free allocation usage is metered in Neurons, so estimate_cost reports the paid-rate USD as a conservative ceiling."""
     name = "cloudflare"
 
-    def __init__(self, api_token: str, account_id: str, model: str = "@cf/openai/gpt-oss-120b", client: httpx.Client | None = None):
+    def __init__(self, api_token: str, account_id: str, model: str = "@cf/openai/gpt-oss-120b", client: httpx.Client | None = None,
+                 max_tokens: int = 4000):
         if not account_id.replace("-", "").isalnum():
             raise ValueError("bad_account_id")  # the id goes into the URL path: letters and digits only
         self.model, self._token, self._acct = model, api_token, account_id
@@ -142,30 +158,35 @@ class CloudflareProvider:
 
     def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
         url = self._url()
-        body: dict = {"model": self.model, "max_tokens": 4000,
-                      "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
-        if json_mode:
-            body["response_format"] = {"type": "json_object"}
-        try:
-            r = self._client.post(url, json=body, headers={"Authorization": f"Bearer {self._token}"})
-        except httpx.TransportError as e:
-            raise TransientProviderError("transport") from e
-        if r.status_code == 429 or r.status_code >= 500:
-            raise TransientProviderError(f"http_{r.status_code}")
-        if r.status_code != 200:
-            raise ProviderError(f"http_{r.status_code}")
-        try:
-            d = r.json()
-            ch = d["choices"][0]
-            text = ch["message"]["content"]
-            u = d.get("usage") or {}
+        budgets = _budgets(getattr(self, "max_tokens", 4000))
+        for i, budget in enumerate(budgets):
+            body: dict = {"model": self.model, "max_tokens": budget,
+                          "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
+            if json_mode:
+                body["response_format"] = {"type": "json_object"}
+            try:
+                r = self._client.post(url, json=body, headers={"Authorization": f"Bearer {self._token}"})
+            except httpx.TransportError as e:
+                raise TransientProviderError("transport") from e
+            if r.status_code == 429 or r.status_code >= 500:
+                raise TransientProviderError(f"http_{r.status_code}")
+            if r.status_code != 200:
+                raise ProviderError(f"http_{r.status_code}")
+            try:
+                d = r.json()
+                ch = d["choices"][0]
+                text = ch["message"]["content"]
+                u = d.get("usage") or {}
+            except (ValueError, KeyError, IndexError, TypeError) as e:
+                raise ProviderError("bad_response_shape") from e
             if ch.get("finish_reason") == "length":
-                raise ProviderError("truncated")  # cut off by max_tokens (reasoning can use the budget): never use partial output
-        except (ValueError, KeyError, IndexError, TypeError) as e:
-            raise ProviderError("bad_response_shape") from e
-        if not isinstance(text, str) or not text.strip():
-            raise ProviderError("bad_response_shape")
-        return GenResult(text, int(u.get("prompt_tokens", 0) or 0), int(u.get("completion_tokens", 0) or 0))
+                if i + 1 < len(budgets):
+                    continue   # the thinking ate the budget: ask again with more room, never parse a cut answer
+                raise ProviderError("truncated")
+            if not isinstance(text, str) or not text.strip():
+                raise ProviderError("bad_response_shape")
+            return GenResult(text, int(u.get("prompt_tokens", 0) or 0), int(u.get("completion_tokens", 0) or 0))
+        raise ProviderError("truncated")   # unreachable: the last budget either answers or raises above
 
     def transcribe(self, audio: bytes, mime: str) -> GenResult:
         raise ProviderError("transcribe_not_supported")  # speech-to-text is a different endpoint, not built
@@ -242,7 +263,16 @@ class ClaudeProvider:
         return (tokens_in * self.CEILING[0] + tokens_out * self.CEILING[1]) / 1e6
 
     def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
-        body: dict = {"model": self.model, "max_tokens": 4000, "system": system,
+        budgets = _budgets(getattr(self, "max_tokens", 4000))
+        for i, budget in enumerate(budgets):
+            try:
+                return self._generate_once(system, prompt, budget)
+            except _CutByBudget:
+                if i + 1 >= len(budgets):
+                    raise ProviderError("truncated") from None
+
+    def _generate_once(self, system: str, prompt: str, budget: int) -> GenResult:
+        body: dict = {"model": self.model, "max_tokens": budget, "system": system,
                       "messages": [{"role": "user", "content": prompt}]}
         try:
             r = self._client.post("https://api.anthropic.com/v1/messages", json=body,
@@ -256,7 +286,7 @@ class ClaudeProvider:
         try:
             d = r.json()
             if d.get("stop_reason") == "max_tokens":
-                raise ProviderError("truncated")
+                raise _CutByBudget()
             blocks = d.get("content") or []
             text = "".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
             u = d.get("usage") or {}

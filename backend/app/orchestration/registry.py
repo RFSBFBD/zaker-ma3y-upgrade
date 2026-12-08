@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ..core import secrets
 from ..core.config import DEFAULT_SETTINGS
 from ..models import AiProviderRow, AiRoute
+from . import router, tiers
 from .provider import AiProvider, ClaudeProvider, CloudflareProvider, GeminiProvider, OpenAICompatProvider, GenResult, ProviderError, TransientProviderError, get_provider
 
 client_factory = lambda: None   # tests replace this with a mocked httpx.Client; None means the adapter makes its own
@@ -183,10 +184,10 @@ class FallbackProvider:
         return self.primary.estimate_cost(tokens_in, tokens_out, audio)
 
 
-def resolve(db: Session, task: str, env=None) -> AiProvider | None:
+def resolve(db: Session, task: str, env=None, user_id: int | None = None, difficulty: str | None = None) -> AiProvider | None:
     """DB-configured providers win. With none configured the old environment provider is used. None = 'AI not connected'.
     The chain is: the route's provider (if set), then the primary, then the fallbacks by priority."""
-    from ..core.settings_store import get_setting
+    from ..core.settings_store import get_num, get_setting
     if f"ai_off_{task}" in DEFAULT_SETTINGS and get_setting(db, f"ai_off_{task}") == "1":
         return None   # this service is switched off by the admin: the student sees the normal "AI not connected" state
     if get_setting(db, "ai_enabled") != "1":
@@ -217,6 +218,7 @@ def resolve(db: Session, task: str, env=None) -> AiProvider | None:
     now = datetime.now(timezone.utc)
     built: list[AiProvider] = []
     skip: set[str] = set()
+    cands: list[router.Candidate] = []
     for i, r in enumerate(ordered):
         try:
             p = build(r, model if r.id == first.id else "")
@@ -224,8 +226,24 @@ def resolve(db: Session, task: str, env=None) -> AiProvider | None:
             continue
         built.append(p)
         n, tok = today_usage(db, r.name[:30])
-        if (r.cooldown_until and r.cooldown_until > now) or (r.daily_requests and n >= r.daily_requests) or (r.daily_tokens and tok >= r.daily_tokens):
+        cooling = bool(r.cooldown_until and r.cooldown_until > now) or bool(r.daily_requests and n >= r.daily_requests) \
+            or bool(r.daily_tokens and tok >= r.daily_tokens)
+        if cooling:
             skip.add(p.label)   # type: ignore[attr-defined]
+        cands.append(router.Candidate(provider=p, label=getattr(p, "label", p.name), tier=tiers.tier_of(r),
+                                      weight=r.weight or 100, priority=r.priority or 100, row_id=r.id, model=p.model,
+                                      daily_requests=r.daily_requests or 0, daily_tokens=r.daily_tokens or 0,
+                                      used_requests=n, used_tokens=tok, skipped=cooling))
     if not built:
         return None
+    if get_setting(db, "ai_router_enabled") == "1":
+        # The router: lane + difficulty decide which tier leads, health decides the rest of the order, and the lanes a
+        # student waits on may be raced. ai_router_enabled = 0 falls back to the plain priority chain below.
+        pinned = bool(routed and routed.enabled and routed.id == ordered[0].id)
+        return router.Router(task, cands, difficulty=difficulty, user_id=user_id, pinned=pinned,
+                             race_ms=int(get_num(db, "ai_router_race_ms")),
+                             retry_transient=int(get_num(db, "ai_router_retry_transient")),
+                             max_parallel=int(get_num(db, "ai_router_max_parallel")),
+                             light_chars=int(get_num(db, "ai_router_light_chars")),
+                             heavy_chars=int(get_num(db, "ai_router_heavy_chars")))
     return FallbackProvider(built[0], built[1] if len(built) > 1 else None, task, built[2:], skip)

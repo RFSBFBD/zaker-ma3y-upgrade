@@ -131,7 +131,7 @@ def _ask_web(db: Session, user: User, lec: Lecture, q: str, rid: str) -> dict:
         m = ChatMessage(lecture_id=lec.id, user_id=user.id, role="assistant", content=saved.content, source="web", web_sources=saved.web_sources, served_from_cache=True)
         db.add(m); db.commit()
         return {**_web_payload(m), "saved": True}
-    run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "web", f"web:{user.id}:{lec.id}:{rid[:60]}", lec.id, {"question": q})
+    run = run_goal(db, registry.resolve(db, "explain", get_provider, user_id=user.id), user, "web", f"web:{user.id}:{lec.id}:{rid[:60]}", lec.id, {"question": q})
     if run.status == "failed":
         _run_failed(db, user, run)
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id).order_by(ChatMessage.id.desc()).limit(1)).one()
@@ -257,7 +257,7 @@ def ask_external(lecture_id: int, body: AskBody, db: Session = Depends(get_db), 
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
     before = db.scalar(select(ChatMessage.id).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)) or 0
-    run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "external", f"ext:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q})
+    run = run_goal(db, registry.resolve(db, "explain", get_provider, user_id=user.id), user, "external", f"ext:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q})
     if run.status != "done":
         _run_failed(db, user, run)
     last = db.scalar(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id, ChatMessage.id > before, ChatMessage.role == "assistant").order_by(ChatMessage.id.desc()).limit(1))
@@ -291,7 +291,7 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
         owned = {x.id for x in db.scalars(select(Lecture).where(Lecture.id.in_(extra), Lecture.user_id == user.id, Lecture.status == "ready"))}
         if owned != set(extra):
             raise HTTPException(404, "not_found")
-        run = run_goal(db, registry.resolve(db, "qa", get_provider), user, "answer", f"askm:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id,
+        run = run_goal(db, registry.resolve(db, "qa", get_provider, user_id=user.id), user, "answer", f"askm:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id,
                        {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang), "extra_lectures": extra})
         if run.status == "failed":
             _run_failed(db, user, run)
@@ -314,7 +314,7 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
         db.commit()
         return {"id": m.id, "content": m.content, "cites": [], "abstained": False, "intent": intent, "cached": True, "reviewed": True, "source": "library"}
     before = db.scalar(select(func.max(ChatMessage.id)).where(ChatMessage.lecture_id == lecture_id)) or 0
-    run = run_goal(db, registry.resolve(db, "qa", get_provider), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang)})
+    run = run_goal(db, registry.resolve(db, "qa", get_provider, user_id=user.id), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
         _run_failed(db, user, run)
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
@@ -455,7 +455,7 @@ def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), us
     items = []
     for i in range(body.count):
         before = db.scalar(select(QuizItem.id).where(QuizItem.lecture_id == lecture_id, QuizItem.user_id == user.id).order_by(QuizItem.id.desc()).limit(1)) or 0
-        run = run_goal(db, registry.resolve(db, "quiz", get_provider), user, "quiz", f"quiz:{user.id}:{lecture_id}:{body.request_id[:50]}:{i}", lecture_id,
+        run = run_goal(db, registry.resolve(db, "quiz", get_provider, user_id=user.id), user, "quiz", f"quiz:{user.id}:{lecture_id}:{body.request_id[:50]}:{i}", lecture_id,
                        {"concept": body.concept, "level": level, "qtype": body.qtype})
         if run.status == "abstained":
             if items:
@@ -487,7 +487,7 @@ def make_cards(lecture_id: int, body: CardsGenBody, db: Session = Depends(get_db
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
-    run = run_goal(db, registry.resolve(db, "flashcards", get_provider), user, "flashcards", f"cards:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"concept": body.concept})
+    run = run_goal(db, registry.resolve(db, "flashcards", get_provider, user_id=user.id), user, "flashcards", f"cards:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"concept": body.concept})
     if run.status == "abstained":
         raise HTTPException(422, {"code": "no_grounded_cards", "message": "مقدرتش أطلع بطاقات مدعومة بنص المحاضرة للمفهوم ده."})
     if run.status != "done":
@@ -544,7 +544,7 @@ def clarify(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), u
     if concept:
         mastery_mod.record(db, user.id, lec, concept, False)
     q = f"بسّطلي الجزء ده من الشرح: {sec.get('title', '')}"[:600]
-    run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "answer", f"clarify:{user.id}:{lecture_id}:{body.section}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": "simplify", "lang": lang_mod.clean(body.lang)})
+    run = run_goal(db, registry.resolve(db, "explain", get_provider, user_id=user.id), user, "answer", f"clarify:{user.id}:{lecture_id}:{body.section}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": "simplify", "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
         _run_failed(db, user, run)
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
@@ -572,7 +572,7 @@ def summary(lecture_id: int, body: SummaryBody, db: Session = Depends(get_db), u
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
     before = db.scalar(select(ChatMessage.id).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)) or 0
-    run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "answer", f"summary:{user.id}:{lecture_id}:{body.mode}:{body.depth}:{body.request_id[:50]}", lecture_id,
+    run = run_goal(db, registry.resolve(db, "explain", get_provider, user_id=user.id), user, "answer", f"summary:{user.id}:{lecture_id}:{body.mode}:{body.depth}:{body.request_id[:50]}", lecture_id,
                    {"question": f"لخص المحاضرة: {lec.title}"[:300], "intent": "summarize", "mode": body.mode, "depth": body.depth, "whole": True, "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
         _run_failed(db, user, run)
@@ -608,7 +608,7 @@ def explain_section(lecture_id: int, body: ClarifyBody, db: Session = Depends(ge
         return {"id": 0, "content": cached["text"], "cites": cached["cites"], "abstained": False, "intent": "explain", "cached": True, "lang": body.lang}
     q = f"اشرحلي الجزء ده: {secs[body.section].get('title', '')}\n{secs[body.section].get('text', '')[:600]}"[:1200]
     before = db.scalar(select(ChatMessage.id).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)) or 0
-    run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "answer", f"explain:{user.id}:{lecture_id}:{body.section}:{body.lang}:{body.request_id[:60]}", lecture_id,
+    run = run_goal(db, registry.resolve(db, "explain", get_provider, user_id=user.id), user, "answer", f"explain:{user.id}:{lecture_id}:{body.section}:{body.lang}:{body.request_id[:60]}", lecture_id,
                    {"question": q, "intent": "explain", "lang": body.lang})
     if run.status == "failed":
         _run_failed(db, user, run)

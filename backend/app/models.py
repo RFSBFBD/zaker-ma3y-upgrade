@@ -372,17 +372,30 @@ class AiRoute(Base):
 
 
 class AiCallLog(Base):
-    """One external AI call: which provider/model, how long it took, and the error CLASS if it failed (never prompt text, never the key)."""
+    """One external AI attempt: which key/model served it, how long it took, what it cost, and the error CLASS if it
+    failed (never prompt text, never the key). The router writes one row per attempt, so the losing side of a race and
+    a retry on the same key are both visible: the admin's numbers are the tokens that were really spent."""
     __tablename__ = "ai_call_log"
+    __table_args__ = (Index("ix_ai_call_log_provider_created", "provider_id", "created_at"),
+                      Index("ix_ai_call_log_user_created", "user_id", "created_at"))
     id: Mapped[int] = mapped_column(primary_key=True)
     task: Mapped[str] = mapped_column(String(30), default="")
-    provider: Mapped[str] = mapped_column(String(30), default="")
+    provider: Mapped[str] = mapped_column(String(30), default="")     # the admin's name for the key, so two keys of one vendor are told apart
     model: Mapped[str] = mapped_column(String(100), default="")
     ms: Mapped[int] = mapped_column(Integer, default=0)
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
     error: Mapped[str] = mapped_column(String(40), default="")
-    tokens: Mapped[int] = mapped_column(Integer, default=0)
+    tokens: Mapped[int] = mapped_column(Integer, default=0)           # tokens_in + tokens_out, kept for the older screens
     created_at: Mapped[datetime] = _ts()
+    provider_id: Mapped[int | None] = mapped_column(ForeignKey("ai_providers.id", ondelete="SET NULL"), nullable=True)
+    lane: Mapped[str] = mapped_column(String(12), default="")         # answer | content | drill | video | admin
+    difficulty: Mapped[str] = mapped_column(String(10), default="")   # light | standard | heavy
+    tokens_in: Mapped[int] = mapped_column(Integer, default=0)
+    tokens_out: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)   # whose request spent it
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    raced: Mapped[bool] = mapped_column(Boolean, default=False)       # this call was one side of a race
 
 
 class Flashcard(Base):
