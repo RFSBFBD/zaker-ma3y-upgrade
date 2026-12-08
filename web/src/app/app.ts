@@ -2,12 +2,13 @@ import { Component, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 import { Api } from './api';
+import { Loader } from './loader';
 import { Logo } from './logo';
 import { Prefs, T } from './i18n';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Logo, T],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Logo, Loader, T],
   template: `
     @if (!bare()) {
     <header class="top">
@@ -87,6 +88,7 @@ import { Prefs, T } from './i18n';
       </div>
     </header>
     }
+    <nb-loader />
     <main [class.bare]="bare()"><router-outlet /></main>
     @if (!bare()) {
     <footer class="foot muted small">{{ 'ذاكر معي أداة مذاكرة بالذكاء الاصطناعي. مش دكتور ومش بديل عن المراجع. راجع المعلومة الطبية من مصدرك قبل ما تعتمد عليها.' | t:"Zaker Ma'aya is an AI study tool. It is not a doctor and not a substitute for references. Check medical facts against your own sources before relying on them." }}</footer>
