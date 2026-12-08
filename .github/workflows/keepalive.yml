@@ -1,0 +1,30 @@
+# Keeps the free Render web service awake: it spins down after 15 idle minutes and then the first student request pays a
+# 50s+ cold start. One ping every 10 minutes is enough to keep it warm.
+#
+# IMPORTANT: GitHub only fires a `schedule` trigger on the repository's DEFAULT branch. This file does nothing while it
+# lives on a feature branch; it starts working once it is on `main`.
+#
+# Cost: an always-warm free instance runs ~730 hours a month, and the free plan includes 750 instance-hours per month
+# across all free services in the workspace. That leaves about 20 hours of headroom.
+name: keepalive
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping /api/health and print how long it took
+        run: |
+          url="https://nibras-api-thpw.onrender.com/api/health"
+          for i in 1 2; do
+            out=$(curl -sS -o /tmp/health.json -w '%{http_code} %{time_total}' --max-time 110 "$url" || echo '000 0')
+            code=${out%% *}; secs=${out##* }
+            echo "try $i: http=$code time=${secs}s body=$(head -c 200 /tmp/health.json)"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 15
+          done
+          echo "the service did not answer with 200"; exit 1
