@@ -166,12 +166,13 @@ export class HomePage implements OnInit, OnDestroy {
   pct = computed(() => { const s = this.api.me()?.storage; return s ? Math.min(100, Math.round(100 * s.derived_bytes / s.quota_bytes)) : 0; });
   /** The admin's WhatsApp number as digits, or '' when the admin has not set one yet. */
   waDigits() { return (this.api.me()?.whatsapp_number ?? '').replace(/\D/g, ''); }
-  /** The same number the way a student would type it into WhatsApp: +20 10 1234 5678. Empty until the admin sets it. */
+  /** The same number the way a student would type it into WhatsApp: +20 10 0000 0001. Empty until the admin sets it.
+   *  The admin may store it as 01… or already with the country code (201…), so both shapes are handled. */
   waPretty() {
     const d = this.waDigits();
     if (d.length < 8) return '';
-    const local = d.replace(/^0/, '');
-    return local.length === 10 ? `+20 ${local.slice(0, 2)} ${local.slice(2, 6)} ${local.slice(6)}` : `+${local}`;
+    const local = d.length === 12 && d.startsWith('20') ? d.slice(2) : d.replace(/^0/, '');
+    return local.length === 10 ? `+20 ${local.slice(0, 2)} ${local.slice(2, 6)} ${local.slice(6)}` : `+${d}`;
   }
   wa() { const n = this.waDigits(); if (n.length < 8) return ''; return `https://wa.me/${n}?text=${encodeURIComponent('عايز أفتح حسابي في نبراس')}`; }
   busy(l: Card) { return STATUS[l.status]?.busy ?? false; }
