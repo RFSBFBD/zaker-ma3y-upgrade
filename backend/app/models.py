@@ -614,3 +614,48 @@ class PushSub(Base):
     auth: Mapped[str] = mapped_column(String(100))
     fails: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = _ts()
+
+
+class Notebook(Base):
+    """A student's learning workspace: one versioned document (see app/notebook/schema.py).
+
+    `document` is the whole notebook in the `nibras.notebook/v1` format; `doc_version` is bumped on every
+    stored revision and is the number a client sends back as `base_version`, so a stale editor can never
+    overwrite a newer one. History lives in `notebook_versions` (append-only). No binary asset is stored
+    here: an element points at a library asset id + version, or at one of the student's own note images.
+    """
+    __tablename__ = "notebooks"
+    __table_args__ = (Index("ix_notebooks_owner_updated", "owner_id", "updated_at"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(120), default="")
+    subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id", ondelete="SET NULL"), nullable=True)
+    lecture_id: Mapped[int | None] = mapped_column(ForeignKey("lectures.id", ondelete="SET NULL"), nullable=True)
+    faculty_id: Mapped[str] = mapped_column(String(40), default="")   # snapshot at creation; the atlas/AI filters read it
+    mode: Mapped[str] = mapped_column(String(8), default="canvas")    # canvas | page
+    schema_version: Mapped[int] = mapped_column(Integer, default=1)
+    doc_version: Mapped[int] = mapped_column(Integer, default=0)
+    document: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    doc_bytes: Mapped[int] = mapped_column(Integer, default=0)         # counts toward the student's quota
+    element_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)   # the last applied save, for safe replays
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # soft delete: recoverable, stops counting
+
+
+class NotebookVersion(Base):
+    """One stored revision of a notebook document. Append-only: restoring an old version writes a new row."""
+    __tablename__ = "notebook_versions"
+    __table_args__ = (UniqueConstraint("notebook_id", "version", name="uq_notebook_version"),
+                      UniqueConstraint("notebook_id", "request_id", name="uq_notebook_version_request"),
+                      Index("ix_notebook_versions_nb_version", "notebook_id", "version"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    notebook_id: Mapped[int] = mapped_column(ForeignKey("notebooks.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    document: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    doc_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    element_count: Mapped[int] = mapped_column(Integer, default=0)
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = _ts()

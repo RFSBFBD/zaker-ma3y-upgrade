@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..core.config import get_settings
 from ..core.settings_store import get_num
-from ..models import AgentRun, AiCache, Mastery, QuizItem, AuditLog, ChatMessage, Lecture, Upload, User
+from ..models import AgentRun, AiCache, Mastery, QuizItem, AuditLog, ChatMessage, Lecture, Notebook, Upload, User
 
 MB = 1024 * 1024
 
@@ -49,7 +49,10 @@ def usage(db: Session, user_id: int) -> dict[str, int]:
     imgs = db.execute(select(func.coalesce(func.sum(NoteImage.size_bytes), 0)).where(NoteImage.user_id == user_id)).scalar_one()
     from ..models import ExamRef
     exams = db.execute(select(func.coalesce(func.sum(func.octet_length(ExamRef.body)), 0)).where(ExamRef.user_id == user_id)).scalar_one()
-    return {"derived_bytes": int(derived) + int(notes) + int(imgs) + int(exams), "temp_bytes": int(temp)}
+    # Notebook documents are derived content too: a soft-deleted notebook stops counting.
+    books = db.execute(select(func.coalesce(func.sum(Notebook.doc_bytes), 0)).where(
+        Notebook.owner_id == user_id, Notebook.deleted_at.is_(None))).scalar_one()
+    return {"derived_bytes": int(derived) + int(notes) + int(imgs) + int(exams) + int(books), "temp_bytes": int(temp)}
 
 
 def lock_user(db: Session, user_id: int) -> None:

@@ -1,0 +1,215 @@
+"""Notebook engine: the versioned document, its persistence rules and its access checks.
+
+These are the tests the directive asks for before any notebook UI exists: ownership, validation,
+version conflicts, idempotency, asset visibility, history and restore. They run against a real
+PostgreSQL (see conftest), not a stand-in.
+"""
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.lectures import storage
+from app.main import app
+from app.models import Notebook, NotebookVersion
+from app.notebook import schema as nbs
+from conftest import make_user
+from test_library import add, login
+
+
+def doc(text: str = "قلب", **over) -> dict:
+    """A minimal valid document: one text element."""
+    d = {"schema": "nibras.notebook/v1", "schema_version": 1, "mode": "canvas",
+         "elements": [{"id": "e1", "type": "text", "geometry": {"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.1},
+                       "content": {"text": text}}]}
+    d.update(over)
+    return d
+
+
+def create(c, h, **body):
+    return c.post("/api/notebooks", json={"title": "نوت", **body}, headers=h)
+
+
+def save(c, h, nid, base, document, rid="req-00000001"):
+    return c.put(f"/api/notebooks/{nid}", json={"base_version": base, "request_id": rid, "document": document}, headers=h)
+
+
+def test_create_read_save_bumps_version_and_keeps_history(db):
+    make_user(db, phone="01250000001")
+    c, h = login("01250000001")
+    r = create(c, h, document=doc("القلب"))
+    assert r.status_code == 201, r.text
+    nb = r.json()
+    assert nb["version"] == 1 and nb["element_count"] == 1 and nb["document"]["elements"][0]["content"]["text"] == "القلب"
+    assert nb["document"]["schema"] == "nibras.notebook/v1"
+
+    r2 = save(c, h, nb["id"], 1, doc("القلب والأوعية"))
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["version"] == 2
+    got = c.get(f"/api/notebooks/{nb['id']}", headers=h).json()
+    assert got["version"] == 2 and got["document"]["elements"][0]["content"]["text"] == "القلب والأوعية"
+    # history keeps both revisions, newest first
+    vs = c.get(f"/api/notebooks/{nb['id']}/versions", headers=h).json()["items"]
+    assert [v["version"] for v in vs] == [2, 1]
+    assert c.get(f"/api/notebooks/{nb['id']}/versions/1", headers=h).json()["document"]["elements"][0]["content"]["text"] == "القلب"
+    # an unchanged document is not a new version
+    r3 = save(c, h, nb["id"], 2, doc("القلب والأوعية"), rid="req-00000002")
+    assert r3.status_code == 200 and r3.json()["version"] == 2
+
+
+def test_stale_save_is_refused_with_the_server_document(db):
+    make_user(db, phone="01250000002")
+    c, h = login("01250000002")
+    nid = create(c, h, document=doc("أ")).json()["id"]
+    assert save(c, h, nid, 1, doc("ب"), rid="req-0000000a").json()["version"] == 2
+    # a second editor still believes it is on version 1: it must not overwrite version 2
+    stale = save(c, h, nid, 1, doc("ج"), rid="req-0000000b")
+    assert stale.status_code == 409
+    detail = stale.json()["detail"]
+    assert detail["code"] == "version_conflict" and detail["current_version"] == 2
+    assert detail["document"]["elements"][0]["content"]["text"] == "ب"      # the server's own copy comes back
+    assert c.get(f"/api/notebooks/{nid}", headers=h).json()["document"]["elements"][0]["content"]["text"] == "ب"
+
+
+def test_replayed_request_id_does_not_create_a_second_version(db):
+    make_user(db, phone="01250000003")
+    c, h = login("01250000003")
+    nid = create(c, h, document=doc("أ")).json()["id"]
+    first = save(c, h, nid, 1, doc("ب"), rid="req-replay-01")
+    again = save(c, h, nid, 1, doc("ب"), rid="req-replay-01")     # a retry after a dropped response
+    assert first.status_code == again.status_code == 200
+    assert first.json()["version"] == again.json()["version"] == 2
+    assert db.query(NotebookVersion).filter(NotebookVersion.notebook_id == nid).count() == 2   # v1 + v2 only
+
+
+def test_other_student_gets_404_and_anonymous_is_refused(db):
+    make_user(db, phone="01250000004"); make_user(db, phone="01250000005")
+    a, ha = login("01250000004"); b, hb = login("01250000005")
+    nid = create(a, ha, document=doc()).json()["id"]
+    assert b.get(f"/api/notebooks/{nid}", headers=hb).status_code == 404
+    assert save(b, hb, nid, 1, doc("x"), rid="req-0000000c").status_code == 404
+    assert b.delete(f"/api/notebooks/{nid}", headers=hb).status_code == 404
+    assert b.get("/api/notebooks", headers=hb).json()["items"] == []
+    assert TestClient(app).get("/api/notebooks").status_code in (401, 403)
+    assert a.post("/api/notebooks", json={"title": "x"}).status_code == 403            # csrf
+    assert b.get(f"/api/notebooks/{nid}/versions", headers=hb).status_code == 404
+
+
+@pytest.mark.parametrize("bad,code", [
+    ({"schema": "other/v1", "elements": []}, "invalid_document"),
+    ({"elements": [{"id": "e1", "type": "banana", "geometry": {"x": .1, "y": .1, "w": .1, "h": .1}}]}, "invalid_document"),
+    ({"elements": [{"id": "e1", "type": "text", "geometry": {"x": .1, "y": .1, "w": .1, "h": .1}, "content": {"text": ""}}]}, "invalid_document"),
+    ({"elements": [{"id": "e1", "type": "text", "geometry": {"x": .9, "y": .1, "w": .5, "h": .1}, "content": {"text": "x"}}]}, "invalid_document"),
+    ({"elements": [{"id": "e1", "type": "text", "geometry": {"x": .1, "y": .1, "w": .1, "h": .1}, "content": {"text": "x"}},
+                   {"id": "e1", "type": "text", "geometry": {"x": .2, "y": .2, "w": .1, "h": .1}, "content": {"text": "y"}}]}, "invalid_document"),
+    ({"elements": [{"id": "e1", "type": "image", "geometry": {"x": .1, "y": .1, "w": .1, "h": .1}}]}, "invalid_document"),
+    ({"elements": [{"id": "e1", "type": "model3d", "geometry": {"x": .1, "y": .1, "w": .1, "h": .1},
+                    "content": {"asset_id": 1}}]}, "invalid_document"),          # no asset_version
+    ({"elements": [{"id": "e1", "type": "text", "geometry": {"x": .1, "y": .1, "w": .1, "h": .1},
+                    "content": {"text": "data:image/png;base64,AAAA"}}]}, "inline_binary_not_allowed"),
+    ({"elements": [{"id": "e1", "type": "text", "geometry": {"x": .1, "y": .1, "w": .1, "h": .1},
+                    "content": {"text": "A" * 3000}}]}, "inline_binary_not_allowed"),
+])
+def test_invalid_documents_are_refused(db, bad, code):
+    make_user(db, phone="01250000006")
+    c, h = login("01250000006")
+    d = {"schema": "nibras.notebook/v1", "schema_version": 1, "mode": "canvas", "elements": [], **bad}
+    r = create(c, h, document=d)
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["code"] == code
+    assert db.query(Notebook).count() == 0
+
+
+def test_document_size_and_element_count_are_capped(db):
+    make_user(db, phone="01250000007")
+    c, h = login("01250000007")
+    many = [{"id": f"e{i}", "type": "text", "geometry": {"x": 0.0, "y": 0.0, "w": 0.1, "h": 0.1}, "content": {"text": "x"}}
+            for i in range(nbs.MAX_ELEMENTS + 1)]
+    r = create(c, h, document={"schema": "nibras.notebook/v1", "schema_version": 1, "elements": many})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "invalid_document"
+    huge = create(c, h, document=doc("ا" * 400_000))
+    assert huge.status_code in (413, 422)                     # one text element over MAX_TEXT, or the doc over its cap
+
+
+def test_library_asset_must_be_published_and_of_my_faculty(db):
+    make_user(db, phone="01250000008", role="admin", faculty="pharmacy")
+    make_user(db, phone="01250000009", faculty="pharmacy")
+    make_user(db, phone="01250000010", faculty="dentistry")
+    ac, ah = login("01250000008"); pc, ph = login("01250000009"); dc, dh = login("01250000010")
+    model = add(ac, ah).json()["id"]                              # draft: nobody may reference it yet
+    body = {"elements": [{"id": "m1", "type": "model3d", "geometry": {"x": .1, "y": .1, "w": .3, "h": .4},
+                          "content": {"asset_id": model, "asset_version": 1}}],
+            "schema": "nibras.notebook/v1", "schema_version": 1}
+    assert create(pc, ph, document=body).json()["detail"]["code"] == "asset_not_visible"
+    assert ac.post(f"/api/admin/library/{model}/publish", headers=ah).status_code == 200
+    ok = create(pc, ph, document=body)
+    assert ok.status_code == 201, ok.text
+    assert create(dc, dh, document=body).json()["detail"]["code"] == "asset_not_visible"     # another faculty
+    # a version the server cannot verify is refused rather than stored
+    v2 = {"elements": [{"id": "m1", "type": "model3d", "geometry": {"x": .1, "y": .1, "w": .3, "h": .4},
+                        "content": {"asset_id": model, "asset_version": 2}}],
+          "schema": "nibras.notebook/v1", "schema_version": 1}
+    assert create(pc, ph, document=v2).json()["detail"]["code"] == "asset_version_unknown"
+
+
+def test_note_image_refs_must_be_the_students_own(db):
+    make_user(db, phone="01250000011"); make_user(db, phone="01250000012")
+    a, ha = login("01250000011"); b, hb = login("01250000012")
+    body = {"elements": [{"id": "i1", "type": "sticker", "geometry": {"x": .1, "y": .1, "w": .2, "h": .2},
+                          "refs": [{"kind": "note_image", "id": 987654}]}],
+            "schema": "nibras.notebook/v1", "schema_version": 1}
+    assert create(a, ha, document=body).json()["detail"]["code"] == "image_not_owned"
+    assert create(b, hb, document=body).json()["detail"]["code"] == "image_not_owned"
+
+
+def test_restore_writes_a_new_version_and_never_rewrites_history(db):
+    make_user(db, phone="01250000013")
+    c, h = login("01250000013")
+    nid = create(c, h, document=doc("الأول")).json()["id"]
+    save(c, h, nid, 1, doc("التاني"), rid="req-restore-01")
+    r = c.post(f"/api/notebooks/{nid}/restore", json={"version": 1, "base_version": 2, "request_id": "req-restore-02"}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["version"] == 3 and r.json()["document"]["elements"][0]["content"]["text"] == "الأول"
+    vs = [v["version"] for v in c.get(f"/api/notebooks/{nid}/versions", headers=h).json()["items"]]
+    assert vs == [3, 2, 1]                                     # nothing removed
+    assert c.get(f"/api/notebooks/{nid}/versions/2", headers=h).json()["document"]["elements"][0]["content"]["text"] == "التاني"
+    assert c.post(f"/api/notebooks/{nid}/restore", json={"version": 99, "base_version": 3, "request_id": "req-restore-03"}, headers=h).status_code == 404
+
+
+def test_delete_is_soft_and_stops_counting_toward_quota(db):
+    u = make_user(db, phone="01250000014")
+    u.quota_bytes = 2_000_000
+    db.commit()
+    c, h = login("01250000014")
+    nid = create(c, h, document=doc("نص" * 500)).json()["id"]
+    db.expire_all()
+    used = storage.usage(db, u.id)["derived_bytes"]
+    assert used >= 1000
+    assert c.delete(f"/api/notebooks/{nid}", headers=h).status_code == 204
+    db.expire_all()
+    assert storage.usage(db, u.id)["derived_bytes"] < used
+    assert c.get(f"/api/notebooks/{nid}", headers=h).status_code == 404
+    assert c.get("/api/notebooks", headers=h).json()["items"] == []
+    assert db.query(NotebookVersion).filter(NotebookVersion.notebook_id == nid).count() >= 1   # history kept for recovery
+
+
+def test_quota_is_enforced_on_create(db):
+    u = make_user(db, phone="01250000015")
+    u.quota_bytes = 500
+    db.commit()
+    c, h = login("01250000015")
+    r = create(c, h, document=doc("ا" * 1000))
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "quota_exceeded"
+
+
+def test_list_never_ships_the_documents_and_pages(db):
+    make_user(db, phone="01250000016")
+    c, h = login("01250000016")
+    for i in range(3):
+        assert create(c, h, document=doc(f"ن{i}")).status_code == 201
+    first = c.get("/api/notebooks?limit=2", headers=h).json()
+    assert len(first["items"]) == 2 and "document" not in first["items"][0]
+    assert first["next_cursor"]
+    second = c.get(f"/api/notebooks?limit=2&cursor={first['next_cursor']}", headers=h).json()
+    assert len(second["items"]) == 1 and second["next_cursor"] is None
+    assert c.get("/api/notebooks?cursor=garbage", headers=h).json()["detail"]["code"] == "bad_cursor"

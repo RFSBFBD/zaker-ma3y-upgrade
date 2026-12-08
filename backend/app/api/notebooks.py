@@ -1,0 +1,147 @@
+"""Versioned notebook documents: create, save with optimistic concurrency, history, restore, delete.
+
+The document format lives in `app/notebook/schema.py` and the rules in `app/notebook/service.py`; this
+module is only the HTTP surface. It deliberately leaves the existing `/api/notes` routes and their data
+alone, so a deployed front end keeps working while the new notebook is built next to it.
+"""
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from ..core.security import rate_limit
+from ..models import User
+from ..notebook import service
+from ..notebook.service import NotebookError
+from .deps import current_user, get_db
+
+router = APIRouter(prefix="/api")
+
+SAVE_PER_MINUTE = 240     # a debounced autosave is a handful per minute; this stops a loop, not a student
+
+
+class CreateBody(BaseModel):
+    title: str = Field("", max_length=120)
+    subject_id: int | None = None
+    lecture_id: int | None = None
+    mode: Literal["canvas", "page"] = "canvas"
+    document: dict[str, Any] | None = None
+
+
+class SaveBody(BaseModel):
+    base_version: int = Field(ge=0)
+    request_id: str = Field(min_length=8, max_length=64)
+    document: dict[str, Any]
+
+
+class RestoreBody(BaseModel):
+    version: int = Field(ge=1)
+    base_version: int = Field(ge=0)
+    request_id: str = Field(min_length=8, max_length=64)
+
+
+def _fail(e: NotebookError) -> None:
+    """One refusal shape for every notebook error, with the code the client switches on."""
+    raise HTTPException(e.status, {"code": e.code, "message": e.message, **e.extra})
+
+
+@router.post("/notebooks", status_code=201)
+def create_notebook(body: CreateBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """A new notebook. The body may carry a first document; without one the server writes an empty
+    valid document, so a client never has to invent the format."""
+    try:
+        return service.create(db, user, title=body.title, subject_id=body.subject_id, lecture_id=body.lecture_id,
+                              mode=body.mode, document=body.document)
+    except NotebookError as e:
+        _fail(e)
+        raise  # unreachable, keeps the type checker honest
+
+
+@router.get("/notebooks")
+def list_notebooks(limit: int = Query(50, ge=1, le=200), cursor: str | None = Query(None, max_length=80),
+                   db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """The student's notebooks, newest first, **without** their documents: a list request never ships
+    the whole workspace."""
+    try:
+        return service.list_page(db, user, limit=limit, cursor=cursor)
+    except NotebookError as e:
+        _fail(e)
+        raise
+
+
+@router.get("/notebooks/{notebook_id}")
+def get_notebook(notebook_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    try:
+        return service.get(db, user, notebook_id)
+    except NotebookError as e:
+        _fail(e)
+        raise
+
+
+@router.put("/notebooks/{notebook_id}")
+def save_notebook(notebook_id: int, body: SaveBody, db: Session = Depends(get_db),
+                  user: User = Depends(current_user)) -> dict:
+    """Store one revision.
+
+    `base_version` is the version the client edited. If the stored notebook has moved on, the answer is
+    409 with `code: version_conflict`, `current_version` and the server's `document`, and nothing is
+    overwritten. Repeating the same `request_id` returns the stored state without a new version.
+    """
+    if not rate_limit(db, f"nbsave:{user.id}", SAVE_PER_MINUTE, 60):
+        db.commit()      # keep the rate events; the request handler would roll them back on the 429
+        raise HTTPException(429, "rate_limited")
+    try:
+        return service.save(db, user, notebook_id, base_version=body.base_version,
+                            request_id=body.request_id, document=body.document)
+    except NotebookError as e:
+        _fail(e)
+        raise
+
+
+@router.get("/notebooks/{notebook_id}/versions")
+def list_versions(notebook_id: int, limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db),
+                  user: User = Depends(current_user)) -> dict:
+    try:
+        return service.versions(db, user, notebook_id, limit=limit)
+    except NotebookError as e:
+        _fail(e)
+        raise
+
+
+@router.get("/notebooks/{notebook_id}/versions/{version}")
+def get_version(notebook_id: int, version: int, db: Session = Depends(get_db),
+                user: User = Depends(current_user)) -> dict:
+    try:
+        return service.version_document(db, user, notebook_id, version)
+    except NotebookError as e:
+        _fail(e)
+        raise
+
+
+@router.post("/notebooks/{notebook_id}/restore")
+def restore_version(notebook_id: int, body: RestoreBody, db: Session = Depends(get_db),
+                    user: User = Depends(current_user)) -> dict:
+    """Bring an old version back as a new version. Earlier versions are never rewritten or deleted."""
+    if not rate_limit(db, f"nbsave:{user.id}", SAVE_PER_MINUTE, 60):
+        db.commit()
+        raise HTTPException(429, "rate_limited")
+    try:
+        return service.restore(db, user, notebook_id, version=body.version, base_version=body.base_version,
+                               request_id=body.request_id)
+    except NotebookError as e:
+        _fail(e)
+        raise
+
+
+@router.delete("/notebooks/{notebook_id}", status_code=204)
+def delete_notebook(notebook_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> None:
+    """Soft delete: the notebook leaves the list and stops counting toward quota, and an admin can
+    still recover it."""
+    try:
+        service.delete(db, user, notebook_id)
+    except NotebookError as e:
+        _fail(e)
+        raise
