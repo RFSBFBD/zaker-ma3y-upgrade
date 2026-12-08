@@ -6,25 +6,12 @@
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#FBF3EC">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <script>
-    /* الثيم واللغة قبل أول paint: نفس مفاتيح التطبيق، فالصفحة مبتفتحش على لون غلط وتتقلب بعده. */
-    (function () {
-      try {
-        var d = document.documentElement;
-        var p = localStorage.getItem('nb.palette');
-        if (p === 'night' || p === 'rose') d.setAttribute('data-palette', p);
-        var m = localStorage.getItem('nb.mode');
-        if (m === 'dark') d.setAttribute('data-theme', 'dark');
-        else if (m === 'light') d.removeAttribute('data-theme');
-        else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) d.setAttribute('data-theme', 'dark');
-        var l = localStorage.getItem('nb.lang');
-        if (l === 'en') { d.lang = 'en'; d.dir = 'ltr'; }
-      } catch (e) { /* متجر مقفول: نكمل بالافتراضي */ }
-    })();
-  </script>
+  <!-- Cairo ships with this build (src/fonts.css): the CSP is default-src 'self', so a Google Fonts
+       link is blocked and the page falls back to the system font. Preload the two weights painted first. -->
+  <link rel="preload" href="/fonts/cairo-arabic-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/cairo-arabic-700.woff2" as="font" type="font/woff2" crossorigin>
+  <!-- Set theme/language before the first paint. A separate file because the CSP allows no inline script. -->
+  <script src="/theme-init.js"></script>
 </head>
 <body>
   <app-root></app-root>
