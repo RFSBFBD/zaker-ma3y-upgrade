@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from app.models import ChatMessage, QuizItem
 from app.orchestration.study import parse_quiz, segment_transcript
-from test_quiz import ready_lecture, GOOD_QUIZ
+from test_quiz import ready_lecture, GOOD_QUIZ, GOOD_PACK
 from conftest import FakeProvider, LECTURE, make_user
 from test_library import login
 
@@ -65,3 +65,45 @@ def test_quiz_types_count_and_difficulty(db, monkeypatch):
     monkeypatch.setattr("app.api.student.get_provider", lambda: FakeProvider(json.dumps(TF, ensure_ascii=False)))
     assert c.post(f"/api/lectures/{lec.id}/quiz", json={"concept": "الزورب", "request_id": "q9"}, headers=h).status_code == 422
     db.expire_all(); assert len(db.scalars(select(QuizItem)).all()) == n
+
+
+EN_LECTURE = (
+    "Warfarin inhibits vitamin K epoxide reductase, which depletes the reduced form of vitamin K and reduces the "
+    "gamma-carboxylation of clotting factors two, seven, nine and ten. The usual target INR is 2.5 for most patients, "
+    "and the effect is monitored with a blood test every few weeks.\n\n"
+    "Heparin acts through antithrombin and works within minutes, so it is used when a fast effect is needed. "
+    "Its effect is monitored with the activated partial thromboplastin time, and the dose is adjusted by weight. "
+    "Protamine reverses heparin, while vitamin K reverses warfarin over several hours.\n\n"
+)
+
+
+def _en_ready(db, phone):
+    from test_agent import mk_lecture
+    u = make_user(db, phone=phone); lec = mk_lecture(db, u, EN_LECTURE)
+    lec.pack, lec.status = GOOD_PACK, "ready"; db.commit()
+    return lec
+
+
+def test_summary_in_another_language_reaches_the_judge_instead_of_abstaining_on_a_term(db, monkeypatch):
+    """The production bug: an Arabic summary of an English lecture cited the segments it drew on but used a term that
+    appears in another segment the model was given, and the anchor gate threw the whole summary away in 4 ms."""
+    from app.orchestration.study import segment_transcript
+    assert len(segment_transcript(EN_LECTURE)) >= 2, "the fixture must split into segments or the test proves nothing"
+    lec = _en_ready(db, "01280000009")
+    ans = {"answer": "الوارفارين بيمنع vitamin K epoxide reductase، والهيبارين بيشتغل عن طريق antithrombin", "cites": [1], "supported": True}
+    p = Spy([json.dumps(ans, ensure_ascii=False), json.dumps({"supported": True, "contradicted": False})])
+    monkeypatch.setattr("app.api.student.get_provider", lambda: p)
+    c, h = login("01280000009")
+    r = c.post(f"/api/lectures/{lec.id}/summary", json={"mode": "quick", "request_id": "x1"}, headers=h)
+    assert r.status_code == 200 and r.json()["abstained"] is False and p.calls == 2
+
+
+def test_summary_with_an_invented_number_still_abstains_before_the_judge(db, monkeypatch):
+    """Relaxing the term anchors must not let an invented figure through: numbers stay strict."""
+    lec = _en_ready(db, "01280000010")
+    ans = {"answer": "الـ INR المستهدف 3.5 لأغلب المرضى", "cites": [1], "supported": True}
+    p = Spy([json.dumps(ans, ensure_ascii=False), json.dumps({"supported": True, "contradicted": False})])
+    monkeypatch.setattr("app.api.student.get_provider", lambda: p)
+    c, h = login("01280000010")
+    r = c.post(f"/api/lectures/{lec.id}/summary", json={"mode": "quick", "request_id": "x2"}, headers=h)
+    assert r.status_code == 200 and r.json()["abstained"] is True and p.calls == 1
