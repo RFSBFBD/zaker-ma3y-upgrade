@@ -25,7 +25,7 @@
   --line:rgba(42,27,36,.12);
   --teal:#8E3A5D; --teal2:#742E4B;
   --coral:#B3402A; --amber:#E8899B;
-  --ok:#5C7A55; --warn:#A9700A; --bad:#B3402A;
+  --ok:#47613F; --warn:#7A4E06; --bad:#A6361F;
   --btn-fg:#FBF3EC; --brand-mark:#E8899B;
 }
 /* ورد — ليل */
@@ -45,7 +45,7 @@
   --line:rgba(17,24,39,.12);
   --teal:#1E3A6E; --teal2:#16294D;
   --coral:#B3402A; --amber:#E3A33C;
-  --ok:#2E6B57; --warn:#A9700A; --bad:#B3402A;
+  --ok:#1F5B47; --warn:#7A4E06; --bad:#A6361F;
   --btn-fg:#F4F5F7; --brand-mark:#E3A33C;
 }
 /* ليل — ليل */
@@ -58,6 +58,18 @@
   --ok:#5FA98A; --warn:#E3A33C; --bad:#E8899B;
   --btn-fg:#111827; --brand-mark:#E3A33C;
 }
+
+/* الطبقة التانية من التوكنز: قيم مشتركة بين الأربع باليتات، ومتولّدة من الباليتة نفسها.
+   كده مفيش رقم مكرّر في أربع أماكن، ومفيش سطح بيفضل فاتح في وضع ليلي. */
+:root{
+  --surface-2:color-mix(in srgb, var(--ink) 4%, var(--card));
+  --surface-3:color-mix(in srgb, var(--ink) 8%, var(--card));
+  --line-strong:color-mix(in srgb, var(--ink) 26%, transparent);
+  --focus:var(--teal);
+  --mark-line:var(--teal2);   /* إطار العلامة: بيخلّي اللوجو حدّه واضح فوق 3:1 في كل باليتة */
+  --shadow-2:0 18px 44px -30px rgba(30,16,23,.55);
+}
+:root[data-theme="dark"]{ --shadow-2:0 22px 50px -30px rgba(0,0,0,.8); }
 
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--paper);color:var(--ink);font-size:16px;line-height:1.65}
@@ -74,12 +86,14 @@ button,input,select,textarea{font:inherit;color:inherit}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
 .btn.ghost:hover{border-color:var(--ink2)}
 .btn.small{min-height:34px;padding:.3rem .75rem;font-size:var(--fs-2)}
-:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 
 .field{display:grid;gap:.3rem;margin-bottom:.9rem}
 .field label{font-weight:600;font-size:var(--fs-2)}
 .field input,.field select,.field textarea{border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);background:var(--card);border-radius:var(--r-ctl);padding:.6rem .8rem;min-height:44px}
-.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--teal);outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--teal) 18%,transparent)}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--focus);outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--focus) 18%,transparent)}
+.field .hint{margin:.1rem 0 0;font-size:var(--fs-1);color:var(--ink2);line-height:1.7}
+.field .bad{margin:.1rem 0 0;font-size:var(--fs-1);font-weight:600;color:var(--bad);line-height:1.7}
 
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:1.15rem;box-shadow:var(--shadow)}
 .muted{color:var(--mute)} .small{font-size:var(--fs-2)}
@@ -136,16 +150,11 @@ dialog::backdrop{background:rgba(11,15,20,.6)}
 .switch > input[type=checkbox]:focus-visible { outline:2px solid var(--teal); outline-offset:2px; }
 @media (prefers-reduced-motion: reduce) { .switch > input[type=checkbox], .switch > input[type=checkbox]::after { transition:none; } }
 
+/* شريحة اختيار بين ثيمين: نفس الشكل في الأربع باليتات، والمختار بياخد لون البراند. */
+.seg{display:inline-flex;gap:.15rem;padding:.15rem;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--surface-2)}
+.seg button{border:0;background:transparent;color:var(--ink2);font:inherit;font-size:var(--fs-1);font-weight:700;min-height:30px;padding:0 .6rem;border-radius:var(--r-pill);cursor:pointer;display:inline-flex;align-items:center;gap:.3rem}
+.seg button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.seg i{width:9px;height:9px;border-radius:50%;flex:none}
+.seg .sw-rose{background:#E8899B}
+.seg .sw-night{background:#E3A33C}
 
-/* ==========================================================================
-   تبديل الوضع: دائرة بتكبر من مكان الزرار. الصفحة القديمة ثابتة والجديدة هي اللي بتتكشف،
-   فمفيش فلاش أبيض في أي اتجاه، والألوان بتتدرّج ٢٥٠ms لو الـView Transitions مش مدعومة.
-   ========================================================================== */
-html{view-transition-name:root}
-::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
-::view-transition-old(root){z-index:1}
-::view-transition-new(root){z-index:2}
-html,body{transition:background-color .25s ease,color .25s ease}
-@media (prefers-reduced-motion:reduce){
-  html,body{transition:none}
-}

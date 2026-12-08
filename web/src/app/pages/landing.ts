@@ -1,5 +1,5 @@
 import { Component, OnInit, inject, input, signal } from '@angular/core';
-import { Prefs } from '../i18n';
+import { Prefs, T } from '../i18n';
 import { Router, RouterLink } from '@angular/router';
 import { Api } from '../api';
 import { Logo } from '../logo';
@@ -39,7 +39,7 @@ interface Faq { q: string; a: string }
  */
 @Component({
   selector: 'nb-landing',
-  imports: [RouterLink, Logo, Ico],
+  imports: [RouterLink, Logo, Ico, T],
   template: `
   <div class="land" dir="rtl">
     <header class="nav">
@@ -47,23 +47,31 @@ interface Faq { q: string; a: string }
         <a class="brand" routerLink="/" aria-label="ذاكر معي"><nb-logo [size]="30" /><span>ذاكر معي</span></a>
         <nav class="links" aria-label="روابط الصفحة">
           <a href="#how">إزاي بتشتغل</a>
-          <a href="#what">مش شات وخلاص</a>
+          <a href="#what">من يومك</a>
           <a href="#faq">أسئلة</a>
         </nav>
+        <!-- التلات سويتشات: الوضع، الألوان، اللغة. نفس الترتيب في التطبيق. -->
         <div class="prefs">
-          <button class="icon" id="land-lang" type="button" (click)="prefs.toggleLang()"
-                  [attr.aria-label]="prefs.lang() === 'ar' ? 'Switch to English' : 'التبديل للعربية'"
-                  [attr.title]="prefs.lang() === 'ar' ? 'English' : 'العربية'">
-            <span class="small">{{ prefs.lang() === 'ar' ? 'EN' : 'ع' }}</span>
-          </button>
           <button class="icon" id="land-mode" type="button" (click)="prefs.switchMode($event)"
                   [attr.aria-label]="prefs.mode() === 'dark' ? 'الوضع النهاري' : 'الوضع الليلي'"
-                  [attr.title]="prefs.mode() === 'dark' ? 'نهار' : 'ليل'">
+                  [attr.title]="prefs.mode() === 'dark' ? ('نهار' | t:'Light') : ('ليل' | t:'Dark')">
             @if (prefs.mode() === 'dark') {
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.6 1.6M17.4 17.4L19 19M19 5l-1.6 1.6M6.6 17.4L5 19"/></svg>
             } @else {
               <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
             }
+            <span class="mode-t">{{ prefs.mode() === 'dark' ? ('نهار' | t:'Light') : ('ليل' | t:'Dark') }}</span>
+          </button>
+          <div class="seg" role="group" id="land-palette" [attr.aria-label]="'ألوان الموقع' | t:'Site colours'">
+            <button type="button" id="land-palette-rose" [attr.aria-pressed]="prefs.palette() === 'rose'" (click)="prefs.setPalette('rose')"
+                    [attr.title]="'وردي' | t:'Rose'"><i class="sw-rose"></i><span class="lbl">{{ 'وردي' | t:'Rose' }}</span></button>
+            <button type="button" id="land-palette-night" [attr.aria-pressed]="prefs.palette() === 'night'" (click)="prefs.setPalette('night')"
+                    [attr.title]="'ليلي' | t:'Night'"><i class="sw-night"></i><span class="lbl">{{ 'ليلي' | t:'Night' }}</span></button>
+          </div>
+          <button class="icon" id="land-lang" type="button" (click)="prefs.toggleLang()"
+                  [attr.aria-label]="prefs.lang() === 'ar' ? 'Switch to English' : 'التبديل للعربية'"
+                  [attr.title]="prefs.lang() === 'ar' ? 'English' : 'العربية'">
+            <span class="small">{{ prefs.lang() === 'ar' ? 'EN' : 'ع' }}</span>
           </button>
         </div>
         <div class="nav-cta">
@@ -84,7 +92,7 @@ interface Faq { q: string; a: string }
             <a class="btn teal" routerLink="/signup">ابدأ مذاكرة</a>
             <a class="btn ghost" href="#how">شوف إزاي بتشتغل</a>
           </div>
-          <p class="trial"><nb-ico name="clock" /> التجربة ٣ أيام مجانًا، من غير كارت. تأكيد برقم الموبايل بس.</p>
+          <p class="trial"><nb-ico name="clock" /> التجربة ٣ أيام مجانًا · مادة واحدة · من غير أي دفع. تأكيد برقم الموبايل بس.</p>
         </div>
 
         <div class="hero-art" data-reveal aria-hidden="true">
@@ -134,12 +142,13 @@ interface Faq { q: string; a: string }
     <section class="sec" id="what">
       <div class="wrap">
         <header class="sec-head" data-reveal>
-          <p class="eyebrow">الفرق</p>
-          <h2>مش شات وخلاص.<br>شغل مذاكرة كامل.</h2>
+          <p class="eyebrow">من يومك</p>
+          <h2>ست لحظات،<br>وكل واحدة ليها حل.</h2>
+          <p class="sec-sub">مش مزايا على ورق. دي حاجات بتحصل كل أسبوع، وده اللي بيتعمل فيها هنا.</p>
         </header>
         <div class="grid6" data-reveal>
-          @for (c of feats; track c.t) {
-            <article class="fcard"><nb-ico [name]="c.i" /><h3>{{ c.t }}</h3><p>{{ c.d }}</p></article>
+          @for (c of cases; track c.t) {
+            <article class="fcard"><span class="when">{{ c.when }}</span><nb-ico [name]="c.i" /><h3>{{ c.t }}</h3><p>{{ c.d }}</p></article>
           }
         </div>
         <article class="wide" data-reveal>
@@ -203,7 +212,7 @@ interface Faq { q: string; a: string }
           <h2>يلا نذاكر</h2>
           <p>ارفع أول محاضرة، وشوف بنفسك.</p>
           <a class="btn teal big" routerLink="/signup">ابدأ مذاكرة</a>
-          <p class="trial small">٣ أيام مجانًا · تأكيد برقم الموبايل · مفيش كارت</p>
+          <p class="trial small">٣ أيام مجانًا · مادة واحدة · من غير أي دفع</p>
         </div>
         <footer class="foot">
           <div class="foot-brand"><nb-logo [size]="24" /><span>ذاكر معي · Zaker Ma'aya</span></div>
@@ -215,20 +224,19 @@ interface Faq { q: string; a: string }
   </div>`,
   styles: [`
     :host{display:block}
-    /* ألوان المرجع نفسه (اتسحبت من الصورة بالـsampling): غامق مزرق + ذهبي، والكريمي بقى للقسم الفاتح بس. */
-    .land{--bg:#FBF3EC;--surface:#FFFFFF;--surface2:#F6EDE4;--hair:rgba(42,27,36,.12);--hair2:rgba(42,27,36,.2);
-      --fg:#2A1B24;--fg2:#4A3340;--mute:#6B5560;--gold:#A8792A;--gold2:#8B6215;--onGold:#FFF9F0;
-      --cta-bg:linear-gradient(165deg,#FDF6E9,#F5E7CE);
+    /* مفيش باليتة محلية هنا: اللاندنج بتاخد نفس توكنز الهوية اللي التطبيق بياخدها،
+       فـ«وردي» و«ليلي» بيغيّروا الصفحة كلها مرة واحدة، من غير لون ذهبي تالت. */
+    .land{--bg:var(--paper);--surface:var(--card);--surface2:var(--surface-2);
+      --hair:var(--line);--hair2:var(--line-strong);
+      --fg:var(--ink);--fg2:var(--ink2);--mute:var(--ink2);
+      --gold:var(--teal);--gold2:var(--teal2);--onGold:var(--btn-fg);
+      --cta-bg:linear-gradient(165deg,color-mix(in srgb,var(--teal) 8%,var(--card)),color-mix(in srgb,var(--teal) 16%,var(--card)));
       background:var(--bg);color:var(--fg);overflow-x:hidden}
-    /* ليل: ألوان المرجع نفسها (اتسحبت بالـsampling) */
-    :host-context([data-theme="dark"]) .land{--bg:#0C1220;--surface:#141B29;--surface2:#10192A;--hair:rgba(255,255,255,.09);--hair2:rgba(255,255,255,.14);
-      --fg:#EFF0F3;--fg2:#B8BEC9;--mute:#9A9CA2;--gold:#D59E44;--gold2:#BD8C3D;--onGold:#14100A;
-      --cta-bg:linear-gradient(165deg,#1B1709 0%,#241D0F 55%,#2A2113 100%)}
     .wrap{width:100%;max-width:var(--wrap);margin:0 auto;padding:0 1.1rem}
     h1,h2,h3{margin:0}
     em{font-style:normal;color:var(--gold)}
     .eyebrow{font-size:var(--fs-1);font-weight:700;letter-spacing:.02em;color:var(--gold);margin:0 0 .5rem}
-    .eyebrow.dark{color:#A87A2A}
+    .eyebrow.dark{color:var(--teal2)}
 
     /* الشريط العلوي */
     .nav{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--hair)}
@@ -240,7 +248,11 @@ interface Faq { q: string; a: string }
     .nav-cta{display:flex;gap:.45rem}
     .prefs{display:flex;gap:.4rem;align-items:center;margin-inline-start:auto}
     .icon{border:1px solid var(--hair2);background:transparent;color:var(--fg);border-radius:12px;min-width:38px;height:38px;padding:0 .5rem;cursor:pointer;font:inherit;font-size:var(--fs-2);display:inline-flex;align-items:center;justify-content:center;flex:none}
-    .icon:hover{border-color:var(--gold);color:var(--gold)}
+    .icon:hover{border-color:var(--teal2);color:var(--teal2)}
+    .prefs .seg{border-color:var(--hair2)}
+    .prefs .seg button{min-height:32px}
+    .prefs .icon{gap:.3rem}
+    .mode-t{font-weight:700;font-size:var(--fs-1)}
     @media (min-width:900px){.nav-cta{margin-inline-start:.4rem}}
     .nav-cta .btn{text-decoration:none}
 
@@ -302,26 +314,27 @@ interface Faq { q: string; a: string }
 
     .grid6{display:grid;gap:1rem}
     .fcard{background:var(--surface);border:1px solid var(--hair);border-radius:20px;padding:1.25rem}
-    .fcard nb-ico{color:var(--gold);margin-bottom:.6rem}
+    .fcard nb-ico{display:flex;color:var(--gold);margin-bottom:.6rem}
     .fcard h3{font-size:var(--fs-3);margin-bottom:.35rem;color:var(--fg)}
     .fcard p{margin:0;color:var(--mute);font-size:var(--fs-2);line-height:1.75}
+    .when{display:inline-block;margin-bottom:.5rem;font-size:var(--fs-1);font-weight:700;color:var(--teal2);
+      background:color-mix(in srgb,var(--teal) 10%,transparent);border-radius:var(--r-pill);padding:.1rem .5rem}
     .wide{display:flex;gap:.9rem;align-items:flex-start;margin-top:1rem;background:color-mix(in srgb,var(--gold) 8%,transparent);border:1px solid color-mix(in srgb,var(--gold) 32%,transparent);border-radius:20px;padding:1.25rem}
     .wide nb-ico{color:var(--gold);margin-top:.15rem}
     .wide h3{font-size:var(--fs-3);margin-bottom:.35rem;color:var(--fg)}
     .wide p{margin:0;color:var(--fg2);font-size:var(--fs-2);line-height:1.75}
 
-    /* القسم الفاتح الوحيد، زي المرجع */
-    .band{background:#F1F2F4;color:#111622;padding:3.2rem 0;border-block:1px solid rgba(17,22,34,.08)}
-    :host-context([data-theme="dark"]) .band{background:#EFF0F3}
+    /* القسم المميّز: سطح تاني من نفس الباليتة، مش أبيض مثبّت */
+    .band{background:var(--surface-2);color:var(--fg);padding:3.2rem 0;border-block:1px solid var(--hair)}
     .band-grid{display:grid;gap:1.6rem}
-    .band h2{font-size:clamp(1.55rem,5.5vw,2.2rem);line-height:1.28;color:#111622}
-    .band-p{margin:.8rem 0 0;color:#4A5361;font-size:var(--fs-2);line-height:1.9;max-width:34rem}
+    .band h2{font-size:clamp(1.55rem,5.5vw,2.2rem);line-height:1.28;color:var(--fg)}
+    .band-p{margin:.8rem 0 0;color:var(--fg2);font-size:var(--fs-2);line-height:1.9;max-width:34rem}
     .band-list{list-style:none;margin:1.1rem 0 0;padding:0;display:grid;gap:.5rem}
-    .band-list li{display:flex;align-items:flex-start;gap:.45rem;font-size:var(--fs-2);color:#111622}
-    .band-list nb-ico{color:#A8792A;margin-top:.1rem}
-    .quote{margin:0;background:#FFFFFF;border:1px solid rgba(17,22,34,.12);border-radius:20px;padding:1.4rem;box-shadow:0 20px 40px -34px rgba(17,22,34,.6)}
-    .quote blockquote{margin:0;font-size:1.06rem;font-weight:700;line-height:1.65;color:#111622}
-    .quote figcaption{margin-top:.55rem;font-size:var(--fs-1);color:#4A5361;line-height:1.75}
+    .band-list li{display:flex;align-items:flex-start;gap:.45rem;font-size:var(--fs-2);color:var(--fg)}
+    .band-list nb-ico{color:var(--teal2);margin-top:.1rem}
+    .quote{margin:0;background:var(--card);border:1px solid var(--hair);border-radius:20px;padding:1.4rem;box-shadow:var(--shadow-2)}
+    .quote blockquote{margin:0;font-size:1.06rem;font-weight:700;line-height:1.65;color:var(--fg)}
+    .quote figcaption{margin-top:.55rem;font-size:var(--fs-1);color:var(--mute);line-height:1.75}
 
     /* الكليات والأسئلة */
     .chips{display:flex;gap:.45rem;overflow-x:auto;padding-bottom:.35rem;scrollbar-width:none}
@@ -361,6 +374,20 @@ interface Faq { q: string; a: string }
       .mock{animation:none}
       [data-reveal]{animation:none}
       .faq-a{transition:none}
+    }
+
+    /* هيدر الموبايل: العلامة لوحدها، أزرار أصغر، والمسارين بايتين */
+    @media (max-width:600px){
+      .brand span{display:none}
+      .row-nav{gap:.35rem}
+      .icon{min-width:34px;height:34px;padding:0 .3rem}
+      .nav-cta{gap:.3rem}
+      .nav-cta .btn{padding:.25rem .5rem;font-size:.78rem;white-space:nowrap}
+      .seg .lbl{display:none}
+      .prefs .seg button{padding:0 .42rem}
+      .mode-t{display:none}
+      .brand,.prefs,.nav-cta{flex:none}
+      .bubble{justify-self:center;margin-top:.5rem;max-width:20rem}
     }
 
     @media (min-width:640px){
@@ -407,13 +434,13 @@ export class LandingPage implements OnInit {
     { n: '٣', t: 'ذاكر واختبر نفسك', d: 'أسئلة من نص محاضرتك، وبطاقات، وتقييمك الذاتي بيرتّب لك اللي محتاج مراجعة.' },
   ];
 
-  feats = [
-    { i: 'book', t: 'ملخص بنقط', d: 'نقط مرتبة من محاضرتك، مش كلام عام يصلح لأي حد.' },
-    { i: 'source', t: 'كل نقطة بمقطعها', d: 'تفتح المقطع اللي النقطة جت منه، فتتأكد بنفسك.' },
-    { i: 'quiz', t: 'أسئلة من نصك', d: 'اختبر نفسك على اللي ذاكرته فعلًا، مش على منهج عام.' },
-    { i: 'cards', t: 'بطاقات مراجعة', d: 'بطاقات بتتكرر على اللي محتاج مراجعة، مش على اللي إنت فاهمه.' },
-    { i: 'honest', t: 'بيقف عند اللي يعرفه', d: 'لو المحاضرة ما غطّتش حاجة، بيقول «مش لاقي» بدل ما يخترع.' },
-    { i: 'map', t: 'خريطة محتوى', d: 'تشوف الصورة الكبيرة: إيه الأساسي وإيه اللي بيتفرّع منه.' },
+  cases = [
+    { when: 'بعد المحاضرة', i: 'upload', t: 'لسه خارج من السكشن', d: 'سجّل الصوت وإنت ماشي. بعد ما ترفعه بتلاقي ملخص بنقط، وكل نقطة جنبها رقم المقطع اللي جت منه.' },
+    { when: 'بالليل', i: 'source', t: 'واقف عند نقطة مش فاهمها', d: 'اسأل على النقطة دي من محاضرتك. الجواب بيوريك المقطع، ولو مش موجود بيقول «مش لاقي ده في محاضرتك».' },
+    { when: 'قبل السكشن', i: 'book', t: 'السلايدز لسه على اللاب', d: 'ارفع PDF السلايدز أو صور السبورة، وبنطلّع النص ونبني عليه نفس الملخص والشرح.' },
+    { when: 'قبل الامتحان', i: 'cards', t: 'مش عارف تبدأ منين', d: 'بطاقات مذاكرة بتتكرر على اللي بتنساه إنت، وكل محاضرة عليها «جاهز» أو «بيتذاكر» عشان تعرف إنت فين.' },
+    { when: 'في الأتوبيس', i: 'map', t: 'عندك ١٠ دقايق', d: 'خريطة محتوى تفتحها وتقفلها بسرعة: الأساسي واللي بيتفرّع منه، من غير ما تقرا كل حاجة.' },
+    { when: 'آخر الأسبوع', i: 'quiz', t: 'محتاج تعرف إنت فين', d: '«خطتي» بتوزّع محاضراتك على الأيام، و«تقدمي» بيوريك اللي خلص واللي فاضل قبل الامتحان.' },
   ];
 
   facs = [
@@ -444,3 +471,4 @@ export class LandingPage implements OnInit {
 
   toggle(i: number): void { this.open.set(this.open() === i ? null : i); }
 }
+

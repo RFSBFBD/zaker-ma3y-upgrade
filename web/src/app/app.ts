@@ -2,8 +2,8 @@ import { Component, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 import { Api } from './api';
-import { Loader } from './loader';
 import { Logo } from './logo';
+import { Loader } from './loader';
 import { Prefs, T } from './i18n';
 
 @Component({
@@ -30,25 +30,29 @@ import { Prefs, T } from './i18n';
 
         <span class="grow"></span>
 
+        <!-- نفس التلات سويتشات اللي في اللاندنج، بنفس الترتيب: الوضع، الألوان، اللغة. -->
         <div class="prefs">
+          <button class="icon" type="button" id="modebtn" (click)="prefs.toggleMode()"
+                  [attr.aria-label]="'تبديل النهار والليل' | t:'Switch light and dark'"
+                  [attr.title]="prefs.mode() === 'dark' ? ('نهار' | t:'Light') : ('ليل' | t:'Dark')">
+            @if (prefs.mode() === 'dark') {
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.6 1.6M17.4 17.4L19 19M19 5l-1.6 1.6M6.6 17.4L5 19"/></svg>
+            } @else {
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+            }
+            <span class="lbl">{{ prefs.mode() === 'dark' ? ('نهار' | t:'Light') : ('ليل' | t:'Dark') }}</span>
+          </button>
+          <div class="seg" id="palettebtn" role="group" (click)="prefs.togglePalette()"
+               [attr.aria-label]="'ألوان الموقع' | t:'Site colours'">
+            <button type="button" [attr.aria-pressed]="prefs.palette() === 'rose'" (click)="$event.stopPropagation(); prefs.setPalette('rose')"
+                    [attr.title]="'وردي' | t:'Rose'"><i class="sw-rose"></i><span class="lbl">{{ 'وردي' | t:'Rose' }}</span></button>
+            <button type="button" [attr.aria-pressed]="prefs.palette() === 'night'" (click)="$event.stopPropagation(); prefs.setPalette('night')"
+                    [attr.title]="'ليلي' | t:'Night'"><i class="sw-night"></i><span class="lbl">{{ 'ليلي' | t:'Night' }}</span></button>
+          </div>
           <button class="icon" type="button" id="langbtn" (click)="prefs.toggleLang()"
                   [attr.aria-label]="('تغيير اللغة إلى ' + (prefs.lang() === 'ar' ? 'الإنجليزية' : 'العربية'))"
                   [attr.title]="prefs.lang() === 'ar' ? 'English' : 'العربية'">
             <span class="small">{{ prefs.lang() === 'ar' ? 'EN' : 'ع' }}</span>
-          </button>
-          <button class="icon" type="button" id="palettebtn" (click)="prefs.togglePalette()"
-                  [attr.aria-label]="'تبديل الألوان (ورد / ليل)' | t:'Switch colours (rose / night)'"
-                  [attr.title]="(prefs.palette() === 'rose' ? 'ورد' : 'ليل')">
-            {{ prefs.palette() === 'rose' ? 'ورد' : 'ليل' }}
-          </button>
-          <button class="icon" type="button" (click)="prefs.toggleMode()"
-                  [attr.aria-label]="'تبديل النهار والليل' | t:'Switch light and dark'"
-                  [attr.title]="prefs.mode() === 'dark' ? 'نهار' : 'ليل'">
-            @if (prefs.mode() === 'dark') {
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.6 1.6M17.4 17.4L19 19M19 5l-1.6 1.6M6.6 17.4L5 19"/></svg>
-            } @else {
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-            }
           </button>
         </div>
 
@@ -116,7 +120,10 @@ import { Prefs, T } from './i18n';
       min-width:34px;height:34px;padding:0 .4rem;cursor:pointer;font-size:.88rem;
       display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
     .icon:hover{border-color:var(--ink2)}
-    .prefs{display:flex;align-items:center;gap:.4rem;flex:0 0 auto}
+    .prefs{display:flex;align-items:center;gap:.35rem;flex:0 0 auto}
+    .prefs .lbl{font-weight:700;font-size:var(--fs-1)}
+    .prefs .seg button{min-height:32px}
+    .prefs .icon{gap:.3rem}
     .burger{display:none}
     .acct{position:relative;flex:0 0 auto}
     .acct-btn{width:34px;height:34px;min-width:34px;padding:0;list-style:none;
@@ -137,8 +144,13 @@ import { Prefs, T } from './i18n';
     main.bare{max-width:none;padding:0;margin:0}
     .foot{text-align:center;padding:1.5rem 1rem 2rem;max-width:720px;margin:0 auto}
     @media (max-width:900px){
-      .bar{min-height:56px;padding:.35rem clamp(.9rem,4vw,1.2rem);gap:.4rem}
-      .prefs{display:none}
+      .bar{min-height:56px;padding:.35rem clamp(.9rem,4vw,1.2rem);gap:.35rem}
+      /* التلات سويتشات بتفضل ظاهرة على الموبايل كمان، من غير كلام: أيقونة ونقطتين */
+      .prefs{gap:.28rem}
+      .prefs .lbl{display:none}
+      .prefs .icon{min-width:32px;height:32px;padding:0 .3rem;gap:0}
+      .prefs .seg button{padding:0 .42rem;min-height:30px}
+      .words{display:none}
       .burger{display:inline-flex;order:1}
       .acct{order:3}
       .nav{display:none}
