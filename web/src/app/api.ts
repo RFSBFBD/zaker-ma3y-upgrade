@@ -135,6 +135,8 @@ export class Api {
   chatExportUrl(id: number, chat: number) { return `/api/lectures/${id}/chats/${chat}/export`; }
   lecture(id: number) { return this.call<Detail>('GET', `/api/lectures/${id}`); }
   uploadImages(f: FormData, onProgress?: (pct: number, attempt: number) => void) { return this.sendForm<Card & { new: boolean; duplicate?: boolean; duplicate_ar?: string }>('/api/lectures/images', f, onProgress); }
+  /** Anonymous page analytics for the admin report: who came, with what, how far they got, what they did. */
+  analytics(days: number) { return this.call<any>('GET', '/api/admin/analytics?days=' + days); }
   adminErrors(status: string) { return this.call<{ id: number; account: string; phone: string; source: string; code: string; detail: string; count: number; status: string; last_at: string }[]>('GET', '/api/admin/errors?status=' + status); }
   resolveError(id: number) { return this.call<unknown>('POST', `/api/admin/errors/${id}/resolve`); }
   pushKey() { return this.call<{ public_key: string | null }>('GET', '/api/push/key'); }

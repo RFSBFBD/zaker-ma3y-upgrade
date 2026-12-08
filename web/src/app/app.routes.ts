@@ -29,5 +29,6 @@ export const routes: Routes = [
   { path: 'الإدارة/سجل-المشاكل', canActivate: [authed, admin], loadComponent: () => import('./pages/problems').then(m => m.ProblemsPage) },
   { path: 'الإدارة/اقتراحات', canActivate: [authed, admin], loadComponent: () => import('./pages/suggestions').then(m => m.SuggestionsPage) },
   { path: 'أجوبة-مراجعة', canActivate: [authed], loadComponent: () => import('./pages/qa').then(m => m.SharedAnswersPage) },
+  { path: 'الإدارة/التحليلات', canActivate: [authed, admin], loadComponent: () => import('./pages/analytics').then(m => m.AnalyticsPage) },
   { path: '**', redirectTo: '' },
 ];
