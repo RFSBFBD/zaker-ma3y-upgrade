@@ -10,7 +10,13 @@ import { T } from '../i18n';
   styles: [`.task{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;padding:.5rem 0;border-top:1px solid var(--line)}
     .task>span{flex:1 1 12rem;min-width:0;overflow-wrap:anywhere}.task input[type=checkbox]{width:1.4rem;height:1.4rem;flex:0 0 auto}
     .task input[type=date]{flex:0 1 11rem;width:auto}.task button{flex:0 0 auto}.addrow{display:flex;flex-direction:column;gap:.5rem;align-items:stretch;border-top:1px solid var(--line);padding-top:.7rem;margin-top:.5rem}
-    .od{color:var(--bad);font-weight:700}.done>span{text-decoration:line-through;opacity:.6}input[type=date],input[type=text]{border:1.5px solid var(--line);border-radius:10px;padding:.4rem;min-height:44px}`],
+    .od{color:var(--bad);font-weight:700}.done>span{text-decoration:line-through;opacity:.6}
+    input[type=date],input[type=text]{border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--card);color:var(--ink);
+      font:inherit;font-size:var(--fs-2);padding:.45rem .6rem;min-height:44px}
+    input[type=text]:focus-visible,input[type=date]:focus-visible{outline:2px solid var(--focus,var(--teal2));outline-offset:2px}
+    .task{padding:.6rem 0}
+    .task small{font-size:var(--fs-1)}
+    h2 .small{font-weight:500}`],
   template: `
   <h1>{{ 'خطة المذاكرة' | t:'Study plan' }}</h1>
   @if (err()) { <p role="alert" id="err">{{ err() }}</p> }
@@ -20,7 +26,7 @@ import { T } from '../i18n';
       <input #ep type="date" [ngModel]="examOf(s.id)" (ngModelChange)="setExam(s.id, $event)" [name]="'e' + s.id" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></div> }
     @empty { <p class="muted">{{ 'ضيف مادة الأول.' | t:'Add a subject first.' }}</p> }
     <button class="btn teal" id="gen" style="margin-top:.6rem" (click)="generate()">{{ 'اعمل / حدّث الخطة' | t:'Build / update plan' }}</button>
-    <p class="small muted">{{ 'الخطة بتتبني من مواعيد الامتحانات ونقاط ضعفك. المهام اللي خلّصتها واللي كتبتها بنفسك بتفضل زي ما هي.' | t:'The plan is built from exam dates and your weak points. Finished and self-written tasks are kept.' }}</p>
+    <p class="small muted">{{ 'الخطة بتتبني من مواعيد الامتحانات ونقاط ضعفك، والمهام اللي خلّصتها أو كتبتها بنفسك بتفضل زي ما هي.' | t:'Built from your exam dates and weak points. Finished and self-written tasks are kept.' }}</p>
     @if (msg()) { <p id="msg" role="status">{{ msg() }}</p> }
   </section>
   @if (p(); as v) {
@@ -80,3 +86,4 @@ export class PlanPage implements OnInit {
     try { await this.api.addTask(this.title.trim(), this.due); this.title = ''; await this.load(); } catch { this.err.set('مقدرناش نضيف المهمة.'); }
   }
 }
+

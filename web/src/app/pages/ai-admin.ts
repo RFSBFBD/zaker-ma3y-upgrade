@@ -229,3 +229,4 @@ export class AiAdminPage implements OnInit {
     try { await this.api.admin('PUT', '/settings', { values: { ai_daily_requests_per_student: String(Math.max(0, +this.limReq || 0)), ai_daily_tokens_per_student: String(Math.max(0, +this.limTok || 0)), ai_hourly_requests_per_student: String(Math.max(0, +this.limHour || 0)), ai_alert_share_pct: String(Math.min(100, Math.max(0, +this.limShare || 0))) } }); this.msg.set('اتحفظت الحدود.'); await this.load(); } catch (e) { this.fail(e); }
   }
 }
+
