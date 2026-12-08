@@ -149,3 +149,18 @@ answer, not a tool call, a data leak, or a message to another student.
    is in place for it.
 5. Admin console: nothing shows the injection findings yet. `scan()` returns them; a counter column is
    the next step if محمد wants visibility.
+
+## 6. One daily cap for every AI call (added after review)
+
+`ai_daily_calls_per_student` (default `0` = off) is a single counter over **all** model calls of the
+day for one student: chat, quiz, cards, and the notes review when it lands. It is checked inside
+`budget.reserve`, the same gate every call already passes, so no new feature can add calls that skip
+it. Admins are exempt, as with the other caps.
+
+A refused call is not a ledger row (the run rolls back), so the refusal is written to `audit_log` as
+`ai_cap_rejected` on its own short session, and `/api/admin/overview` now returns
+`ai_cap_rejections_today: {total, by_reason}`. The student gets a plain message («وصلت للحد اليومي
+الكلي لاستخدام الذكاء الاصطناعي. جرب بكرة.»).
+
+Tests: `tests/test_ai_daily_cap.py` (one counter across two different kinds, off by default, admins
+exempt, the admin counter).
