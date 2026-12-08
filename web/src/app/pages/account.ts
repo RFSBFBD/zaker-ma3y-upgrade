@@ -11,8 +11,8 @@ import { Api, ApiError } from '../api';
     .stack{display:grid;gap:1.2rem;max-width:620px;margin:1rem auto}
     .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.8rem}
     @media (max-width:520px){.two{grid-template-columns:minmax(0,1fr)}}
-    .danger{border-color:#e3a6a0}
-    .ok{color:var(--ok,#1b7a4b);margin:.6rem 0}
+    .danger{border-color:color-mix(in srgb,var(--bad) 45%,transparent)}
+    .ok{color:var(--ok);margin:.6rem 0}
   `],
   template: `
   @if (api.me(); as m) {

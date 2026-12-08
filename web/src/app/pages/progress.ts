@@ -7,8 +7,8 @@ import { T } from '../i18n';
 @Component({
   selector: 'progress-page',
   imports: [RouterLink, T],
-  styles: [`.bar{height:12px;border-radius:6px;background:var(--line);overflow:hidden}.bar>i{display:block;height:100%;background:var(--teal,#0a8)}
-    .days{display:flex;gap:3px;align-items:flex-end;height:60px}.days>i{flex:1;background:var(--teal,#0a8);min-height:2px;border-radius:2px}`],
+  styles: [`.bar{height:var(--sp-2);border-radius:var(--r-xs);background:var(--line);overflow:hidden}.bar>i{display:block;height:100%;background:var(--teal)}
+    .days{display:flex;gap:3px;align-items:flex-end;height:60px}.days>i{flex:1;background:var(--teal);min-height:2px;border-radius:2px}`],
   template: `
   <h1>{{ 'تقدمي' | t:'My progress' }}</h1>
   @if (err()) { <p role="alert" id="err">{{ err() }}</p> }

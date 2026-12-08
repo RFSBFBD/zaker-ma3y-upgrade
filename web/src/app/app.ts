@@ -117,7 +117,7 @@ import { Prefs, T } from './i18n';
     .nav a.on{color:var(--teal);font-weight:700;background:transparent;
       box-shadow:inset 0 -2px 0 0 var(--teal)}
     .icon{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:var(--r-sm);
-      min-width:34px;height:34px;padding:0 .4rem;cursor:pointer;font-size:.88rem;
+      min-width:var(--ctl-sm);height:var(--ctl-sm);padding:0 .4rem;cursor:pointer;font-size:.88rem;
       display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
     .icon:hover{border-color:var(--ink2)}
     .prefs{display:flex;align-items:center;gap:.35rem;flex:0 0 auto}
@@ -126,7 +126,7 @@ import { Prefs, T } from './i18n';
     .prefs .icon{gap:.3rem}
     .burger{display:none}
     .acct{position:relative;flex:0 0 auto}
-    .acct-btn{width:34px;height:34px;min-width:34px;padding:0;list-style:none;
+    .acct-btn{width:var(--ctl-sm);height:var(--ctl-sm);min-width:var(--ctl-sm);padding:0;list-style:none;
       font-weight:700;font-size:var(--fs-2);border-radius:var(--r-sm)}
     .acct-btn::-webkit-details-marker{display:none}
     .acct-btn::marker{content:''}

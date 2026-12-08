@@ -22,7 +22,7 @@ const TASKS: [string, string, string][] = [
     input,select{border:1.5px solid var(--line);border-radius:10px;padding:.4rem;min-height:40px;max-width:100%}
     .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.5rem;margin:.5rem 0}
     .pill2{border-radius:99px;padding:.1rem .6rem;font-size:.75rem;border:1.5px solid var(--line)}
-    .warn{color:var(--bad,#a40)}
+    .warn{color:var(--bad)}
     table{width:100%;border-collapse:collapse;font-size:.85rem} td,th{padding:.3rem .4rem;border-top:1px solid var(--line);text-align:start}
   `],
   template: `

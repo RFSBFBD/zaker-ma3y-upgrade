@@ -26,7 +26,8 @@
             ],
             "styles": [
               "src/fonts.css",
-              "src/styles.css"
+              "src/styles.css",
+              "src/ds.css"
             ]
           },
           "configurations": {
