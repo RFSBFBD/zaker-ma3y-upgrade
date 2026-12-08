@@ -23,10 +23,14 @@ let measurerEl: HTMLElement | null | undefined;
 function measurer(): HTMLElement | null {
   if (measurerEl !== undefined) return measurerEl;
   try {
+    // A 0x0 clipping box: it hides the measuring span without ever widening the page, which a -9999px offset does in RTL.
+    const box = document.createElement('div');
+    box.setAttribute('aria-hidden', 'true');
+    box.style.cssText = 'position:absolute;top:0;left:0;width:0;height:0;overflow:hidden;pointer-events:none';
     const el = document.createElement('span');
-    el.setAttribute('aria-hidden', 'true');
-    el.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;font:700 ' + FONT + 'px ' + FONT_STACK;
-    document.body.appendChild(el);
+    el.style.cssText = 'visibility:hidden;white-space:nowrap;font:700 ' + FONT + 'px ' + FONT_STACK;
+    box.appendChild(el);
+    document.body.appendChild(box);
     measurerEl = el;
   } catch { measurerEl = null; }
   return measurerEl;
