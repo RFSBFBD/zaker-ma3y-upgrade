@@ -123,12 +123,31 @@ export class NotebookPage implements OnInit {
   }
   async reload() { const r = await this.run(() => this.api.notes({ q: this.q(), tag: this.tag() })); this.api.noteTags().then(t => this.tagList.set(t)).catch(() => { /* optional */ }); if (r) { this.notes.set(r); const c = this.cur(); if (c) this.cur.set(r.find(n => n.id === c.id) ?? null); } }
   open(n: NoteCard) { this.cur.set(n); this.title.set(n.title); this.body.set(n.body); this.tagText.set((n.tags ?? []).join('، ')); this.msg.set(''); this.err.set(''); this.drawn.set(false); queueMicrotask(() => this.clear()); }
-  async newNote() { const n = await this.run(() => this.api.createNote('', '')); if (n) { await this.reload(); this.open(n); } }
+  /** The editor opens on a draft. The record is created on the first save, so walking away no longer leaves an empty
+   *  «من غير عنوان» note behind in the list. */
+  newNote() {
+    this.cur.set({ id: 0, title: '', body: '', tags: [], lecture_id: null, updated_at: '', images: [] });
+    this.title.set(''); this.body.set(''); this.tagText.set(''); this.msg.set(''); this.err.set('');
+    this.drawn.set(false); queueMicrotask(() => this.clear());
+  }
   pics(c: NoteCard) { return c.images.filter(i => i.kind !== 'sticker'); }
   hasPics(c: NoteCard) { return this.pics(c).length > 0; }
   labelled(n: NoteCard, id: number) { this.merge(n); this.big.set(n.images.find(x => x.id === id) ?? null); }
   merge(n: NoteCard) { this.notes.update(l => l.map(x => x.id === n.id ? n : x)); this.cur.set(n); }
-  async save() { const c = this.cur(); if (!c) return; const n = await this.run(() => this.api.saveNote(c.id, this.title(), this.body(), c.lecture_id, this.tagText().split(/[,،]/).map(x => x.trim()).filter(Boolean))); if (n) { this.merge(n); this.msg.set('اتحفظت. / Saved.'); } }
+  async save() {
+    const c = this.cur(); if (!c) return;
+    const tags = this.tagText().split(/[,،]/).map(x => x.trim()).filter(Boolean);
+    if (!c.id && !this.title().trim() && !this.body().trim() && !tags.length) { this.err.set('اكتب عنوان أو نص الأول، وبعدين احفظ.'); return; }
+    if (!c.id) {
+      const made = await this.run(() => this.api.createNote(this.title().trim(), this.body()));
+      if (!made) return;
+      const n = await this.run(() => this.api.saveNote(made.id, this.title(), this.body(), made.lecture_id, tags));
+      if (n) { await this.reload(); this.merge(n); this.msg.set('اتحفظت. / Saved.'); }
+      return;
+    }
+    const n = await this.run(() => this.api.saveNote(c.id, this.title(), this.body(), c.lecture_id, tags));
+    if (n) { this.merge(n); this.msg.set('اتحفظت. / Saved.'); }
+  }
   async remove() { const c = this.cur(); if (!c) return; if (await this.run(() => this.api.deleteNote(c.id)) === undefined && this.err()) return; this.cur.set(null); await this.reload(); }
   async dropImg(i: NoteImg) { const c = this.cur(); if (!c) return; await this.run(() => this.api.deleteNoteImage(c.id, i.id)); await this.reload(); }
   zoom(i: NoteImg) { this.big.set(i); queueMicrotask(() => this.dlg?.nativeElement.showModal()); }

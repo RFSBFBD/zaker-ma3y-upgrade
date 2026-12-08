@@ -26,9 +26,16 @@ import { Prefs, T } from './i18n';
 
       <span class="grow"></span>
 
-      <button class="icon" type="button" (click)="prefs.togglePalette()"
-              [attr.aria-label]="'تبديل المود' | t:'Switch palette'"
-              [attr.title]="prefs.palette() === 'rose' ? 'ورد' : 'ليل'">
+      <button class="icon" type="button" id="langbtn" (click)="prefs.toggleLang()"
+              [attr.aria-label]="('تغيير اللغة إلى ' + (prefs.lang() === 'ar' ? 'الإنجليزية' : 'العربية'))"
+              [attr.title]="prefs.lang() === 'ar' ? 'English' : 'العربية'"
+              style="display:inline-flex;align-items:center;gap:.3rem;min-width:44px">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.7 2.6 15.3 0 18M12 3c-2.6 2.7-2.6 15.3 0 18"/></svg>
+        <span class="small">{{ prefs.lang() === 'ar' ? 'EN' : 'ع' }}</span>
+      </button>
+      <button class="icon" type="button" id="palettebtn" (click)="prefs.togglePalette()"
+              [attr.aria-label]="'تبديل الألوان (ورد / ليل)' | t:'Switch colours (rose / night)'"
+              [attr.title]="(prefs.palette() === 'rose' ? 'ورد' : 'ليل')">
         {{ prefs.palette() === 'rose' ? 'ورد' : 'ليل' }}
       </button>
       <button class="icon" type="button" (click)="prefs.toggleMode()"
@@ -54,6 +61,8 @@ import { Prefs, T } from './i18n';
           </summary>
           <div class="menu card">
             <a routerLink="/حسابي">{{ 'حسابي' | t:'Account' }}</a>
+            <button class="linkish" type="button" (click)="prefs.toggleLang()">{{ 'اللغة: ' | t:'Language: ' }}{{ prefs.lang() === 'ar' ? 'English' : 'العربية' }}</button>
+            <button class="linkish" type="button" (click)="prefs.toggleMode()">{{ 'الوضع: ' | t:'Theme: ' }}{{ prefs.mode() === 'dark' ? ('نهار' | t:'light') : ('ليل' | t:'dark') }}</button>
             @if (m.user.role === 'admin') {
               <a routerLink="/الإدارة">{{ 'الإدارة' | t:'Admin' }}</a>
               <a routerLink="/الإدارة/الذكاء">{{ 'إدارة الذكاء' | t:'AI admin' }}</a>

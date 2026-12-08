@@ -69,6 +69,21 @@ describe('LecturePage quiz and ask states', () => {
     expect(c.quiz()?.id).toBe(11); expect(c.quizErr()).toBe('');
   });
 
+  it('a follow-up button finds its question even when the answer is not right after it, and says so when it cannot', async () => {
+    const { api, c } = await mount();
+    const M = (id: number, role: string, content: string) => ({ id, role, content, cites: [], abstained: false });
+    c.msgs.set([M(1, 'assistant', 'أهلاً'), M(2, 'user', 'إيه أهمية الدوبامين؟'), M(3, 'assistant', 'الدوبامين ناقل عصبي.')]);
+    const ask = vi.spyOn(api, 'ask').mockResolvedValue({ id: 4, role: 'assistant', content: 'تفاصيل', cites: [], abstained: false } as any);
+    await c.moreFromWeb(2);
+    expect(ask).toHaveBeenCalledWith(expect.anything(), 'إيه أهمية الدوبامين؟', expect.anything(), 'web');
+    expect(c.asking()).toBe(false);
+    c.msgs.set([M(1, 'assistant', 'أهلاً')]);
+    ask.mockClear();
+    await c.moreFromWeb(0);
+    expect(ask).not.toHaveBeenCalled();
+    expect(c.err()).toContain('مش لاقي السؤال');
+  });
+
   it('choosing an answer stores the graded result and refreshes progress', async () => {
     const { api, c } = await mount();
     vi.spyOn(api, 'quiz').mockResolvedValue({ id: 9, concept: 'ج', question: 'س؟', options: ['1', '2'] });

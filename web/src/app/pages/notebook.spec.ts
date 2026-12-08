@@ -22,6 +22,19 @@ describe('NotebookPage', () => {
     await c.save();
     expect(s).toHaveBeenCalledWith(5, 't2', 'new', null, []); expect(c.msg()).toContain('Saved'); expect(c.err()).toBe('');
   });
+  it('a new note is a draft: no record is created until the first save', async () => {
+    const made = vi.spyOn(api, 'createNote').mockResolvedValue({ ...NOTE, id: 9, title: 'ع', body: 'ن' });
+    const saved = vi.spyOn(api, 'saveNote').mockResolvedValue({ ...NOTE, id: 9, title: 'ع', body: 'ن' });
+    vi.spyOn(api, 'notes').mockResolvedValue([NOTE]);
+    c.newNote();
+    expect(made).not.toHaveBeenCalled(); expect(c.cur()?.id).toBe(0);
+    await c.save();
+    expect(made).not.toHaveBeenCalled(); expect(c.err()).toContain('اكتب عنوان');
+    c.title.set('ع'); c.body.set('ن');
+    await c.save();
+    expect(made).toHaveBeenCalledWith('ع', 'ن');
+    expect(saved).toHaveBeenCalledWith(9, 'ع', 'ن', null, []);
+  });
   it('search and tag filter go to the server, tags are saved from the comma list, and the review link carries the filter', async () => {
     const n = vi.spyOn(api, 'notes').mockResolvedValue([NOTE]); vi.spyOn(api, 'noteTags').mockResolvedValue([{ tag: 'كلى', count: 2 }]);
     c.q.set('فلتر'); await c.pickTag('كلى');

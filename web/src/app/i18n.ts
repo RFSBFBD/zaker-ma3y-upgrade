@@ -37,6 +37,7 @@ export class Prefs {
   setLang(l: Lang) { this.lang.set(l); this.save('nb.lang', l); this.apply(); }
   setPalette(p: Palette) { this.palette.set(p); this.save('nb.palette', p); this.apply(); }
   setMode(m: Mode) { this.mode.set(m); this.save('nb.mode', m); this.apply(); }
+  toggleLang() { this.setLang(this.lang() === 'ar' ? 'en' : 'ar'); }
   togglePalette() { this.setPalette(this.palette() === 'rose' ? 'night' : 'rose'); }
   toggleMode() { this.setMode(this.mode() === 'dark' ? 'light' : 'dark'); }
 

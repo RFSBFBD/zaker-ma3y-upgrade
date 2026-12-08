@@ -360,19 +360,36 @@ export class LecturePage implements OnInit, OnDestroy {
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
     this.asking.set(false);
   }
+  /** The question a follow-up button belongs to. The answer is not always right after the user turn (a greeting line, an
+   *  abstain line, two answers in a row), so walk back to the nearest question instead of assuming i-1: that assumption
+   *  made the button look dead, with no request and no message. */
+  private prevQuestion(i: number): string {
+    for (let j = i - 1; j >= 0; j--) { const m = this.msgs()[j]; if (m && m.role === 'user' && m.content.trim()) return m.content; }
+    return '';
+  }
+  private followUpBlocked(): boolean {
+    if (!this.aiOn()) { this.err.set('الذكاء الاصطناعي متوقف مؤقتًا، فمش هينفع أبعت طلب دلوقتي. النص والملخصات المحفوظة لسه متاحة.'); return true; }
+    return false;
+  }
   async moreFromWeb(i: number) {
-    const q = this.msgs()[i - 1]; if (!q || q.role !== 'user') return;
-    this.err.set(''); this.asking.set(true);
-    try { const a = await this.api.ask(+this.id(), q.content, this.xlang(), 'web'); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]); }
+    const q = this.prevQuestion(i);
+    this.err.set('');
+    if (!q) { this.err.set('مش لاقي السؤال اللي الإجابة دي بتاعته. اكتب سؤالك في الخانة تحت وجرّب تاني.'); return; }
+    if (this.followUpBlocked()) return;
+    this.asking.set(true);
+    try { const a = await this.api.ask(+this.id(), q, this.xlang(), 'web'); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]); }
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
-    this.asking.set(false);
+    finally { this.asking.set(false); }
   }
   async askExternal(i: number) {
-    const q = this.msgs()[i - 1]; if (!q || q.role !== 'user') return;
-    this.err.set(''); this.asking.set(true);
-    try { const a = await this.api.askExternal(+this.id(), q.content); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]); }
+    const q = this.prevQuestion(i);
+    this.err.set('');
+    if (!q) { this.err.set('مش لاقي السؤال اللي الإجابة دي بتاعته. اكتب سؤالك في الخانة تحت وجرّب تاني.'); return; }
+    if (this.followUpBlocked()) return;
+    this.asking.set(true);
+    try { const a = await this.api.askExternal(+this.id(), q); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]); }
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
-    this.asking.set(false);
+    finally { this.asking.set(false); }
   }
   async del() { if (confirm('مسح المحاضرة نهائيًا؟')) { await this.api.remove(+this.id()); this.router.navigate(['/']); } }
 }
