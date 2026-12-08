@@ -206,7 +206,9 @@ def resolve(db: Session, task: str, env=None) -> AiProvider | None:
         top = ordered[0].priority
         pool = [r for r in ordered if r.priority == top]
         if len(pool) > 1:
-            pool.sort(key=lambda r: (today_usage(db, r.name[:30])[0], r.id))
+            # Weighted spread with no stored counter: a key is picked when its calls-today/weight is the lowest, so a key
+            # with weight 200 takes twice the requests of a key with weight 100.
+            pool.sort(key=lambda r: (today_usage(db, r.name[:30])[0] / max(1, getattr(r, "weight", 100) or 100), r.id))
             ordered = pool + [r for r in ordered if r not in pool]
     now = datetime.now(timezone.utc)
     built: list[AiProvider] = []
