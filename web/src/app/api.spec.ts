@@ -107,15 +107,24 @@ describe('Api', () => {
 
 describe('a raw server detail never reaches the student', () => {
   it('shows the Arabic line for an unknown 500 body and keeps the raw text in the console', async () => {
-    const { Api, FRIENDLY } = await import('./api');
+    const { Api, SERVER_DOWN } = await import('./api');
     const api = TestBed.inject(Api);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     vi.stubGlobal('fetch', reply(500, { detail: 'boom' }));
     const err = await api.lectures().catch((e: any) => e) as { message: string };
-    expect(err.message).toBe(FRIENDLY);
+    expect(err.message).toBe(SERVER_DOWN);
     expect(err.message).not.toContain('boom');
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('names the field when FastAPI answers a bad payload with an array', async () => {
+    const { Api, FRIENDLY } = await import('./api');
+    const api = TestBed.inject(Api);
+    vi.stubGlobal('fetch', reply(422, { detail: [{ loc: ['body', 'phone'], msg: 'field required', type: 'missing' }] }));
+    const err = await api.lectures().catch((e: any) => e) as { message: string };
+    expect(err.message).toContain('رقم الموبايل');
+    expect(err.message).not.toBe(FRIENDLY);
   });
 
   it('still shows the Arabic message the server sends for a known code', async () => {

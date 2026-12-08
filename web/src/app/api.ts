@@ -39,6 +39,32 @@ export const FRIENDLY = 'الخدمة مشغولة شوية دلوقتي. جرّ
 /** The API answers some refusals as a ready Arabic sentence instead of a code (signup validation, for one).
  *  Those are written for the student, so they are shown as they are; anything else unknown stays behind FRIENDLY. */
 export const ARABIC_TEXT = /[\u0600-\u06FF]/;
+/** A 5xx is our fault, not the student's, and the line he reads has to say so. */
+export const SERVER_DOWN = 'فيه مشكلة عندنا احنا مش عندك. جرّب تاني بعد شوية، ولو كمّلت كلّمنا وإحنا بنتابعها.';
+/** FastAPI answers a bad payload with an array of {loc, msg}: the student gets the field name, not a dead end. */
+export const FIELD_LABELS: Record<string, string> = {
+  name: 'الاسم', phone: 'رقم الموبايل', password: 'كلمة السر', new_password: 'كلمة السر الجديدة',
+  current_password: 'كلمة السر الحالية', code: 'الكود', faculty_id: 'الكلية', faculty_other: 'الكلية',
+  level: 'الفرقة', stage: 'المرحلة', title: 'العنوان', body: 'النص', days: 'عدد الأيام', mb: 'الحصة',
+};
+export function fieldMessage(d: unknown): string {
+  const first = Array.isArray(d) ? (d[0] as { loc?: unknown[] } | undefined) : undefined;
+  const last = first && Array.isArray(first.loc) ? String(first.loc[first.loc.length - 1] ?? '') : '';
+  const label = FIELD_LABELS[last] ?? '';
+  return label ? `البيانات مش مظبوطة: خانة «${label}» محتاجة مراجعة.` : 'البيانات اللي اتبعتت مش مظبوطة. راجع الخانات وجرب تاني.';
+}
+/** One place that turns any refusal body into the line a student reads. */
+export function shownMessage(status: number, d: unknown): string {
+  if (Array.isArray(d)) return fieldMessage(d);
+  const obj = d as { message?: unknown } | null;
+  if (obj && typeof obj === 'object' && typeof obj.message === 'string') return obj.message;
+  if (typeof d === 'string') {
+    if (MESSAGES[d]) return MESSAGES[d];
+    if (ARABIC_TEXT.test(d)) return d;
+  }
+  if (status >= 500) return SERVER_DOWN;
+  return FRIENDLY;
+}
 export const RETRY_DELAYS_MS = { v: [1500, 4000, 9000] };
 
 export class ApiError extends Error {
@@ -63,7 +89,7 @@ export class Api {
       const d = (r.data as { detail?: unknown } | null)?.detail as { code?: string; message?: string } | string | undefined;
       const code = typeof d === 'string' ? d : d?.code ?? (r.status === 0 ? 'network' : 'error');
       const retryable = r.status === 0 || r.status >= 500 || r.status === 429 || code === 'provider_error';
-      if (!retryable) throw new ApiError(r.status, code, (typeof d === 'object' && d?.message) || MESSAGES[code] || (ARABIC_TEXT.test(code) ? code : FRIENDLY));
+      if (!retryable) throw new ApiError(r.status, code, shownMessage(r.status, d));
       last = `${r.status || 'no response'} ${code}`;
     }
     void this.reportClientError(last.includes('no response') ? 'network' : 'upload_failed', `upload gave up after ${delays.length + 1} tries: ${last}`);
@@ -106,7 +132,7 @@ export class Api {
       // student: it goes to the console and the admin log, and the student sees the Arabic line for that code.
       const raw = typeof d === 'string' && !MESSAGES[d] ? d : '';
       if (raw) console.warn('[api]', r.status, method, url, raw);
-      const shown = (typeof d === 'object' && d?.message) || MESSAGES[code] || (ARABIC_TEXT.test(code) ? code : FRIENDLY);
+      const shown = shownMessage(r.status, d);
       throw new ApiError(r.status, code, shown);
     }
     return data as T;
