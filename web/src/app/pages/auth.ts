@@ -71,7 +71,11 @@ export class LoginPage {
     <form class="card" (ngSubmit)="go()">
       <h2>{{ 'حساب جديد' | t:'New account' }}</h2>
       <div class="field"><label for="n">{{ 'الاسم' | t:'Name' }}</label><input id="n" name="n" [(ngModel)]="f.name" autocomplete="name" required></div>
-      <div class="field"><label for="p">{{ 'رقم الموبايل' | t:'Mobile number' }}</label><input id="p" name="p" [(ngModel)]="f.phone" inputmode="tel" autocomplete="tel" dir="ltr" placeholder="01XXXXXXXXX" required></div>
+      <div class="field">
+        <label for="p">{{ 'رقم الموبايل (واتساب)' | t:'Mobile number (WhatsApp)' }}</label>
+        <input id="p" name="p" [(ngModel)]="f.phone" (ngModelChange)="onlyPhoneDigits($event)" inputmode="tel" autocomplete="tel" dir="ltr" placeholder="+201012345678" maxlength="16" required>
+        <p class="small muted">{{ 'حط رقم عليه واتساب. أرقام إنجليزي بس، ورقم مصري (+20 أو 01…).' | t:'Use a number that has WhatsApp on it. Latin digits only, and an Egyptian number (+20 or 01…).' }}</p>
+      </div>
       <div class="field"><label for="w">{{ 'كلمة السر (٨ حروف على الأقل)' | t:'Password (at least 8 characters)' }}</label><input id="w" name="w" type="password" [(ngModel)]="f.password" autocomplete="new-password" required></div>
       <div class="field"><label for="c">{{ 'الكلية' | t:'Faculty' }}</label>
         <select id="c" name="c" [(ngModel)]="f.faculty_id">@for (x of faculties(); track x.id) { <option [value]="x.id">{{ x.name | t:EN[x.id] }}</option> }</select></div>
@@ -95,6 +99,12 @@ export class SignupPage implements OnInit {
   levels = signal<number[]>([]);
   busy = signal(false); err = signal('');
   isOther() { return !!this.faculties().find(x => x.id === this.f.faculty_id)?.free_text; }
+  /** The field keeps digits and at most one leading +, so a letter can never reach the server from this form. The server
+   *  still decides whether the number is a real Egyptian mobile: this is only about not letting typos through. */
+  onlyPhoneDigits(v: string) {
+    const clean = (v || '').replace(/[^\d+]/g, '').replace(/(.)\+/g, '$1');
+    if (clean !== v) this.f.phone = clean;
+  }
   async ngOnInit() {
     const m = await this.api.meta();
     this.faculties.set(m.faculties); this.stages.set(m.stages); this.levels.set(m.levels);
