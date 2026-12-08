@@ -86,3 +86,30 @@ def test_truncated_or_empty_content_fails_closed_without_leaking_reasoning():
         with pytest.raises(ProviderError) as e:
             make(lambda req, b=body: httpx.Response(200, json=b)).generate("s", "p")
         assert "SECRET-THOUGHT" not in str(e.value)
+
+
+def test_a_budget_cut_escalates_to_a_bigger_budget_and_answers():
+    """A reasoning model can spend the whole output budget on hidden thinking. The adapter asks again with more room
+    instead of failing the student after the whole wait: the cut attempt is never parsed, only the finished one."""
+    import json as _json
+    budgets = []
+
+    def h(req):
+        budgets.append(_json.loads(req.content.decode())["max_tokens"])
+        if len(budgets) == 1:
+            return httpx.Response(200, json={"choices": [{"finish_reason": "length", "message": {"content": '{"summary": "نص نا'}}], "usage": {}})
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": '{"summary": "تام"}'}}],
+                                         "usage": {"prompt_tokens": 9, "completion_tokens": 40}})
+
+    r = make(h).generate("s", "p", json_mode=True)
+    assert budgets == [4000, 8000]                      # one escalation step, not an unbounded loop
+    assert r.text == '{"summary": "تام"}' and (r.tokens_in, r.tokens_out) == (9, 40)
+
+
+def test_a_cut_that_survives_every_budget_still_fails_closed():
+    def h(req):
+        return httpx.Response(200, json={"choices": [{"finish_reason": "length", "message": {"content": '{"sum'}}], "usage": {}})
+
+    with pytest.raises(ProviderError) as e:
+        make(h).generate("s", "p", json_mode=True)
+    assert str(e.value) == "truncated"
