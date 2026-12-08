@@ -98,9 +98,12 @@
 .field .hint{color:var(--ink2);font-size:var(--fs-1)}
 
 /* الشرائح والتبويبات */
-.chip{transition:background var(--dur-2) var(--ease),border-color var(--dur-2) var(--ease),color var(--dur-2) var(--ease)}
+/* الشرائح: لازم لون وخلفية صريحين، وإلا بتاخد خلفية المتصفح الرمادية والنص يختفي في الوضع الغامق */
+.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:var(--r-pill,99px);
+  padding:.28rem .8rem;min-height:36px;font:inherit;font-size:var(--fs-1);cursor:pointer;
+  transition:background var(--dur-2) var(--ease),border-color var(--dur-2) var(--ease),color var(--dur-2) var(--ease)}
 .chip:hover{border-color:var(--line-strong);color:var(--ink)}
-.chip.on{background:var(--teal);border-color:var(--teal);color:var(--btn-fg)}
+.chip.on,.chip[aria-pressed="true"]{background:var(--teal);border-color:var(--teal);color:var(--btn-fg)}
 .chip:disabled{opacity:var(--disabled-op);cursor:not-allowed}
 
 /* شريحة الاختيار بين خيارين (وردي/ليلي، نهار/ليل) */
@@ -161,6 +164,15 @@
 .sheet input,.sheet select,.sheet textarea{background:var(--paper-sheet);color:var(--paper-ink);border-color:color-mix(in srgb,var(--paper-ink) 22%,transparent)}
 .sheet .field label,.sheet label{color:var(--paper-ink)}
 .sheet ::placeholder{color:color-mix(in srgb,var(--paper-ink) 45%,transparent)}
+/* الوضع الداكن: الورقة فاتحة، فأي زرار أو نص جواها بياخد حبر الورقة مش ألوان الواجهة (وإلا يختفي) */
+:root[data-theme="dark"] .sheet .btn:not(.teal){color:var(--paper-ink);border-color:color-mix(in srgb,var(--paper-ink) 24%,transparent)}
+:root[data-theme="dark"] .sheet .btn:not(.teal):hover{background:color-mix(in srgb,var(--paper-ink) 8%,transparent)}
+:root[data-theme="dark"] .sheet .muted,
+:root[data-theme="dark"] .sheet .size,
+:root[data-theme="dark"] .sheet .field label,
+:root[data-theme="dark"] .sheet h3,
+:root[data-theme="dark"] .sheet input[type="file"]{color:var(--paper-ink)}
+:root[data-theme="dark"] .sheet .muted{opacity:.72}
 
 /* شريط أدوات المحرر: زرار ٤٤×٤٤، والأداة المختارة بتاخد لون البراند */
 .tools{display:flex;align-items:center;gap:var(--sp-1);flex-wrap:wrap}
