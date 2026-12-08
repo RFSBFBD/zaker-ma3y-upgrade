@@ -36,6 +36,8 @@ class User(Base):
     phone_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # new signup waiting for the admin to allow it or to hand over a WhatsApp code
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # student asked to delete: kept DELETED_RETENTION_DAYS, restorable by an admin, then erased
     signup_ip_hash: Mapped[str | None] = mapped_column(String(16), nullable=True)  # short salted-free hash of the signup IP; only used for the admin same-network signal
+    email: Mapped[str | None] = mapped_column(String(160), unique=True, nullable=True)  # optional and always stored lower-cased. The phone stays the login identity until the email/Google decision is taken
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # set only when the address was proved; NULL means "we never checked"
     created_at: Mapped[datetime] = _ts()
 
 
@@ -45,6 +47,25 @@ class SessionRow(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     csrf: Mapped[str] = mapped_column(String(64))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class OAuthIdentity(Base):
+    """A third-party sign-in (Google today) linked to one account.
+
+    Groundwork only: no sign-in path reads this table yet, so nothing changes for a student until the email/Google
+    decision is taken. One row per provider account, never one row per login: the pair (provider, subject) is unique,
+    so the same Google account cannot point at two students. Deleting the student deletes their links.
+    """
+    __tablename__ = "oauth_identities"
+    __table_args__ = (UniqueConstraint("provider", "subject", name="uq_oauth_provider_subject"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(20))                       # google
+    subject: Mapped[str] = mapped_column(String(120))                      # the provider's own stable id (Google "sub"), never the email
+    email: Mapped[str | None] = mapped_column(String(160), nullable=True)  # what the provider reported, lower-cased; may change at the provider
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # the provider said it verified this address
+    created_at: Mapped[datetime] = _ts()
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Subject(Base):

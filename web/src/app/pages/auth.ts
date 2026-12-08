@@ -118,7 +118,7 @@ export class SignupPage implements OnInit {
     <section class="hero">
       <nb-logo [size]="56" />
       <h1>{{ 'استرجاع كلمة السر' | t:'Recover your password' }}</h1>
-      <p class="muted">{{ 'كلّم الدعم واطلب كود استرجاع. الأدمن بيديك كود من 8 أرقام صالح لساعة واحدة ويتستخدم مرة واحدة. اكتب الكود هنا واختار كلمة سر جديدة.' | t:'Contact support and ask for a recovery code. The admin gives you an 8-digit code, valid for one hour and usable once. Enter it here and choose a new password.' }}</p>
+      <p class="muted">{{ 'كلّم الدعم واطلب كود استرجاع. الأدمن بيديك كود من 8 أرقام صالح لـ30 دقيقة ويتستخدم مرة واحدة. اكتب الكود هنا واختار كلمة سر جديدة.' | t:'Contact support and ask for a recovery code. The admin gives you an 8-digit code, valid for 30 minutes and usable once. Enter it here and choose a new password.' }}</p>
     </section>
     <form class="card" (ngSubmit)="go()">
       <h2>{{ 'كلمة سر جديدة' | t:'New password' }}</h2>
