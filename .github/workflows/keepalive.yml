@@ -1,0 +1,42 @@
+# Keeps the free Render web service awake: it spins down after 15 idle minutes and then the first student request pays a
+# 50s+ cold start. One ping every 10 minutes is enough to keep it warm.
+#
+# IMPORTANT: GitHub only fires a `schedule` trigger on the repository's DEFAULT branch. This file does nothing while it
+# lives on a feature branch; it starts working once it is on `main`.
+#
+# Cost: an always-warm free instance runs ~730 hours a month, and the free plan includes 750 instance-hours per month
+# across all free services in the workspace. That leaves about 20 hours of headroom.
+name: keepalive
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping /api/health and print how long it took
+        run: |
+          url="https://nibras-api-thpw.onrender.com/api/health"
+          for i in 1 2; do
+            out=$(curl -sS -o /tmp/health.json -w '%{http_code} %{time_total}' --max-time 110 "$url" || echo '000 0')
+            code=${out%% *}; secs=${out##* }
+            echo "try $i: http=$code time=${secs}s body=$(head -c 200 /tmp/health.json)"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 15
+          done
+          echo "the service did not answer with 200"; exit 1
+
+      - name: Run any waiting job now
+        # A job the inline path missed (an API restart, an unwritable wake file) starts here within ten minutes
+        # instead of waiting for the worker's 15-minute poll. Skipped while NIBRAS_INTERNAL_KEY is not set.
+        env:
+          KEY: ${{ secrets.NIBRAS_INTERNAL_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "NIBRAS_INTERNAL_KEY is not set: skipping"; exit 0; fi
+          out=$(curl -sS -o /tmp/tick.json -w '%{http_code} %{time_total}' --max-time 110 \
+                -X POST -H "X-Internal-Key: $KEY" https://nibras-api-thpw.onrender.com/api/internal/tick || echo '000 0')
+          echo "tick: http=${out%% *} time=${out##* } body=$(head -c 200 /tmp/tick.json)"
+          case "${out%% *}" in 200|503) exit 0;; *) exit 1;; esac
