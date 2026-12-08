@@ -31,23 +31,28 @@ class SignupInput:
 
 def signup(db: Session, i: SignupInput) -> User:
     name = i.name.strip()
+    # Every field problem is collected and reported together, so the form can show them all in one go instead of making
+    # the student fix one thing, resubmit, and discover the next.
+    errors: list[str] = []
     if not 2 <= len(name) <= 80:
-        raise SignupError("الاسم مطلوب")
+        errors.append("الاسم مطلوب")
     phone = normalize_phone(i.phone)
     if not phone:
-        raise SignupError("رقم التليفون مش صحيح (موبايل مصري)")
+        errors.append("رقم التليفون مش صحيح (موبايل مصري)")
     if (p := password_problem(i.password)):
-        raise SignupError(p)
+        errors.append(p)
     f = FACULTIES.get(i.faculty_id)
     if not f:
-        raise SignupError("اختار الكلية")
+        errors.append("اختار الكلية")
     other = (i.faculty_other or "").strip()[:80] or None
-    if f.free_text_name and not other:
-        raise SignupError("اكتب اسم الكلية")
+    if f and f.free_text_name and not other:
+        errors.append("اكتب اسم الكلية")
     if i.level not in LEVELS:
-        raise SignupError("اختار الفرقة")
+        errors.append("اختار الفرقة")
     if i.stage not in STAGES:
-        raise SignupError("اختار المرحلة")
+        errors.append("اختار المرحلة")
+    if errors:
+        raise SignupError("\n".join(errors))
     tomb = db.scalar(select(User).where(User.phone == tombstone_key(phone), User.role == "deleted"))
     user = User(name=name, phone=phone, password_hash=hash_password(i.password), faculty_id=i.faculty_id,
                 faculty_other=other if f.free_text_name else None, level=i.level, stage=i.stage)

@@ -189,6 +189,10 @@ def resolve(db: Session, task: str, env=None) -> AiProvider | None:
     from ..core.settings_store import get_setting
     if f"ai_off_{task}" in DEFAULT_SETTINGS and get_setting(db, f"ai_off_{task}") == "1":
         return None   # this service is switched off by the admin: the student sees the normal "AI not connected" state
+    if get_setting(db, "ai_enabled") != "1":
+        # The admin's emergency stop. Returning None here is what makes /api/me report capabilities.ai = false, so the
+        # student's AI controls close immediately instead of offering a button that then fails.
+        return None
     rows = list(db.scalars(select(AiProviderRow).where(AiProviderRow.enabled.is_(True), AiProviderRow.role != "none")
                            .order_by(AiProviderRow.priority, AiProviderRow.id)))
     if not rows:

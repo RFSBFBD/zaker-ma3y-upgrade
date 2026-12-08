@@ -159,7 +159,7 @@ import { MySubjects } from './my-subjects';
         <section class="card">
           <h3>{{ 'المساحة' | t:'Storage' }}</h3>
           <div class="bar" role="progressbar" aria-label="المساحة المستخدمة" [attr.aria-valuenow]="pct()" aria-valuemin="0" aria-valuemax="100"><i [style.width.%]="pct()"></i></div>
-          <p class="small" style="margin:.4rem 0 0">{{ mbv(m.storage.derived_bytes) }} {{ 'من' | t:'of' }} {{ mbv(m.storage.quota_bytes) }} · <b id="remain">{{ 'المتبقي' | t:'Remaining' }}: {{ mbv(max0(m.storage.quota_bytes - m.storage.derived_bytes)) }}</b></p>
+          <p class="small" style="margin:.4rem 0 0">{{ mbv(m.storage.derived_bytes) }} {{ 'من' | t:'of' }} {{ mbv(m.storage.quota_bytes) }} · <b id="remain">{{ 'المتبقي' | t:'Remaining' }}: {{ mbv(max0(m.storage.quota_bytes - m.storage.derived_bytes - (m.storage.temp_bytes ?? 0))) }}</b></p>
           @if (pct() >= 80) {
             <p class="small" role="alert" id="quota-warn" style="margin:.4rem 0 0;color:var(--bad,#a40)">{{ pct() >= 100 ? ('المساحة امتلأت. امسح حاجة قديمة أو اطلب زيادة.' | t:'Storage is full. Delete something old or ask for more.') : ('قربت تخلّص مساحتك (80% أو أكتر).' | t:'You have used 80% or more of your storage.') }}</p>
             @if (quotaReq() === 'pending') { <p class="small muted" id="quota-pending">{{ 'طلبك وصل للإدارة وهيتراجع.' | t:'Your request reached the admin and will be reviewed.' }}</p> }

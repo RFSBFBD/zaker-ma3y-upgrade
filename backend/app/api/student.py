@@ -19,6 +19,9 @@ from .deps import current_user, get_db
 
 router = APIRouter(prefix="/api")
 
+UPLOAD_EXT = {"mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "weba", "webm", "mp4", "m4v", "mov", "mkv",
+              "pdf", "txt", "md", "srt", "vtt", "rtf"}
+
 ERROR_AR = {
     "locked": "الحساب مقفول. كلم الإدارة على واتساب عشان يتفتح.",
     "subject_limit": "التجربة بتسمح بمادة واحدة بس.",
@@ -142,6 +145,12 @@ async def upload(request: Request, subject_id: int = Form(...), title: str = For
     if not rate_limit(db, f"upload:{user.id}", 20, 3600):
         db.commit()
         raise HTTPException(429, "rate_limited")
+    # A file whose extension is not on the list is refused before anything is stored or recorded: sniffing alone classified
+    # an .exe as "text" (no null bytes in the first 4 KB), so it was accepted and then failed later with a confusing reason.
+    name = (file.filename or "").strip()
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if ext and ext not in UPLOAD_EXT:
+        raise HTTPException(422, {"code": "unsupported_type", "message": ERROR_AR["unsupported_type"]})
     limit = int(get_num(db, "max_upload_mb") * storage.MB)
     sp = await storage.spool_upload(file, limit)        # streamed to disk in 1 MB pieces, never the whole file in RAM
     try:
