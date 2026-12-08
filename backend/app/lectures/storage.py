@@ -52,7 +52,11 @@ def usage(db: Session, user_id: int) -> dict[str, int]:
     # Notebook documents are derived content too: a soft-deleted notebook stops counting.
     books = db.execute(select(func.coalesce(func.sum(Notebook.doc_bytes), 0)).where(
         Notebook.owner_id == user_id, Notebook.deleted_at.is_(None))).scalar_one()
-    return {"derived_bytes": int(derived) + int(notes) + int(imgs) + int(exams) + int(books), "temp_bytes": int(temp)}
+    from ..models import Asset
+    assets = db.execute(select(func.coalesce(func.sum(Asset.byte_size), 0)).where(
+        Asset.owner_id == user_id, Asset.deleted_at.is_(None))).scalar_one()
+    return {"derived_bytes": int(derived) + int(notes) + int(imgs) + int(exams) + int(books) + int(assets),
+            "temp_bytes": int(temp)}
 
 
 def lock_user(db: Session, user_id: int) -> None:

@@ -47,6 +47,7 @@
       <button type="button" [class.on]="tool() === 'eraser'" (click)="setTool('eraser')" [title]="'ممحاة · E' | t:'Eraser · E'">⌫</button>
       <button type="button" [class.on]="tool() === 'text'" (click)="setTool('text')" [title]="'نص · T' | t:'Text · T'">T</button>
       <button type="button" [class.on]="tool() === 'sticky'" (click)="setTool('sticky')" [title]="'ستيكي · S' | t:'Sticky · S'">▤</button>
+      <button type="button" [class.on]="pickerOpen()" (click)="openPicker()" [title]="'صورة' | t:'Image'">🖼</button>
       <button type="button" [class.on]="tool() === 'arrow'" (click)="setTool('arrow')" [title]="'سهم · A' | t:'Arrow · A'">↗</button>
       <button type="button" [class.on]="tool() === 'line'" (click)="setTool('line')" [title]="'خط · L' | t:'Line · L'">╱</button>
       <button type="button" [class.on]="tool() === 'rect'" (click)="setTool('rect')" [title]="'مستطيل · R' | t:'Rectangle · R'">▭</button>
@@ -119,6 +120,13 @@
                   <rect [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w" [attr.height]="rectOf(el).h"
                         rx="6" fill="none" [attr.stroke]="el.content.color || '#1B1B1F'" [attr.stroke-width]="el.content.width || 2" />
                 }
+              }
+              @case ('image') {
+                <image [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w"
+                       [attr.height]="rectOf(el).h" [attr.href]="assetUrl(el.content.asset_id ?? 0)"
+                       preserveAspectRatio="xMidYMid meet" />
+                <rect [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w"
+                      [attr.height]="rectOf(el).h" fill="none" stroke="#D9D2C6" stroke-width="1" rx="4" />
               }
               @case ('text') {
                 <rect [attr.x]="hitRect(el).x" [attr.y]="hitRect(el).y" [attr.width]="hitRect(el).w"
@@ -194,6 +202,29 @@
           }
         }
       </svg>
+      @if (pickerOpen()) {
+        <div class="nbx-picker">
+          <div class="nbx-picker-head">
+            <b>{{ 'الصور' | t:'Images' }}</b>
+            <button type="button" class="nbx-primary" (click)="pickFile()">{{ 'ارفع صورة' | t:'Upload' }}</button>
+            <button type="button" (click)="pickerOpen.set(false)" aria-label="close">✕</button>
+          </div>
+          @if (uploading()) { <p class="nbx-muted">{{ 'بنرفع الصورة…' | t:'Uploading…' }}</p> }
+          @if (!assets().length && !uploading()) {
+            <p class="nbx-muted">{{ 'مفيش صور بعد. ارفع صورة وتقدر تحطها في أي مكان.' | t:'No images yet. Upload one and place it anywhere.' }}</p>
+          }
+          <div class="nbx-picker-grid">
+            @for (a of assets(); track a.id) {
+              <button type="button" class="nbx-thumb" (click)="insertAsset(a)"
+                      [title]="'#' + a.id + ' · ' + a.mime + ' · ' + a.byte_size + 'B'">
+                <img [src]="assetUrl(a.id)" [alt]="'asset ' + a.id" loading="lazy" />
+                <span>#{{ a.id }}</span>
+              </button>
+            }
+          </div>
+        </div>
+      }
+      <input #file type="file" accept="image/png,image/jpeg,image/webp" hidden (change)="onFile($event)" />
       <div class="nbx-foot no-print">
         <span>{{ 'عجلة الماوس = زوم · مسافة + سحب = تحريك · Ctrl+Z تراجع · Delete مسح' | t:'Wheel = zoom · Space+drag = pan · Ctrl+Z undo · Delete removes' }}</span>
       </div>
@@ -207,6 +238,9 @@
         <div class="nbx-row"><span>Y</span><b>{{ (el.geometry.y * 100).toFixed(1) }}%</b></div>
         <div class="nbx-row"><span>{{ 'عرض' | t:'W' }}</span><b>{{ (el.geometry.w * 100).toFixed(1) }}%</b></div>
         <div class="nbx-row"><span>{{ 'طول' | t:'H' }}</span><b>{{ (el.geometry.h * 100).toFixed(1) }}%</b></div>
+        @if (el.type === 'image') {
+          <div class="nbx-row"><span>{{ 'الأصل' | t:'Asset' }}</span><b>#{{ el.content.asset_id }} · v{{ el.content.asset_version }}</b></div>
+        }
         <label class="nbx-row">
           <span>{{ 'دوران' | t:'Rotation' }}</span>
           <input type="range" min="0" max="359" [value]="el.geometry.rotation || 0" (change)="setRotation(+$any($event.target).value)" />

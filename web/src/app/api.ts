@@ -271,6 +271,18 @@ export class Api {
     return this.call<NbCard>('POST', `/api/notebooks/${id}/restore`, { version, base_version: baseVersion, request_id: crypto.randomUUID() });
   }
   deleteNotebook(id: number) { return this.call<void>('DELETE', `/api/notebooks/${id}`); }
+
+  // ---- assets: bytes behind the boundary, the document only stores id + version + checksum ----
+  uploadAsset(file: File) {
+    const fd = new FormData();
+    fd.append('file', file, file.name);
+    return this.sendForm<NbAsset>('/api/assets', fd);
+  }
+  assets() { return this.call<{ items: NbAsset[]; count: number }>('GET', '/api/assets'); }
+  assetMeta(id: number) { return this.call<NbAsset>('GET', `/api/assets/${id}/meta`); }
+  deleteAsset(id: number) { return this.call<void>('DELETE', `/api/assets/${id}`); }
+  /** Same-origin, cookie-authenticated: an <image> in the board can point straight at it. */
+  assetUrl(id: number) { return `/api/assets/${id}`; }
   deleteNoteImage(id: number, imageId: number) { return this.call('DELETE', `/api/notes/${id}/images/${imageId}`); }
   adminForm<T>(path: string, form: FormData) { return this.call<T>('POST', '/api/admin' + path, undefined, form); }
   admin<T>(method: string, path: string, body?: unknown) { return this.call<T>(method, '/api/admin' + path, body); }
@@ -360,7 +372,7 @@ export interface NbStyle {
   color?: string; background?: string; opacity?: number; stroke_dash?: 'solid' | 'dashed' | 'dotted';
   font_style?: 'normal' | 'italic'; underline?: boolean; strike?: boolean; line_height?: number; dir?: 'auto' | 'rtl' | 'ltr';
 }
-export interface NbRef { kind: 'library_asset' | 'note_image' | 'lecture' | 'medical_source'; id: number; version?: number | null }
+export interface NbRef { kind: 'library_asset' | 'note_image' | 'lecture' | 'medical_source' | 'upload'; id: number; version?: number | null }
 export interface NbElement {
   id: string; type: NbElementType; geometry: NbGeometry; z: number; locked?: boolean; group_id?: string | null;
   content: NbContent; style?: NbStyle; refs?: NbRef[]; created_at?: string; updated_at?: string; owner_id?: number | null;
@@ -369,6 +381,10 @@ export interface NbPage { size: string; width_pt: number; height_pt: number; bac
 export interface NbDocument {
   schema: string; schema_version: number; mode: 'canvas' | 'page'; page?: NbPage | null;
   elements: NbElement[]; assets?: { kind: string; id: number; version: number }[]; meta?: Record<string, string | number | boolean>;
+}
+export interface NbAsset {
+  id: number; kind: 'image' | 'model3d'; mime: string; byte_size: number; sha256: string; version: number;
+  width: number | null; height: number | null; created_at: string; url: string;
 }
 export interface NbCard {
   id: number; title: string; subject_id: number | null; lecture_id: number | null; mode: string; version: number; schema_version: number;

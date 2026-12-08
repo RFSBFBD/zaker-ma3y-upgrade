@@ -61,7 +61,7 @@ _STROKED = {"stroke", "highlighter", "arrow", "line"}
 _IMAGED = {"image", "sticker"}
 _MODELLED = {"model3d", "model_scene"}
 
-RefKind = Literal["library_asset", "note_image", "lecture", "medical_source"]
+RefKind = Literal["library_asset", "note_image", "lecture", "medical_source", "upload"]
 
 
 class SchemaError(ValueError):
@@ -240,7 +240,7 @@ class Element(BaseModel):
                 raise ValueError("width_required")
         if self.type == "shape" and c.color is None:
             raise ValueError("color_required")
-        if self.type in _IMAGED and not [r for r in self.refs if r.kind in ("library_asset", "note_image")]:
+        if self.type in _IMAGED and not [r for r in self.refs if r.kind in ("library_asset", "note_image", "upload")]:
             raise ValueError("image_ref_required")
         if self.type in _MODELLED:
             if c.asset_id is None or c.asset_version is None:
@@ -265,7 +265,7 @@ class AssetRef(BaseModel):
     """A declared asset reference for the whole document (used by the asset/AI layers)."""
 
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["library_asset", "note_image"] = "library_asset"
+    kind: Literal["library_asset", "note_image", "upload"] = "library_asset"
     id: int = Field(ge=1, le=MAX_ASSET_ID)
     version: int = Field(default=1, ge=1, le=1_000_000)
 
@@ -393,7 +393,8 @@ def document_stats(doc: NotebookDocument) -> tuple[int, int]:
 
 def asset_refs(doc: NotebookDocument) -> dict[str, set[int]]:
     """Every library asset / note image / lecture the document points at, by kind."""
-    out: dict[str, set[int]] = {"library_asset": set(), "note_image": set(), "lecture": set(), "medical_source": set()}
+    out: dict[str, set[int]] = {"library_asset": set(), "note_image": set(), "lecture": set(),
+                               "medical_source": set(), "upload": set()}
     for a in doc.assets:
         out[a.kind].add(a.id)
     for e in doc.elements:
@@ -401,6 +402,9 @@ def asset_refs(doc: NotebookDocument) -> dict[str, set[int]]:
             out[r.kind].add(r.id)
         if e.type in _MODELLED and e.content.asset_id:
             out["library_asset"].add(e.content.asset_id)
+        # An element that pins one of the student's own uploads declares it with an `upload` ref.
+        if e.content.asset_id and any(r.kind == "upload" for r in e.refs):
+            out["upload"].add(e.content.asset_id)
     return out
 
 

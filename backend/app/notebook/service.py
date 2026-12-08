@@ -27,7 +27,7 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from ..lectures import storage
-from ..models import Lecture, LibraryItem, MedicalSource, NoteImage, Notebook, NotebookVersion, Subject, User
+from ..models import Asset, Lecture, LibraryItem, MedicalSource, NoteImage, Notebook, NotebookVersion, Subject, User
 from .schema import (
     SCHEMA_VERSION,
     NotebookDocument,
@@ -90,6 +90,13 @@ def _check_refs(db: Session, user: User, doc: NotebookDocument) -> None:
         if missing:
             raise NotebookError(422, "asset_not_visible", f"library asset not available to this student: {missing[:5]}")
 
+    # A library asset has exactly one version today, so a pin the server cannot verify is still refused
+    # rather than stored as a number nothing honours. Uploaded assets below get a real version check.
+    for e in doc.elements:
+        if (e.content.asset_version is not None and e.content.asset_version != 1
+                and e.content.asset_id in refs["library_asset"]):
+            raise NotebookError(422, "asset_version_unknown", f"{e.id}: library assets have a single version")
+
     if refs["note_image"]:
         owned = set(db.scalars(select(NoteImage.id).where(NoteImage.id.in_(refs["note_image"]), NoteImage.user_id == user.id)).all())
         missing = sorted(refs["note_image"] - owned)
@@ -102,6 +109,13 @@ def _check_refs(db: Session, user: User, doc: NotebookDocument) -> None:
         if missing:
             raise NotebookError(422, "lecture_not_found", f"lecture not owned by this student: {missing[:5]}")
 
+    if refs["upload"]:
+        owned = set(db.scalars(select(Asset.id).where(
+            Asset.id.in_(refs["upload"]), Asset.owner_id == user.id, Asset.deleted_at.is_(None))).all())
+        missing = sorted(refs["upload"] - owned)
+        if missing:
+            raise NotebookError(422, "asset_not_found", f"asset not available to this student: {missing[:5]}")
+
     if refs["medical_source"]:
         published = set(db.scalars(select(MedicalSource.id).where(
             MedicalSource.id.in_(refs["medical_source"]), MedicalSource.status == "published")).all())
@@ -109,11 +123,22 @@ def _check_refs(db: Session, user: User, doc: NotebookDocument) -> None:
         if missing:
             raise NotebookError(422, "source_not_published", f"reference not published: {missing[:5]}")
 
-    # Asset versioning arrives with the asset pipeline. Until then the server can only verify one
-    # version, so it refuses a pin it cannot check instead of storing a number it does not honour.
-    for e in doc.elements:
-        if e.content.asset_version is not None and e.content.asset_version != 1:
-            raise NotebookError(422, "asset_version_unknown", f"{e.id}: only asset version 1 can be verified today")
+    # Uploaded assets: every element that points at one must point at the student's own live asset, and a
+    # pinned version must be the version the server actually holds. A stale pin is refused rather than stored.
+    upload_els = [e for e in doc.elements
+                  if e.content.asset_id and any(r.kind == "upload" for r in e.refs)]
+    ids = {e.content.asset_id for e in upload_els}
+    if ids:
+        rows = db.execute(select(Asset.id, Asset.version).where(
+            Asset.id.in_(ids), Asset.owner_id == user.id, Asset.deleted_at.is_(None))).all()
+        live = {r.id: r.version for r in rows}
+        missing = sorted(i for i in ids if i not in live)
+        if missing:
+            raise NotebookError(422, "asset_not_found", f"asset not available to this student: {missing[:5]}")
+        for e in upload_els:
+            if e.content.asset_version is not None and e.content.asset_version != live[e.content.asset_id]:
+                raise NotebookError(409, "asset_version_stale",
+                                    f"{e.id}: asset {e.content.asset_id} is at version {live[e.content.asset_id]}")
 
 
 def _card(nb: Notebook, *, with_document: bool = False) -> dict[str, Any]:

@@ -659,3 +659,27 @@ class NotebookVersion(Base):
     request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = _ts()
+
+
+class Asset(Base):
+    """One uploaded file behind the asset boundary.
+
+    The bytes live in the asset store (local disk today, an object store later); this row keeps the identity
+    the document points at: id, version and checksum. A notebook element stores `asset_id` + `asset_version`,
+    so a document stays small and a later asset revision cannot silently change an old drawing.
+    """
+    __tablename__ = "assets"
+    __table_args__ = (UniqueConstraint("owner_id", "sha256", name="uq_assets_owner_sha"),
+                      UniqueConstraint("storage_key", name="uq_assets_storage_key"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(12), default="image")        # image | model3d
+    mime: Mapped[str] = mapped_column(String(60), default="application/octet-stream")
+    byte_size: Mapped[int] = mapped_column(Integer, default=0)
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    storage_key: Mapped[str] = mapped_column(String(200))
+    width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = _ts()
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

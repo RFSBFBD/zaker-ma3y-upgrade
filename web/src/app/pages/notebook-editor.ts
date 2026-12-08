@@ -1,6 +1,6 @@
 import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { Api, ApiError, NbCard, NbDocument, NbElement, NbElementType, NbStyle } from '../api';
+import { Api, ApiError, NbAsset, NbCard, NbDocument, NbElement, NbElementType, NbStyle } from '../api';
 import { HIGHLIGHTERS, MARKERS, PAPER, PEN_WIDTHS, PENS } from '../ds-tokens';
 import { T } from '../i18n';
 
@@ -41,6 +41,7 @@ export class NotebookEditor implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
 
   @ViewChild('stage') stage?: ElementRef<SVGSVGElement>;
+  @ViewChild('file') fileInput?: ElementRef<HTMLInputElement>;
 
   readonly id = signal(0);
   readonly title = signal('');
@@ -61,6 +62,9 @@ export class NotebookEditor implements OnInit, OnDestroy {
   readonly marquee = signal<{ x: number; y: number; w: number; h: number } | null>(null);
   readonly stash = signal<{ at: number } | null>(null);
   readonly histLen = signal(0);
+  readonly assets = signal<NbAsset[]>([]);
+  readonly pickerOpen = signal(false);
+  readonly uploading = signal(false);
   readonly futureLen = signal(0);
 
   readonly pens = PENS;
@@ -934,4 +938,66 @@ export class NotebookEditor implements OnInit, OnDestroy {
   toggleStrike() { this.stylePatch({ strike: !this.single()?.style?.strike }); }
   setAlign(a: 'start' | 'center' | 'end') { this.stylePatch({ align: a }); }
   setFontSize(n: number) { if (Number.isFinite(n) && n >= 8 && n <= 200) this.stylePatch({ font_size: n }); }
+
+  // ---------------------------------------------------------------- assets
+
+  openPicker() {
+    const next = !this.pickerOpen();
+    this.pickerOpen.set(next);
+    if (next) void this.refreshAssets();
+  }
+
+  private async refreshAssets() {
+    try {
+      const r = await this.api.assets();
+      this.assets.set(r.items);
+    } catch (e) {
+      this.error.set(this.msg(e));
+    }
+  }
+
+  assetUrl(id: number) { return this.api.assetUrl(id); }
+
+  pickFile() { this.fileInput?.nativeElement.click(); }
+
+  async onFile(ev: Event) {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    this.uploading.set(true);
+    this.error.set('');
+    try {
+      const a = await this.api.uploadAsset(file);
+      this.insertAsset(a);
+      await this.refreshAssets();
+      this.pickerOpen.set(false);
+    } catch (e) {
+      this.error.set(e instanceof ApiError && e.status === 413
+        ? 'الصورة كبيرة. الحد ٨ ميجا للصورة.'
+        : this.msg(e));
+    } finally {
+      this.uploading.set(false);
+    }
+  }
+
+  /** An image element is placed at its real aspect ratio, pinned to the asset's id and version. */
+  insertAsset(a: NbAsset) {
+    const H = this.H();
+    const w = 0.34;
+    const aspect = a.width && a.height ? a.height / a.width : 0.75;
+    const h = Math.min(0.9, (w * W * aspect) / H);
+    const x = this.clamp01((this.view().x + this.view().w / 2) / W - w / 2);
+    const y = this.clamp01((this.view().y + this.view().h / 2) / H - h / 2);
+    const el: NbElement = {
+      id: this.uid(), type: 'image', geometry: { x, y, w, h },
+      content: { asset_id: a.id, asset_version: a.version },
+      style: {}, z: this.nextZ(), locked: false,
+      refs: [{ kind: 'upload', id: a.id, version: a.version }],
+    };
+    this.elements.update(list => [...list, el]);
+    this.pushOp('add', [], [el]);
+    this.tool.set('select');
+    this.sel.set([el.id]);
+  }
 }

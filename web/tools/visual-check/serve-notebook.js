@@ -1,5 +1,7 @@
-// Mock API for the notebook editor screenshots. Serves the built app and answers /api/notebooks.
-const http = require('http'), fs = require('fs'), path = require('path');
+// Mock API for the notebook editor screenshots: serves the built app and answers /api/notebooks + /api/assets.
+// The upload path really parses the multipart body, hashes the bytes and reads the PNG header, so the editor is
+// exercised the same way it will be against the real backend (which has its own tests).
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const ROOT = path.resolve(__dirname, '../../dist/web/browser');
 const PORT = 4322;
 
@@ -11,6 +13,8 @@ let version = 3;
 let document = { schema: 'nibras.notebook/v1', schema_version: 1, mode: 'canvas', page: null, elements: [], assets: [], meta: {} };
 let lastPut = null;
 let puts = 0;
+const assets = [];       // { id, bytes, mime, sha256, width, height, version }
+let assetSeq = 0;
 
 const card = () => ({
   id: 1, title: 'فارما — الجهاز القلبي', subject_id: 4, lecture_id: null, mode: document.mode, version,
@@ -19,17 +23,83 @@ const card = () => ({
   document,
 });
 
+const assetCard = a => ({
+  id: a.id, kind: a.mime === 'model/gltf-binary' ? 'model3d' : 'image', mime: a.mime, byte_size: a.bytes.length,
+  sha256: a.sha256, version: a.version, width: a.width, height: a.height, created_at: new Date().toISOString(),
+  url: '/api/assets/' + a.id,
+});
+
+function sniff(buf) {
+  if (buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.slice(0, 4).toString() === 'RIFF' && buf.slice(8, 12).toString() === 'WEBP') return 'image/webp';
+  if (buf.slice(0, 4).toString() === 'glTF') return 'model/gltf-binary';
+  return null;
+}
+
+function pngSize(buf) {
+  if (buf.length < 24) return [null, null];
+  return [buf.readUInt32BE(16), buf.readUInt32BE(20)];
+}
+
+function multipart(body, boundary) {
+  const sep = Buffer.from('--' + boundary);
+  const out = [];
+  let i = body.indexOf(sep);
+  while (i !== -1) {
+    const next = body.indexOf(sep, i + sep.length);
+    if (next === -1) break;
+    const chunk = body.slice(i + sep.length + 2, next - 2);
+    const hEnd = chunk.indexOf('\r\n\r\n');
+    if (hEnd > -1) {
+      const headers = chunk.slice(0, hEnd).toString();
+      if (/filename="/.test(headers)) out.push(chunk.slice(hEnd + 4));
+    }
+    i = next;
+  }
+  return out;
+}
+
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   const p = decodeURIComponent(u.pathname);
   const json = (o, c = 200) => { res.writeHead(c, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(o)); };
-  let raw = '';
-  req.on('data', d => { raw += d; });
+  const chunks = [];
+  req.on('data', d => chunks.push(d));
   req.on('end', () => {
+    const raw = Buffer.concat(chunks);
+
     if (p === '/api/me') return json(ME);
+
+    if (p === '/api/assets' && req.method === 'POST') {
+      const ct = req.headers['content-type'] || '';
+      const m = /boundary=(.+)$/.exec(ct);
+      const files = m ? multipart(raw, m[1].trim()) : [];
+      const bytes = files[0];
+      if (!bytes) return json({ detail: { code: 'empty_file' } }, 422);
+      const mime = sniff(bytes);
+      if (!mime) return json({ detail: { code: 'unsupported_asset' } }, 415);
+      const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+      const existing = assets.find(a => a.sha256 === sha256);
+      if (existing) return json(assetCard(existing), 201);
+      const [w, h] = mime === 'image/png' ? pngSize(bytes) : [null, null];
+      const a = { id: ++assetSeq, bytes, mime, sha256, width: w, height: h, version: 1 };
+      assets.push(a);
+      return json(assetCard(a), 201);
+    }
+    if (p === '/api/assets' && req.method === 'GET') return json({ items: assets.map(assetCard), count: assets.length });
+    const am = /^\/api\/assets\/(\d+)(\/meta)?$/.exec(p);
+    if (am) {
+      const a = assets.find(x => x.id === Number(am[1]));
+      if (!a) return json({ detail: { code: 'asset_not_found' } }, 404);
+      if (am[2]) return json(assetCard(a));
+      res.writeHead(200, { 'content-type': a.mime, etag: '"' + a.sha256 + '"', 'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+      return res.end(a.bytes);
+    }
+
     if (p === '/api/notebooks/1' && req.method === 'GET') return json(card());
     if (p === '/api/notebooks/1' && req.method === 'PUT') {
-      const body = JSON.parse(raw || '{}');
+      const body = JSON.parse(raw.toString() || '{}');
       lastPut = body; puts++;
       if (body.base_version !== version) {
         return json({ detail: { code: 'version_conflict', message: 'stale', current_version: version, document } }, 409);
@@ -38,14 +108,22 @@ http.createServer((req, res) => {
       version++;
       return json(card());
     }
-    if (p === '/api/notebooks/1/versions' && req.method === 'GET') return json({ items: [{ version, doc_bytes: 10, element_count: document.elements.length, request_id: lastPut?.request_id || null, created_at: new Date().toISOString(), created_by: 1 }] });
-    if (p === '/api/notebooks' && req.method === 'POST') { document = { schema: 'nibras.notebook/v1', schema_version: 1, mode: 'canvas', page: null, elements: [], assets: [], meta: {} }; version = 1; return json(card(), 201); }
+    if (p === '/api/notebooks/1/versions' && req.method === 'GET') return json({ items: [{ version, doc_bytes: 10, element_count: document.elements.length, request_id: lastPut && lastPut.request_id, created_at: new Date().toISOString(), created_by: 1 }] });
+    if (p === '/api/notebooks' && req.method === 'POST') {
+      document = { schema: 'nibras.notebook/v1', schema_version: 1, mode: 'canvas', page: null, elements: [], assets: [], meta: {} };
+      version = 1;
+      return json(card(), 201);
+    }
     if (p === '/api/notebooks' && req.method === 'GET') return json({ items: [card()], next_cursor: null });
     if (p === '/api/__last-put') return json({ puts, version, lastPut });
     if (p.startsWith('/api/')) return json({ ok: true });
+
     const f = path.join(ROOT, p === '/' ? 'index.html' : p);
     const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.html': 'text/html', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
-    if (fs.existsSync(f) && fs.statSync(f).isFile()) { res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }); return fs.createReadStream(f).pipe(res); }
+    if (fs.existsSync(f) && fs.statSync(f).isFile()) {
+      res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' });
+      return fs.createReadStream(f).pipe(res);
+    }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     fs.createReadStream(path.join(ROOT, 'index.html')).pipe(res);
   });

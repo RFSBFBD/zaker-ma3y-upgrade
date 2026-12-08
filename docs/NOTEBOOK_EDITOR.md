@@ -65,3 +65,31 @@ NODE_PATH=<dir with puppeteer-core> node shots-notebook.js
 The script draws a pressure-varying stroke, a mouse stroke, a highlighter band, a rectangle, an arrow, a text note
 and a sticky note, then checks undo/redo step by step, waits for the autosave, prints what the server received, and
 screenshots board mode and page mode.
+
+## Assets: upload, id, version, checksum
+
+The document never carries bytes. An image element stores `asset_id` + `asset_version` and one `upload` ref;
+the bytes live behind `backend/app/assets/store.py`.
+
+- `POST /api/assets` (multipart, field `file`) sniffs the type from the bytes, not from the client: PNG, JPEG,
+  WebP and glTF-binary only. Caps: 8 MB per image, 25 MB per model. It hashes the bytes and returns the asset
+  already stored when the same student uploads the same bytes twice, so a retried upload cannot duplicate.
+- `GET /api/assets` lists the student's assets for the picker; `GET /api/assets/{id}` serves the bytes with the
+  checksum as `ETag` and an immutable cache header; `GET /api/assets/{id}/meta` returns the card;
+  `DELETE /api/assets/{id}` soft-deletes.
+- Every read is owner-scoped: another student gets 404, the same answer as a missing id.
+- Saving a notebook checks every `upload` ref: the asset must be the student's and live (`asset_not_found`), and a
+  pinned `asset_version` must be the version the server holds (`asset_version_stale`, 409). Library assets keep
+  their own rule: one version today, so a pin the server cannot verify is still refused (`asset_version_unknown`).
+- Quota: asset bytes count toward the student's derived storage, and the upload is refused with `quota_exceeded`
+  when it would pass the cap.
+- Storage is local disk under `MSP_MEDIA_DIR/assets`, sharded by the first two characters of the key, written
+  through a temp file and `os.replace`. Swapping to an object store means implementing four methods
+  (`put`, `read`, `exists`, `delete`) and returning that from `store()`; nothing in the document or the API changes.
+
+In the editor: the image tool opens the picker (upload, or re-insert an existing asset). An upload places the
+image straight away at its real aspect ratio; the properties panel shows the asset id and version.
+
+Not done yet: no image transforms or thumbnails (the picker loads the original), no per-asset version bump (a new
+version of the same asset is a new asset row), no object-store vendor, and no 3D-specific validation beyond the
+glTF-binary sniff.
