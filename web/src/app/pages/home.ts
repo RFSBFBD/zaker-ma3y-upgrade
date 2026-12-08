@@ -49,17 +49,17 @@ import { MySubjects } from './my-subjects';
     @if (m.access.reason === 'phone_unverified') {
       <section class="card locked" id="verifybox">
         <h2>{{ 'أكّد رقم موبايلك' | t:'Confirm your mobile number' }}</h2>
-        <p>{{ 'حسابك اتعمل ومستني تأكيد الرقم. الإدارة هتسمحلك تدخل على طول، أو هتبعتلك كود من 8 أرقام على واتساب على نفس الرقم. اكتب الكود هنا. التجربة المجانية بتبدأ بعد التأكيد.' | t:'Your account is created and waiting for number confirmation. The admins will either let you in directly or send you an 8-digit code on WhatsApp to this same number. Enter it here. The free trial starts after confirmation.' }}</p>
+        <p>{{ 'حسابك اتعمل، وفاضل خطوة واحدة: تأكيد رقم الموبايل. بنأكد الأرقام واحد واحد عشان نحمي حسابات الطلبة، والتجربة المجانية بتبدأ أول ما يتأكد.' | t:'Your account is created. One step left: confirming your mobile number. We confirm numbers one by one to keep student accounts safe, and the free trial starts as soon as it is confirmed.' }}</p>
         @if (waPretty(); as num) {
-          <p class="small muted">{{ 'رقم الإدارة على واتساب:' | t:'The admins on WhatsApp:' }} <b dir="ltr">{{ num }}</b></p>
-          <a class="btn ghost small" [href]="wa()" target="_blank" rel="noopener">{{ 'كلّم الإدارة على واتساب' | t:'Message the admins on WhatsApp' }}</a>
+          <p class="small muted">{{ 'نتأكدلك الرقم على طول لو كلّمتنا على واتساب:' | t:'We confirm it right away if you message us on WhatsApp:' }} <b dir="ltr">{{ num }}</b></p>
+          <a class="btn ghost small" [href]="wa()" target="_blank" rel="noopener">{{ 'كلّمنا على واتساب للتأكيد' | t:'Message us on WhatsApp to confirm' }}</a>
         } @else {
-          <p class="small muted">{{ 'رقم التواصل لسه متظبطش من الإدارة — كلّم الإدارة على أي وسيلة تانية.' | t:'The contact number has not been set by the admin yet — reach the admins another way.' }}</p>
+          <p class="small muted">{{ 'لو وصلك كود تأكيد من الإدارة اكتبه تحت. لو لسه، استنى شوية واضغط «حدّث الحالة» — بنأكد الأرقام على مدار اليوم.' | t:'If the admins sent you a confirmation code, enter it below. If not, wait a little and press “Refresh status” — we confirm numbers through the day.' }}</p>
         }
-        <div class="field"><label for="vc">{{ 'كود التأكيد' | t:'Confirmation code' }}</label><input id="vc" name="vc" [(ngModel)]="vcode" inputmode="numeric" dir="ltr" autocomplete="one-time-code"></div>
+        <div class="field"><label for="vc">{{ 'كود التأكيد (لو وصلك)' | t:'Confirmation code (if you got one)' }}</label><input id="vc" name="vc" [(ngModel)]="vcode" inputmode="numeric" dir="ltr" autocomplete="one-time-code"></div>
         @if (vErr()) { <div class="err" role="alert">{{ vErr() }}</div> }
         <button class="btn teal" id="vgo" [disabled]="vBusy()" (click)="verify()">{{ 'تأكيد' | t:'Confirm' }}</button>
-        <button class="btn ghost small" id="vcheck" (click)="recheck()">{{ 'الإدارة سمحتلي؟ حدّث' | t:'Did they allow me? Refresh' }}</button>
+        <button class="btn ghost small" id="vcheck" (click)="recheck()">{{ 'حدّث الحالة' | t:'Refresh status' }}</button>
       </section>
     }
     @if (m.access.state === 'locked' && m.access.reason !== 'phone_unverified') {
