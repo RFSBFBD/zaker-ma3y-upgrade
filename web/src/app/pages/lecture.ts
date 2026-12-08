@@ -166,12 +166,20 @@ import { NotesPopup } from './notes-popup';
               <button class="btn teal small" type="submit">{{ 'حفظ' | t:'Save' }}</button><button class="btn ghost small" type="button" (click)="naming.set('')">{{ 'إلغاء' | t:'Cancel' }}</button></form> }
           @if (chatErr()) { <div class="err" role="alert">{{ chatErr() }}</div> }
           <div class="chat">
-            @for (m of msgs(); track m.id) { <div class="bub" [class.me]="m.role === 'user'" [class.ai]="m.role !== 'user'">{{ m.content }}
+            @for (m of msgs(); track m.id) { <div class="bub" [class.me]="m.role === 'user'" [class.ai]="m.role !== 'user'">@if (m.sentences?.length) { <div class="sourced">
+                @for (s of m.sentences; track $index) { <p style="margin:.25rem 0" dir="auto">{{ s.text }} @for (r of s.refs; track r) { <button class="cite" (click)="openRef(m, r)" [attr.aria-label]="('مرجع ' | t:'reference ') + r">{{ r }}</button> }</p> }
+                <div class="small muted" style="margin-top:.4rem" data-refs>@for (s of m.sources ?? []; track s.number) { <div [attr.data-ref]="s.number" style="margin:.15rem 0">
+                  <button class="cite" (click)="openRef(m, s.number)">[{{ s.number }}]</button>
+                  @if (s.kind === 'lecture') { <span>{{ 'من محتواك: ' | t:'From your content: ' }}{{ s.title }} — {{ 'مقطع' | t:'segment' }} {{ s.n }}</span> }
+                  @else { @if (s.url) { <a [href]="s.url" target="_blank" rel="noopener noreferrer">{{ s.title }}</a> } @else { <span>{{ s.title }}</span> }@if (s.page) { <span> · {{ 'ص' | t:'p.' }} {{ s.page }}</span> } <span dir="ltr"> · {{ s.licence }} · {{ s.attribution }}</span> }
+                </div> }
+                @if (m.dropped) { <div style="margin-top:.25rem">{{ m.dropped }} {{ 'جملة اتشالت لأنها مش مسنودة بمصدر.' | t:'sentence(s) removed for having no support.' }}</div> }
+                </div></div> } @else { {{ m.content }} }
               @if (m.source === 'external') { <div class="note small ext" role="note">{{ 'من خارج المحاضرة: معلومة عامة مش متأكد منها من نص المحاضرة. راجع مرجعك أو دكتورك قبل ما تعتمد عليها.' | t:'From outside the lecture: general knowledge, not checked against the lecture text. Verify with your textbook or doctor before relying on it.' }}</div> }
               @if (m.source === 'web') { <div class="note small ext webnote" role="note">{{ 'من خارج المحاضرة: المعلومة دي من ويكيبيديا (CC BY-SA 4.0) مش من نص محاضرتك. راجع مرجعك أو دكتورك قبل ما تعتمد عليها.' | t:'From outside the lecture: from Wikipedia (CC BY-SA 4.0), not your lecture text. Verify with your textbook or doctor before relying on it.' }}
                 @for (w of m.web_sources ?? []; track w.url) { <div dir="ltr"><a [href]="w.url" target="_blank" rel="noopener noreferrer">{{ w.title }}</a> · {{ w.licence }}</div> } </div> }
               @if (m.cite_refs?.length) { <div style="margin-top:.3rem" class="refs">@for (r of m.cite_refs; track r.g) { <button class="cite refbtn" (click)="segRef(r)">{{ r.title }} · {{ r.n }}</button> }</div> }
-              @else if (m.cites.length) { <div style="margin-top:.3rem">@for (c of m.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button>}</div> }
+              @else if (m.cites.length && !m.sentences?.length) { <div style="margin-top:.3rem">@for (c of m.cites; track c) { <button class="cite" (click)="seg(c)">{{ c }}</button>}</div> }
               @if (m.role !== 'user' && !m.abstained && m.id > 0 && m.source !== 'external') { <div class="small muted fb" style="margin-top:.3rem">
                 @if (m.cached) { <span class="pill ok cachedtag">{{ m.reviewed ? ('إجابة مراجَعة من الإدارة' | t:'Reviewed answer') : ('إجابة محفوظة عندنا (من غير استدعاء ذكاء اصطناعي)' | t:'Stored answer (no AI call)') }}</span> }
                 <button class="btn ghost small fbup" [attr.aria-pressed]="m.rating === 'up'" [class.on]="m.rating === 'up'" (click)="rate(m, 'up')" [attr.aria-label]="'الإجابة مفيدة' | t:'Helpful'">👍</button>
@@ -189,6 +197,7 @@ import { NotesPopup } from './notes-popup';
           </details>
           <div class="row modes" role="group" [attr.aria-label]="'مصدر الإجابة' | t:'Answer source'" style="gap:.4rem;margin:.4rem 0;flex-wrap:wrap">
             <button type="button" class="btn small" [class.teal]="mode() === 'sources'" [class.ghost]="mode() !== 'sources'" [attr.aria-pressed]="mode() === 'sources'" id="m-sources" (click)="setMode('sources')">{{ 'من مصادري بس' | t:'My sources only' }}</button>
+            <button type="button" class="btn small" [class.teal]="mode() === 'sourced'" [class.ghost]="mode() !== 'sourced'" [attr.aria-pressed]="mode() === 'sourced'" id="m-sourced" (click)="setMode('sourced')">{{ 'بمرجع على كل جملة' | t:'A reference on every sentence' }}</button>
                         <button type="button" class="btn small" [class.teal]="mode() === 'web'" [class.ghost]="mode() !== 'web'" [attr.aria-pressed]="mode() === 'web'" id="m-web" (click)="setMode('web')">{{ 'من النت (بحث عميق)' | t:'From the web (deep search)' }}</button>
           </div>
           <form class="row" (ngSubmit)="ask()"><input class="grow" name="q" [(ngModel)]="q" [placeholder]="'اسأل عن حاجة في المحاضرة' | t:'Ask about something in the lecture'" style="border:1.5px solid var(--line);border-radius:12px;padding:.65rem .8rem;min-height:46px;background:#fff">
@@ -196,6 +205,7 @@ import { NotesPopup } from './notes-popup';
           @if (checkConcept(); as cc) { <div class="note" role="status">{{ 'عايز سؤال يتأكد إنك فهمت؟' | t:'Want a question to check you understood?' }} <button class="btn teal small" (click)="checkNow(cc)">{{ 'اسألني سؤال عن' | t:'Ask me a question about' }} «{{ cc }}»</button></div> }
           @if (err()) { <div class="err">{{ err() }}</div> }
           @if (mode() === 'sources') { <p class="small muted">{{ 'الإجابات من نص المحاضرة بس. لو الإجابة مش موجودة فيها هنقولك كده.' | t:'Answers come from the lecture text only. If the answer is not in it, we will say so.' }}</p> }
+          @else if (mode() === 'sourced') { <p class="small muted">{{ 'كل جملة في الإجابة معاها رقم المرجع اللي اتأكدنا منها. اضغط الرقم تشوف المقطع أو المرجع الأصلي. أي جملة مش مسنودة بتتشال، ولو مفيش سند خالص هنقولك إنها مش في المحتوى.' | t:'Every sentence carries the number of the reference it was checked against. Click a number to see the passage or the original source. Any unsupported sentence is removed, and if nothing supports the question we say so.' }}</p> }
           @else { <p class="small muted">{{ 'لو الإجابة مش في المحاضرة هنبحث في مصادر مفتوحة على النت (ويكيبيديا) وهنوضّح إنها من خارج المحاضرة ونحط الرابط.' | t:'If the lecture does not have the answer we look in open web sources (Wikipedia) and label it as outside the lecture, with the link.' }}</p> }
         }
       }
@@ -210,7 +220,7 @@ import { NotesPopup } from './notes-popup';
 export class LecturePage implements OnInit, OnDestroy {
   id = input.required<string>();
   private api = inject(Api); private router = inject(Router); private prefs = inject(Prefs);
-  d = signal<Detail | null>(null); msgs = signal<Msg[]>([]); tab = signal('sum'); asking = signal(false); err = signal(''); shown = signal(0); mode = signal<'auto' | 'sources' | 'web'>('sources'); srcs = signal<number[]>([]); srcOpen = signal(false); others = signal<{ id: number; title: string }[]>([]); ref = signal<{ title: string; text: string; time: string | null; n: number } | null>(null);
+  d = signal<Detail | null>(null); msgs = signal<Msg[]>([]); tab = signal('sum'); asking = signal(false); err = signal(''); shown = signal(0); mode = signal<'auto' | 'sources' | 'web' | 'sourced'>('sources'); srcs = signal<number[]>([]); srcOpen = signal(false); others = signal<{ id: number; title: string }[]>([]); ref = signal<{ title: string; text: string; time: string | null; n: number } | null>(null);
   q = ''; mbv = mb; private t: any;
   tabs = [{ id: 'sum', name: 'الملخص', en: 'Summary' }, { id: 'exp', name: 'الشرح', en: 'Explanation' }, { id: 'map', name: 'خريطة المحتوى', en: 'Content map' }, { id: 'ask', name: 'اسأل وفكّر', en: 'Ask and think' }, { id: 'prog', name: 'راجع تقدمك', en: 'Review progress' }, { id: 'exams', name: 'امتحانات سابقة', en: 'Past exams' }];
   busy() { return STATUS[this.d()?.status ?? '']?.busy ?? false; }
@@ -325,7 +335,7 @@ export class LecturePage implements OnInit, OnDestroy {
   chatExport() { return this.api.chatExportUrl(+this.id(), this.chatActive()); }
   private applyChats(c: { active: number; chats: { id: number; title: string; count: number }[] }) { this.chats.set(c.chats); this.chatActive.set(c.active); this.mode.set(this.savedMode()); this.srcs.set(this.savedSrcs()); }
   private modeKey() { return `nb-mode-${this.id()}-${this.chatActive()}`; }
-  private savedMode(): 'sources' | 'web' { try { return localStorage.getItem(this.modeKey()) === 'web' ? 'web' : 'sources'; } catch { return 'sources'; } }
+  private savedMode(): 'sources' | 'web' | 'sourced' { try { const v = localStorage.getItem(this.modeKey()); return v === 'web' ? 'web' : v === 'sourced' ? 'sourced' : 'sources'; } catch { return 'sources'; } }
   private srcKey() { return `nb-srcs-${this.id()}-${this.chatActive()}`; }
   private savedSrcs(): number[] { try { const v = JSON.parse(localStorage.getItem(this.srcKey()) ?? '[]'); return Array.isArray(v) ? v.filter((x: unknown) => typeof x === 'number') : []; } catch { return []; } }
   toggleSrc(id: number) { const cur = this.srcs(); const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id].slice(0, 4); this.srcs.set(next); try { localStorage.setItem(this.srcKey(), JSON.stringify(next)); } catch { /* not remembered */ } }
@@ -335,7 +345,7 @@ export class LecturePage implements OnInit, OnDestroy {
     try { const d = await this.api.lecture(r.lecture_id); const sg = d.segments?.find(x => x.n === r.n); this.shown.set(0);
       this.ref.set({ title: r.title, text: sg?.text ?? 'المقطع مش متاح.', n: r.n, time: sg?.t == null ? null : `${Math.floor(sg.t / 60)}:${String(sg.t % 60).padStart(2, '0')}` });
       setTimeout(() => document.getElementById('passage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); } catch { this.err.set('مقدرتش أفتح المقطع دلوقتي.'); } }
-  setMode(m: 'sources' | 'web') { this.mode.set(m); try { localStorage.setItem(this.modeKey(), m); } catch { /* private mode: the choice just is not remembered */ } }
+  setMode(m: 'sources' | 'web' | 'sourced') { this.mode.set(m); try { localStorage.setItem(this.modeKey(), m); } catch { /* private mode: the choice just is not remembered */ } }
   async loadChats() { try { this.applyChats(await this.api.chats(+this.id())); } catch { /* the lecture view still works without the chat list */ } }
   async openChat(e: Event) { const id = +(e.target as HTMLSelectElement).value; this.chatErr.set(''); try { this.applyChats(await this.api.openChat(+this.id(), id)); this.msgs.set((await this.api.chatMessages(+this.id(), id)).chat); } catch { this.chatErr.set('مقدرتش أفتح المحادثة.'); } }
   startName(k: 'new' | 'rename') { this.naming.set(k); this.nameVal = k === 'rename' ? (this.chats().find(c => c.id === this.chatActive())?.title ?? '') : ''; }
@@ -350,11 +360,24 @@ export class LecturePage implements OnInit, OnDestroy {
   async dropChat() { if (!confirm(this.chatActive() ? 'تمسح المحادثة دي بكل رسايلها؟' : 'تفضّي المحادثة الأساسية؟')) return; this.chatErr.set(''); try { this.applyChats(await this.api.deleteChat(+this.id(), this.chatActive())); this.msgs.set((await this.api.chatMessages(+this.id(), this.chatActive())).chat); } catch { this.chatErr.set('معرفتش أمسح المحادثة.'); } }
   async load() { try { const x = await this.api.lecture(+this.id()); this.d.set(x); this.msgs.set(x.chat); this.loadChats(); if (x.pack) { this.prog.set(await this.api.progress(+this.id())); await this.refreshNext(); } } catch { this.router.navigate(['/']); } }
   async rate(m: Msg, rating: string) { try { await this.api.rate(m.id, rating, rating === 'down' ? 'wrong' : ''); this.msgs.update(a => a.map(x => x.id === m.id ? { ...x, rating } : x)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); } }
+  /** A numbered reference on a sourced answer: your own lecture segment, or the approved source it came from. */
+  openRef(m: Msg, number: number) {
+    const s = (m.sources ?? []).find(x => x.number === number); if (!s) return;
+    if (s.kind === 'lecture' && s.lecture_id) { void this.segRef({ lecture_id: s.lecture_id, n: s.n ?? 0, title: s.title }); return; }
+    if (s.url) window.open(s.url, '_blank', 'noopener');
+  }
   async ask() {
     const text = this.q.trim(); this.q = ''; this.err.set(''); this.asking.set(true);
     this.msgs.update(m => [...m, { id: -Date.now(), role: 'user', content: text, cites: [], abstained: false }]);
     try {
-      const a = await this.api.ask(+this.id(), text, this.xlang(), this.mode(), this.mode() === 'sources' ? this.srcs() : []); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]);
+      const md = this.mode();
+      if (md === 'sourced') {
+        const s = await this.api.askSourced(+this.id(), text, this.xlang());
+        this.msgs.update(m => [...m, { ...s, role: 'assistant' }]);
+        this.asking.set(false);
+        return;
+      }
+      const a = await this.api.ask(+this.id(), text, this.xlang(), md, md === 'sources' ? this.srcs() : []); this.msgs.update(m => [...m, { ...a, role: 'assistant' }]);
       if (a.action === 'quiz' && a.concept) { this.tab.set('prog'); this.asking.set(false); await this.startQuiz(a.concept); return; }
     }
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }

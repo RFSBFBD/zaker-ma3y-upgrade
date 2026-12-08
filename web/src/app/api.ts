@@ -19,7 +19,13 @@ export interface Pack {
   summary: Cited[]; explanation: Section[]; brainstorm: string[]; dropped?: number; lang_sections?: Record<string, Record<string, { text: string; cites: number[] }>>;
   map: { root: string; nodes: { id: string; label: string; parent: string }[] };
 }
-export interface Msg { id: number; role: string; content: string; cites: number[]; abstained: boolean; source?: string; web_sources?: { title: string; url: string; licence: string }[]; saved?: boolean; cite_refs?: { g: number; lecture_id: number; n: number; title: string }[]; cached?: boolean; reviewed?: boolean; rating?: string | null; label?: string; intent?: string; action?: string; concept?: string }
+export interface Msg { id: number; role: string; content: string; cites: number[]; abstained: boolean; source?: string; web_sources?: { title: string; url: string; licence: string }[]; saved?: boolean; cite_refs?: { g: number; lecture_id: number; n: number; title: string }[]; cached?: boolean; reviewed?: boolean; rating?: string | null; label?: string; intent?: string; action?: string; concept?: string; sentences?: SourcedSentence[]; sources?: SourcedRef[]; dropped?: number }
+
+/** One citable place behind a sourced answer: a segment of the student's own lecture, or a chunk of an approved source. */
+export interface SourcedRef { number: number; kind: 'lecture' | 'source'; label: string; title: string; page: string; url: string; licence: string; attribution: string; n: number | null; lecture_id?: number; source_id?: number }
+export interface SourcedSentence { text: string; refs: number[]; support: number }
+/** An answer where every sentence carries the reference it was checked against. */
+export interface SourcedAnswer { id: number; content: string; cites: number[]; abstained: boolean; intent?: string; label: string; sentences: SourcedSentence[]; sources: SourcedRef[]; dropped: number }
 export const INTENT_LABEL: Record<string, string> = { quiz_me: 'اختبار', memorize: 'حفظ', compare: 'مقارنة', simplify: 'تبسيط', example: 'مثال', clinical: 'تطبيق', summarize: 'تلخيص', explain: 'شرح', define: 'تعريف' };
 export interface Detail extends Card { pack: Pack | null; transcript: string; keywords?: string[]; segments?: { n: number; text: string; t: number | null }[]; chat: Msg[] }
 
@@ -143,6 +149,8 @@ export class Api {
   remove(id: number) { return this.call('DELETE', `/api/lectures/${id}`); }
   sharedAnswers() { return this.call<{ id: number; question: string; answer: string; license: string; attribution: string; source_url: string }[]>('GET', '/api/shared-answers'); }
   rate(messageId: number, rating: string, reason = '') { return this.call<{ ok: boolean }>('POST', `/api/messages/${messageId}/feedback`, { rating, reason }); }
+  /** Every sentence checked against its own reference; abstains in plain words when nothing supports the question. */
+  askSourced(id: number, question: string, lang = '', depth: 'beginner' | 'normal' | 'advanced' = 'normal') { return this.call<SourcedAnswer>('POST', `/api/lectures/${id}/ask-sourced`, { question, lang: lang || null, depth, request_id: crypto.randomUUID() }); }
   askExternal(id: number, question: string) { return this.call<Msg>('POST', `/api/lectures/${id}/ask-external`, { question, request_id: crypto.randomUUID() }); }
   ask(id: number, question: string, lang = '', mode: 'auto' | 'sources' | 'web' = 'auto', lectureIds: number[] = []) { return this.call<Msg>('POST', `/api/lectures/${id}/ask`, { question, lang: lang || null, mode, lecture_ids: lectureIds, request_id: crypto.randomUUID() }); }
   explain(id: number, section: number, lang: string) { return this.call<Msg & { cached: boolean; lang: string }>('POST', `/api/lectures/${id}/explain`, { section, lang, request_id: crypto.randomUUID() }); }
