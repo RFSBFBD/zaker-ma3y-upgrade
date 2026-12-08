@@ -38,3 +38,5 @@ Expected output of one ping: `health 200 · tick 200`.
 
 `npx wrangler delete` (or delete the Worker in the Cloudflare dashboard). Nothing else in the platform depends on it;
 without it the service simply spins down when idle again.
+
+<!-- probe 2026-12-08: token can read workers scripts; testing deploy capability -->
