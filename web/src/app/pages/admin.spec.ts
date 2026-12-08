@@ -95,13 +95,18 @@ describe('Admin lock button follows the account state', () => {
     const { vi } = await import('vitest');
     const api = TestBed.inject(Api);
     vi.spyOn(api, 'admin').mockImplementation(async (_m: string, path: string) => {
-      if (path === '/overview') return { setting_defaults: {}, settings: {} } as any;
+      if (path === '/overview') {
+        return { setting_defaults: {}, settings: {}, ai: { connected: true, model: 'm', privacy_note: null },
+                 spent_today_usd: 0, users: users.length } as any;
+      }
       if (path === '/users') return users as any;
       return [] as any;
     });
     vi.spyOn(api, 'meta').mockResolvedValue({ faculties: [] } as any);
     const f = TestBed.createComponent(AdminPage);
-    f.detectChanges(); await f.whenStable(); f.detectChanges();
+    f.detectChanges();
+    await f.componentInstance.load();
+    f.detectChanges();
     return f.nativeElement as HTMLElement;
   }
 
