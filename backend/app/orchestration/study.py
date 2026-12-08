@@ -188,8 +188,12 @@ class StudyPack(BaseModel):
 
 
 def _loads(raw: str) -> object:
-    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I)
-    return json.loads(t)
+    """Strict about the shape a caller needs, tolerant about the framing the model wrapped it in (see core.jsonish)."""
+    from ..core import jsonish
+    o = jsonish.loads(raw)
+    if o is None:
+        raise ValueError("no_json_object")
+    return o
 
 
 def _cites(v: object, count: int) -> list[int]:
@@ -272,9 +276,9 @@ def looks_incomplete(text: str) -> bool:
 
 
 def parse_answer(raw: str, allowed: list[Segment]) -> Answer | None:
-    try:
-        o = _loads(raw)
-    except ValueError:
+    from ..core import jsonish
+    o = jsonish.find(raw, ("answer", "supported"))
+    if o is None:
         return None
     if not isinstance(o, dict) or o.get("supported") is not True:
         return None

@@ -75,13 +75,13 @@ def judge_prompt(answer: str, segments: str) -> str:
 
 
 def parse_judge(raw: str) -> bool:
-    """True only for exactly supported=true and contradicted=false (real booleans)."""
-    try:
-        t = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I)
-        o = json.loads(t)
-    except ValueError:
-        return False
-    return isinstance(o, dict) and o.get("supported") is True and o.get("contradicted") is False
+    """True only for exactly supported=true and contradicted=false (real booleans).
+
+    The framing is repaired (a wrapper key, a stray code fence), the verdict is not: a reply with no object carrying
+    both keys, or any other combination of values, is a no."""
+    from ..core import jsonish
+    o = jsonish.find(raw, ("supported", "contradicted"))
+    return o is not None and o.get("supported") is True and o.get("contradicted") is False
 
 
 def rewrite_prompt(question: str, sample: str) -> str:
