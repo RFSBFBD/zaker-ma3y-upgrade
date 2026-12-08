@@ -108,4 +108,6 @@ def test_summary_with_an_invented_number_still_abstains_before_the_judge(db, mon
     monkeypatch.setattr("app.api.student.get_provider", lambda: p)
     c, h = login("01280000010")
     r = c.post(f"/api/lectures/{lec.id}/summary", json={"mode": "quick", "request_id": "x2"}, headers=h)
-    assert r.status_code == 200 and r.json()["abstained"] is True and p.calls == 1
+    # The abstain is now an error state instead of a 200 whose body is the refusal line; the point of the test is
+    # unchanged: the invented number never reaches the student as a summary.
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "no_summary" and p.calls == 1
