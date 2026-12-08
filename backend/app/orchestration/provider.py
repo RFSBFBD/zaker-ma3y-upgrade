@@ -180,9 +180,19 @@ class OpenAICompatProvider(CloudflareProvider):
     name = "openai_compat"
     CEILING = (0.60, 1.20)   # USD per 1M tokens (input, output): a deliberately high stand-in, not a vendor price
 
-    def __init__(self, api_key: str, base_url: str, model: str, client: httpx.Client | None = None):
+    def __init__(self, api_key: str, base_url: str, model: str, client: httpx.Client | None = None, allow_local: bool = False):
         u = urlparse(base_url or "")
         host = (u.hostname or "").lower()
+        if allow_local:
+            # The self-hosted tier: a model on our own machine or network. http and a private address are the point here,
+            # so the public-endpoint rules below do not apply. The key stays optional; the header is sent only when one is set.
+            if u.scheme not in ("http", "https") or not host or u.username or u.password:
+                raise ValueError("bad_base_url")
+            if not model:
+                raise ValueError("model_required")
+            self.model, self._token, self._base = model, api_key or "local", base_url.rstrip("/")
+            self._client = client or httpx.Client(timeout=120)
+            return
         if u.scheme != "https" or not host or u.username or u.password:
             raise ValueError("bad_base_url")
         if host == "localhost" or host.endswith((".local", ".internal", ".localhost")):

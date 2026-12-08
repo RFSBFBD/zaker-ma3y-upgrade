@@ -23,6 +23,40 @@ async function mount(canStore = true) {
   return { f, c: f.componentInstance, el: f.nativeElement as HTMLElement, calls };
 }
 
+describe('AiAdminPage preset', () => {
+  beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
+  afterEach(() => vi.restoreAllMocks());
+
+  it('previews the recommended split and writes it only on the second press', async () => {
+    const view = { auto: true, providers: 2,
+      recommended: { summary: { provider_id: 1, name: 'cf-free', tier: 1 }, qa: { provider_id: 2, name: 'gem-paid', tier: 2 } },
+      current: { summary: { provider_id: 2, name: 'gem-paid', tier: 2 }, qa: { provider_id: 2, name: 'gem-paid', tier: 2 } } };
+    const api = TestBed.inject(Api);
+    const admin = vi.spyOn(api, 'admin').mockImplementation(async (m: string, p: string) => {
+      if (p === '/ai/preset') return view as any;
+      if (p === '/ai/providers' && m === 'GET') return PROV as any;
+      if (p === '/ai/usage') return USAGE as any;
+      if (p === '/overview') return OV as any;
+      return {} as any;
+    });
+    const f = TestBed.createComponent(AiAdminPage); f.detectChanges(); await f.whenStable(); await new Promise(r => setTimeout(r, 30)); f.detectChanges();
+    const c = f.componentInstance;
+    await c.previewPreset(); f.detectChanges();
+    expect(admin).toHaveBeenCalledWith('GET', '/ai/preset');
+    expect(c.preset()?.recommended['summary'].tier).toBe(1);
+    expect(admin.mock.calls.some(x => x[0] === 'POST')).toBe(false);
+    admin.mockImplementation(async (m: string, p: string) => {
+      if (p === '/ai/preset') return view as any;
+      if (p === '/ai/usage') return USAGE as any;
+      if (p === '/overview') return OV as any;
+      return PROV as any;
+    });
+    await c.applyPreset(); f.detectChanges();
+    expect(admin).toHaveBeenCalledWith('POST', '/ai/preset');
+    expect(c.presetMsg()).toContain('اتطبّق');
+  });
+});
+
 describe('AiAdminPage', () => {
   beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
   afterEach(() => vi.restoreAllMocks());

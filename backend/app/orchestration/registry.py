@@ -21,17 +21,17 @@ class UnsupportedKind(Exception):
 def build(row: AiProviderRow, model: str = "") -> AiProvider:
     """Decrypts the key only here, in memory, for the lifetime of one provider object. Never logged or returned."""
     key = secrets.decrypt(row.key_enc) if row.key_enc else ""
-    if not key:
-        raise ProviderError("no_key")
+    if not key and row.kind != "self_hosted":
+        raise ProviderError("no_key")   # a model on our own server needs no key
     m = model or row.model
     c = client_factory()
     if row.kind == "gemini":
         p: AiProvider = GeminiProvider(key, m or "gemini-3.1-flash-lite", c)
     elif row.kind == "cloudflare":
         p = CloudflareProvider(key, row.account_id, m or "@cf/openai/gpt-oss-120b", c)
-    elif row.kind == "openai_compat":
+    elif row.kind in ("openai_compat", "self_hosted"):
         try:
-            p = OpenAICompatProvider(key, row.base_url, m, c)
+            p = OpenAICompatProvider(key, row.base_url, m, c, allow_local=(row.kind == "self_hosted"))
         except ValueError as e:
             raise ProviderError(str(e)) from e
     elif row.kind == "anthropic":

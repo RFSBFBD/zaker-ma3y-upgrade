@@ -5,6 +5,8 @@ import { T } from '../i18n';
 
 export interface Prov { id: number; name: string; kind: string; base_url: string; model: string; account_id: string; enabled: boolean; role: string; key: string; priority?: number; weight?: number; daily_requests?: number; daily_tokens?: number }
 export interface Route { provider_id: number | null; model: string }
+export interface PresetCell { provider_id: number | null; name: string | null; tier: number | null }
+export interface PresetView { recommended: Record<string, PresetCell>; current: Record<string, PresetCell>; auto: boolean; providers: number }
 const TASKS: [string, string, string][] = [
   ['summary', 'تلخيص المحاضرات', 'Lecture summaries'], ['explain', 'الشرح', 'Explanations'], ['qa', 'أسئلة وأجوبة', 'Q&A'], ['quiz', 'توليد الاختبارات', 'Quiz generator'],
   ['flashcards', 'البطاقات', 'Flashcards'], ['concept_map', 'خرائط المفاهيم', 'Concept maps'], ['video', 'تحليل الفيديو', 'Video analysis'], ['admin', 'مهام الإدارة', 'Admin tasks'],
@@ -71,9 +73,9 @@ const TASKS: [string, string, string][] = [
     <h3>{{ form.id ? ('تعديل مزود' | t:'Edit provider') : ('إضافة مزود' | t:'Add provider') }}</h3>
     <div class="grid">
       <label>{{ 'الاسم' | t:'Name' }}<input id="pn" [(ngModel)]="form.name" maxlength="60" dir="ltr"></label>
-      <label>{{ 'النوع' | t:'Type' }}<select id="pk" [(ngModel)]="form.kind"><option value="gemini">Gemini</option><option value="cloudflare">Cloudflare Workers AI</option><option value="openai_compat">OpenAI-compatible</option><option value="anthropic">Claude (Anthropic)</option></select></label>
+      <label>{{ 'النوع' | t:'Type' }}<select id="pk" [(ngModel)]="form.kind"><option value="gemini">Gemini</option><option value="cloudflare">Cloudflare Workers AI</option><option value="openai_compat">OpenAI-compatible</option><option value="self_hosted">موديل محلي / self-hosted</option><option value="anthropic">Claude (Anthropic)</option></select></label>
       <label>{{ 'الموديل' | t:'Model' }}<input id="pm" [(ngModel)]="form.model" maxlength="100" dir="ltr"></label>
-      <label>Base URL<input id="pu" [(ngModel)]="form.base_url" maxlength="200" dir="ltr" [placeholder]="form.kind === 'openai_compat' ? 'https://openrouter.ai/api/v1' : 'https://'"></label>
+      <label>Base URL<input id="pu" [(ngModel)]="form.base_url" maxlength="200" dir="ltr" [placeholder]="form.kind === 'openai_compat' ? 'https://openrouter.ai/api/v1' : form.kind === 'self_hosted' ? 'http://127.0.0.1:8000/v1' : 'https://'"></label>
       @if (form.kind === 'cloudflare') { <label>Account ID<input id="pa" [(ngModel)]="form.account_id" maxlength="80" dir="ltr"></label> }
       <label>{{ 'الأولوية (الأقل الأول)' | t:'Priority (lower first)' }}<input id="pp" type="number" min="1" [(ngModel)]="form.priority"></label>
       <label>{{ 'الوزن (توزيع الطلبات بين مفاتيح نفس الأولوية)' | t:'Weight (traffic share among keys at the same priority)' }}<input id="pw" type="number" min="1" [(ngModel)]="form.weight"></label>
@@ -83,6 +85,18 @@ const TASKS: [string, string, string][] = [
     </div>
     <div class="row"><button class="btn teal" id="psave" (click)="save()" [disabled]="busy()">{{ 'حفظ' | t:'Save' }}</button>
       @if (form.id) { <button class="btn ghost" (click)="reset()">{{ 'إلغاء' | t:'Cancel' }}</button> }</div>
+  </section>
+
+  <section class="card" id="preset" style="margin-top:1rem"><h2>{{ 'التوزيع الموصى به' | t:'Recommended split' }}</h2>
+    <p class="small muted">{{ 'المهام الكتيرة (ملخصات، أسئلة، بطاقات، خريطة المحتوى) على الطبقة المجانية أو الموديل المحلي، والشرح والدقة الطبية على المزوّد المدفوع. بيتطبّق لوحده أول ما يبقى فيه مزوّد تاني، ومش بيلمس أي توجيه ظبطته بإيدك.' | t:'The bulk work (summaries, questions, cards, concept map) goes to the free tier or the local model, and explanation and medical accuracy to the paid provider. It applies by itself as soon as a second provider exists, and never touches a route you set by hand.' }}</p>
+    <button class="btn ghost" id="previewbtn" (click)="previewPreset()">{{ 'اعرض التوزيع' | t:'Preview the split' }}</button>
+    @if (preset(); as pr) {
+      <div class="small" id="presetview" style="margin-top:.5rem">
+        @for (t of tasks; track t[0]) { <div class="row" [attr.data-ptask]="t[0]"><span style="min-width:9rem">{{ t[1] | t:t[2] }}</span><b dir="ltr">{{ pr.recommended[t[0]]?.name || '-' }}</b><span class="muted" dir="ltr">tier {{ pr.recommended[t[0]]?.tier ?? '-' }}</span>@if (pr.current[t[0]]?.provider_id !== pr.recommended[t[0]]?.provider_id) { <span class="small muted">← {{ 'هيتغير' | t:'will change' }}</span> }</div> }
+      </div>
+      <button class="btn teal" id="applybtn" (click)="applyPreset()" [disabled]="busy()">{{ 'طبّق التوزيع' | t:'Apply the split' }}</button>
+    }
+    @if (presetMsg()) { <p class="small" id="presetmsg" role="status">{{ presetMsg() }}</p> }
   </section>
 
   <section class="card" id="routing" style="margin-top:1rem"><h2>{{ 'توجيه الموديلات لكل مهمة' | t:'Model routing per task' }}</h2>
@@ -166,6 +180,23 @@ export class AiAdminPage implements OnInit {
   off(t: string) { return !!this.offs[t]; }
   private fail(e: unknown) { this.err.set(e instanceof ApiError ? this.map(e.code) : 'حصل خطأ. جرب تاني.'); }
   private map(c: string) { return ({ name_taken: 'الاسم ده مستخدم.', base_url_must_be_https: 'الرابط لازم يبدأ بـ https.', base_url_required: 'الرابط مطلوب للنوع ده.', secret_key_not_configured: 'مفتاح التشفير الرئيسي مش متظبط على السيرفر.', provider_disabled: 'المزود موقوف.' } as Record<string, string>)[c] ?? 'حصل خطأ: ' + c; }
+  preset = signal<PresetView | null>(null); presetMsg = signal('');
+  /** Preview first, write on the second press: the admin sees where every task would go before anything changes. */
+  async previewPreset() {
+    this.presetMsg.set('');
+    try { this.preset.set(await this.api.admin<PresetView>('GET', '/ai/preset')); }
+    catch { this.presetMsg.set('مقدرناش نجيب التوزيع دلوقتي. جرّب تاني.'); }
+  }
+  async applyPreset() {
+    this.busy.set(true); this.presetMsg.set('');
+    try {
+      this.preset.set(await this.api.admin<PresetView>('POST', '/ai/preset'));
+      this.presetMsg.set('اتطبّق: المهام الكتيرة على الطبقة المجانية أو الموديل المحلي، والشرح والدقة الطبية على المزوّد المدفوع.');
+      await this.load();
+    } catch (e) {
+      this.presetMsg.set(e instanceof ApiError && e.code === 'no_provider' ? 'ضيف مزوّد واحد على الأقل الأول.' : 'معرفناش نطبّق التوزيع.');
+    } finally { this.busy.set(false); }
+  }
   edit(p: Prov) { this.form = { id: p.id, name: p.name, kind: p.kind, model: p.model, base_url: p.base_url, account_id: p.account_id, api_key: '', enabled: p.enabled, priority: p.priority ?? 100, weight: p.weight ?? 100, daily_requests: p.daily_requests ?? 0, daily_tokens: p.daily_tokens ?? 0 }; }
   async save() {
     this.err.set(''); this.msg.set(''); this.busy.set(true);

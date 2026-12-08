@@ -1,4 +1,5 @@
 from __future__ import annotations
+import json
 from datetime import datetime, timezone
 from typing import Literal
 from urllib.parse import urlparse
@@ -9,7 +10,9 @@ from sqlalchemy import Integer, select, update
 from sqlalchemy.orm import Session
 
 from ..core import secrets
+from ..core.settings_store import get_setting, set_setting
 from ..models import AiProviderRow, AiRoute, AuditLog, User
+from ..orchestration import tiers
 from .deps import admin_user, get_db
 
 router = APIRouter(prefix="/api/admin/ai")
@@ -18,7 +21,7 @@ TASKS = ("summary", "explain", "qa", "quiz", "flashcards", "concept_map", "video
 
 class ProviderBody(BaseModel):
     name: str = Field(min_length=2, max_length=60)
-    kind: Literal["gemini", "cloudflare", "openai_compat", "anthropic"]
+    kind: Literal["gemini", "cloudflare", "openai_compat", "anthropic", "self_hosted"]
     base_url: str = Field(default="", max_length=200)
     model: str = Field(default="", max_length=100)
     account_id: str = Field(default="", max_length=80)
@@ -49,13 +52,22 @@ def _audit(db: Session, admin: User, action: str, detail: dict) -> None:
     db.add(AuditLog(actor_id=admin.id, action=action, detail=detail))   # details never contain the key
 
 
-def _check_url(u: str) -> None:
-    if u and (urlparse(u).scheme != "https" or not urlparse(u).hostname):
+def _check_url(u: str, kind: str = "") -> None:
+    """A public endpoint must be https and must not resolve into a private network (that guard stops a provider row from
+    being pointed at an internal service). The self-hosted kind exists precisely to call a model on our own network, so it
+    is exempt from both rules and only needs a real http(s) URL."""
+    if not u:
+        return
+    if kind == "self_hosted":
+        uu = urlparse(u)
+        if uu.scheme not in ("http", "https") or not uu.hostname or uu.username or uu.password:
+            raise HTTPException(422, "base_url_invalid")
+        return
+    if urlparse(u).scheme != "https" or not urlparse(u).hostname:
         raise HTTPException(422, "base_url_must_be_https")
-    if u:
-        from ..core.netguard import is_private_host
-        if is_private_host(urlparse(u).hostname or ""):
-            raise HTTPException(422, "base_url_private_host")
+    from ..core.netguard import is_private_host
+    if is_private_host(urlparse(u).hostname or ""):
+        raise HTTPException(422, "base_url_private_host")
 
 
 def _get(db: Session, pid: int) -> AiProviderRow:
@@ -76,10 +88,71 @@ def providers(db: Session = Depends(get_db), admin: User = Depends(admin_user)) 
     return {"providers": [_view(p) for p in rows], "routes": {t: routes.get(t, {"provider_id": None, "model": ""}) for t in TASKS}, "can_store_keys": can_store}
 
 
+def _enabled(db: Session) -> list[AiProviderRow]:
+    """Every provider the admin switched on, whatever its role: the preset routes tasks to them, and a task route is what
+    makes a provider active, so the admin does not have to set a role as well as a route."""
+    return list(db.scalars(select(AiProviderRow).where(AiProviderRow.enabled.is_(True))
+                           .order_by(AiProviderRow.priority, AiProviderRow.id)))
+
+
+def _preset_view(db: Session) -> dict:
+    rows = _enabled(db)
+    want = tiers.recommended(rows)
+    by_id = {r.id: r for r in rows}
+    cur = {r.task: r.provider_id for r in db.scalars(select(AiRoute))}
+    def cell(pid: int | None) -> dict:
+        r = by_id.get(pid) if pid else None
+        return {"provider_id": pid, "name": r.name if r else None, "tier": tiers.tier_of(r) if r else None}
+    return {"recommended": {t: cell(want[t]) for t in TASKS}, "current": {t: cell(cur.get(t)) for t in TASKS},
+            "auto": get_setting(db, "ai_preset_auto") == "1", "providers": len(rows)}
+
+
+def _write_preset(db: Session, admin: User, want: dict[str, int | None], auto: bool) -> None:
+    for task in TASKS:
+        r = db.get(AiRoute, task) or AiRoute(task=task)
+        r.provider_id, r.model = want.get(task), ""
+        db.add(r)
+    set_setting(db, "ai_preset_state", json.dumps({t: want.get(t) for t in TASKS}))
+    _audit(db, admin, "ai_preset_applied", {"auto": auto, "routes": {t: want.get(t) for t in TASKS}})
+
+
+def _auto_preset(db: Session, admin: User) -> None:
+    """Apply the split as soon as a second key makes it possible, and never overwrite a route the admin set by hand.
+    With one key every task already points at it, so the moment a paid or local provider appears is exactly the moment
+    cheap work can move to the free tier."""
+    if get_setting(db, "ai_preset_auto") != "1":
+        return
+    rows = _enabled(db)
+    if len({tiers.tier_of(r) for r in rows}) < 2:
+        return   # one tier only: nothing to split, and pinning routes would freeze the admin's own ordering
+    cur = {r.task: r.provider_id for r in db.scalars(select(AiRoute))}
+    state = json.loads(get_setting(db, "ai_preset_state") or "{}")
+    if state:
+        if any(cur.get(t) != state.get(t) for t in TASKS):
+            return   # the admin changed a route by hand: leave the routing alone
+    elif any(cur.get(t) for t in TASKS):
+        return       # routes exist that this preset never wrote
+    _write_preset(db, admin, tiers.recommended(rows), True)
+
+
+@router.get("/preset")
+def preset_preview(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    return _preset_view(db)
+
+
+@router.post("/preset")
+def preset_apply(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    rows = _enabled(db)
+    if not rows:
+        raise HTTPException(422, "no_provider")
+    _write_preset(db, admin, tiers.recommended(rows), False)
+    return _preset_view(db)
+
+
 @router.post("/providers", status_code=201)
 def add(body: ProviderBody, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
-    _check_url(body.base_url)
-    if body.kind == "openai_compat" and not body.base_url:
+    _check_url(body.base_url, body.kind)
+    if body.kind in ("openai_compat", "self_hosted") and not body.base_url:
         raise HTTPException(422, "base_url_required")
     if db.scalar(select(AiProviderRow.id).where(AiProviderRow.name == body.name)):
         raise HTTPException(409, "name_taken")
@@ -92,12 +165,13 @@ def add(body: ProviderBody, db: Session = Depends(get_db), admin: User = Depends
             raise HTTPException(503, "secret_key_not_configured")
     db.add(p); db.flush()
     _audit(db, admin, "ai_provider_added", {"id": p.id, "name": p.name, "kind": p.kind, "key_set": bool(p.key_enc)})
+    _auto_preset(db, admin)
     return _view(p)
 
 
 @router.put("/providers/{pid}")
 def edit(pid: int, body: ProviderBody, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
-    p = _get(db, pid); _check_url(body.base_url)
+    p = _get(db, pid); _check_url(body.base_url, body.kind)
     other = db.scalar(select(AiProviderRow.id).where(AiProviderRow.name == body.name, AiProviderRow.id != pid))
     if other:
         raise HTTPException(409, "name_taken")
@@ -114,6 +188,7 @@ def edit(pid: int, body: ProviderBody, db: Session = Depends(get_db), admin: Use
     if not p.enabled and p.role != "none":
         p.role = "none"
     _audit(db, admin, "ai_provider_edited", {"id": p.id, "key_rotated": rotated})
+    _auto_preset(db, admin)
     return _view(p)
 
 
@@ -122,6 +197,8 @@ def delete(pid: int, db: Session = Depends(get_db), admin: User = Depends(admin_
     p = _get(db, pid)
     _audit(db, admin, "ai_provider_deleted", {"id": p.id, "name": p.name})
     db.delete(p)
+    db.flush()
+    _auto_preset(db, admin)
 
 
 @router.put("/providers/{pid}/role")
@@ -133,6 +210,7 @@ def set_role(pid: int, body: RoleBody, db: Session = Depends(get_db), admin: Use
         db.execute(update(AiProviderRow).where(AiProviderRow.role == "primary", AiProviderRow.id != pid).values(role="none"))   # one primary; any number of fallbacks, tried by priority
     p.role = body.role
     _audit(db, admin, "ai_provider_role", {"id": p.id, "role": body.role})
+    _auto_preset(db, admin)
     return _view(p)
 
 

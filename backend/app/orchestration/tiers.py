@@ -42,6 +42,8 @@ def tier_of(row) -> int:
     kind = getattr(row, "kind", "")
     if kind == "cloudflare":
         return 1
+    if kind == "self_hosted":
+        return 1
     if kind == "openai_compat":
         return 1 if is_local_url(getattr(row, "base_url", "")) else 2
     return 2

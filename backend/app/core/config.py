@@ -36,6 +36,8 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "max_llm_calls_per_run": "3",
     "max_steps_per_run": "12",
     "ai_enabled": "1",
+    "ai_preset_auto": "1",        # apply the recommended split by itself as soon as a second provider exists
+    "ai_preset_state": "",        # the routes the preset last wrote (JSON); empty = never applied
     "ai_daily_requests_global": "0",          # 0 = off. Hard stop for ALL students once the platform made this many model calls today (free-tier request caps)
     "ai_daily_requests_per_student": "0",
     "ai_hourly_requests_per_student": "60",   # 0 = off. Per-account abuse cap: model calls in any rolling hour
