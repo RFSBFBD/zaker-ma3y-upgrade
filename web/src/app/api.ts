@@ -99,7 +99,12 @@ export class Api {
     if (!r.ok) {
       const d = data?.detail;
       const code = typeof d === 'string' ? d : d?.code ?? 'error';
-      throw new ApiError(r.status, code, (typeof d === 'object' && d?.message) || MESSAGES[code] || (typeof d === 'string' ? d : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'));
+      // A raw server string ("boom", a Python exception, an English 500 body) is a diagnostic, not a message for a
+      // student: it goes to the console and the admin log, and the student sees the Arabic line for that code.
+      const raw = typeof d === 'string' && !MESSAGES[d] ? d : '';
+      if (raw) console.warn('[api]', r.status, method, url, raw);
+      const shown = (typeof d === 'object' && d?.message) || MESSAGES[code] || FRIENDLY;
+      throw new ApiError(r.status, code, shown);
     }
     return data as T;
   }

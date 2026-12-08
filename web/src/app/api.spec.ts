@@ -104,3 +104,25 @@ describe('Api', () => {
     });
   });
 });
+
+describe('a raw server detail never reaches the student', () => {
+  it('shows the Arabic line for an unknown 500 body and keeps the raw text in the console', async () => {
+    const { Api, FRIENDLY } = await import('./api');
+    const api = TestBed.inject(Api);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.stubGlobal('fetch', reply(500, { detail: 'boom' }));
+    const err = await api.lectures().catch((e: any) => e) as { message: string };
+    expect(err.message).toBe(FRIENDLY);
+    expect(err.message).not.toContain('boom');
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('still shows the Arabic message the server sends for a known code', async () => {
+    const { Api } = await import('./api');
+    const api = TestBed.inject(Api);
+    vi.stubGlobal('fetch', reply(409, { detail: { code: 'not_awaiting_approval', message: 'التشغيل ده مش مستني موافقة.' } }));
+    const err = await api.lecture(1).catch((e: any) => e) as { message: string };
+    expect(err.message).toBe('التشغيل ده مش مستني موافقة.');
+  });
+});
