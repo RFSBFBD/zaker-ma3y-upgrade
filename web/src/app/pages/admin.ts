@@ -78,8 +78,12 @@ const LABELS: Record<string, string> = {
         <div class="small muted" dir="ltr" style="text-align:start">{{ u.phone }}</div>
         <div class="small">{{ 'المساحة:' | t:'Storage:' }} {{ mbv(u.derived_bytes) }} {{ 'من' | t:'of' }} {{ mbv(u.quota_bytes) }}</div>
         <div class="acts">
-          <button class="btn small teal" (click)="act(u.id,'activate',{days:30})">{{ 'تفعيل 30 يوم' | t:'Activate 30 days' }}</button>
-          <button class="btn small ghost" (click)="act(u.id,'lock')">{{ 'قفل' | t:'Lock' }}</button>
+          @if (u.access === 'locked' && !u.phone_pending) {
+            <button class="btn small teal" [attr.data-unlock]="u.id" (click)="act(u.id,'activate',{days:30})" [title]="'يفتح الحساب بتفعيل 30 يوم' | t:'Unlocks the account by activating it for 30 days'">{{ 'فتح' | t:'Unlock' }}</button>
+          } @else {
+            <button class="btn small teal" (click)="act(u.id,'activate',{days:30})">{{ 'تفعيل 30 يوم' | t:'Activate 30 days' }}</button>
+            <button class="btn small ghost" [attr.data-lock]="u.id" (click)="act(u.id,'lock')">{{ 'قفل' | t:'Lock' }}</button>
+          }
           <input class="q" type="number" min="1" max="5000" [(ngModel)]="quota[u.id]" [placeholder]="'م.ب' | t:'MB'" [attr.aria-label]="'الحصة بالميجا' | t:'Quota in MB'" dir="ltr">
           <button class="btn small ghost" (click)="setQuota(u.id)">{{ 'حفظ الحصة' | t:'Save quota' }}</button>
         </div>

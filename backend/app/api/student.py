@@ -43,6 +43,8 @@ ERROR_AR = {
     "quota_exceeded": "المحتوى المحوَّل أكبر من المساحة المتاحة.",
     "recording_too_long": "التسجيل أطول من الحد المسموح. قسّمه لأجزاء.",
     "duplicate_content": "المحتوى ده (أو شبيه جدًا بيه) موجود عندك في محاضرة تانية. ماتخزّنش تاني ومااتحسبش عليك. امسح المحاولة دي.",
+    "lecture_needs_more_calls": "المحاضرة طويلة على معالجة واحدة. هنقسّمها أجزاء ونجهّزها كلها.",
+    "lecture_too_long": "المحاضرة أطول من الحد. قسّمها لأجزاء وارفعهم واحد واحد.",
     "provider_error": FRIENDLY,
     "bad_model_output": FRIENDLY,
     "server_busy": FRIENDLY,
@@ -66,7 +68,7 @@ def _run_failed(db: Session, user: User, run) -> None:
 def lecture_card(db: Session, lec: Lecture) -> dict:
     return {
         "id": lec.id, "title": lec.title, "subject_id": lec.subject_id, "source": lec.source, "status": lec.status,
-        "duration_min": round(lec.duration_min, 1), "error": lec.error, "error_ar": ERROR_AR.get(lec.error or "", None),
+        "duration_min": round(lec.duration_min, 1), "error": lec.error, "error_ar": (ERROR_AR.get(lec.error or "", FRIENDLY) if lec.error else None),
         "bytes": lec.md_bytes + lec.pack_bytes, "created_at": lec.created_at.isoformat(),
     }
 

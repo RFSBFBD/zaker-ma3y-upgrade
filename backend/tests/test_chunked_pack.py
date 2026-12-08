@@ -72,16 +72,22 @@ def test_truncated_part_stops_at_once_with_no_further_calls(db):
     assert run.status == "failed" and run.error == "provider_error" and p.calls == 2
 
 
-def test_more_windows_than_the_call_cap_fails_before_any_call(db):
+def test_more_windows_than_the_call_cap_are_studied_in_slices(db):
+    """The cap is respected, not bypassed: the first run covers three windows and leaves the rest queued."""
     u = make_user(db)
     lec = mk_lecture(db, u, lecture_text(100))   # 5 windows, cap is 3
-    p = FakeProvider([reply_for(1)])
+    p = FakeProvider([reply_for(i) for i in (1, 25, 49)])
     run = run_goal(db, p, u, "study_pack", "k1", lec.id)
-    assert run.status == "failed" and run.error == "lecture_needs_more_calls" and p.calls == 0
+    assert run.status == "done" and run.llm_calls == 3 and p.calls == 3
+    db.refresh(lec)
+    assert lec.status == "processing" and lec.pack["win_to"] == 3
+    lec2 = mk_lecture(db, u, lecture_text(100))
     set_setting(db, "max_llm_calls_per_run", "5"); db.commit()
     p2 = FakeProvider([reply_for(i) for i in (1, 25, 49, 73, 97)])
-    run2 = run_goal(db, p2, u, "study_pack", "k2", lec.id)
+    run2 = run_goal(db, p2, u, "study_pack", "k2", lec2.id)
     assert run2.status == "done" and p2.calls == 5
+    db.refresh(lec2)
+    assert lec2.status == "ready"
 
 
 def test_retry_inside_a_part_counts_one_logical_call(db):
@@ -98,3 +104,29 @@ def test_merge_adds_citations_of_a_dropped_duplicate_to_the_kept_one():
     b = parse_pack(json.dumps({**reply_for(1), "summary": [{"text": reply_for(1)["summary"][0]["text"] + "!", "cites": [2]}]}, ensure_ascii=False), segs)
     m = merge_packs([a, b])
     assert len(m.summary) == 1 and m.summary[0].cites == [1, 2]
+
+
+def test_long_lecture_finishes_across_several_runs_without_raising_the_cap(db):
+    """A lecture bigger than the per-run call cap is studied in slices: each run stays inside the cap, carries its
+    finished slice forward, and the last slice marks the lecture ready. The cap is never raised."""
+    from app.jobs import queue, worker
+
+    u = make_user(db)
+    lec = mk_lecture(db, u, lecture_text(60))          # three windows
+    set_setting(db, "max_llm_calls_per_run", "1")
+    db.commit()
+    p = FakeProvider([reply_for(1), reply_for(25), reply_for(49)])
+
+    first = run_goal(db, p, u, "study_pack", "k1", lec.id)
+    assert first.status == "done" and first.llm_calls == 1 and p.calls == 1
+    db.refresh(lec)
+    assert lec.status == "processing" and lec.pack["win_to"] == 1
+    assert len(lec.pack["partial_parts"]) == 1
+
+    for _ in range(5):                                  # the next slices arrive as their own queued jobs
+        if not worker.run_once(db, p):
+            break
+    db.refresh(lec)
+    assert lec.status == "ready" and p.calls == 3
+    assert [c for it in lec.pack["summary"] for c in it["cites"]] == [1, 25, 49]
+    assert queue.claim(db) is None                      # nothing left waiting

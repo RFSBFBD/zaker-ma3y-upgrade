@@ -29,6 +29,16 @@ class CacheOut(_Out):
 
 class Est(_Out):
     est_cost: float
+    # A long lecture is studied in slices: which windows this run covers, and whether another slice is still waiting.
+    win_from: Optional[int] = None
+    win_to: Optional[int] = None
+    more: Optional[bool] = None
+
+
+class PackPersisted(_Out):
+    saved: Optional[bool] = None
+    more: Optional[bool] = None
+    win_to: Optional[int] = None
 
 
 class PackOut(_Out):
@@ -102,7 +112,7 @@ class SavedOut(_Out):
 
 SCHEMAS: dict[str, type[_Out]] = {
     "load_lecture": NChars, "segment": NSegs, "cache_lookup": CacheOut, "require_provider": Empty, "estimate_cost": Est,
-    "approval_gate": Empty, "generate_pack": PackOut, "verify_pack": VerifyPackOut, "repair_pack": RepairOut, "persist_pack": Empty,
+    "approval_gate": Empty, "generate_pack": PackOut, "verify_pack": VerifyPackOut, "repair_pack": RepairOut, "persist_pack": PackPersisted,
     "retrieve_segments": Hits, "generate_answer": AnswerOut, "verify_answer": VerifyAnswerOut, "verify_cross_language": Judged,
     "persist_answer": Empty, "generate_external": ExternalOut, "persist_external": Empty, "web_search": PassagesOut, "generate_web": WebAnswerOut, "persist_web": Empty, "retrieve_concept": Hits, "generate_quiz": QuizOut, "verify_quiz": Support, "persist_quiz": QuizItemOut,
     "generate_flashcards": CardsOut, "verify_flashcards": KeptOut, "persist_flashcards": SavedOut,

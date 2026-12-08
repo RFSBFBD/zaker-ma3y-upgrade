@@ -62,6 +62,33 @@ def _wait_and_run(job_id: int, wait_seconds: float) -> None:
         db.close()
 
 
+def queue_state() -> dict:
+    """What the queue holds right now, so a tick that ran nothing can say why. Never raises."""
+    from sqlalchemy import func, select
+
+    from ..core.db import new_session
+    from ..models import Job
+
+    db = new_session()
+    try:
+        counts = {status: n for status, n in db.execute(select(Job.status, func.count()).group_by(Job.status)).all()}
+        job = db.scalar(select(Job).where(Job.status.in_(("queued", "running"))).order_by(Job.id))
+        return {
+            "jobs": counts,
+            "oldest": None if job is None else {
+                "id": job.id, "type": job.type, "status": job.status, "attempts": job.attempts,
+                "run_after": job.run_after.isoformat() if job.run_after else None,
+                "locked_at": job.locked_at.isoformat() if job.locked_at else None,
+                "last_error": job.last_error,
+            },
+        }
+    except Exception:  # noqa: BLE001 - diagnostics must never break the tick
+        log.exception("queue_state failed")
+        return {}
+    finally:
+        db.close()
+
+
 def drain(db=None, limit: int = 3) -> int:
     """Run up to `limit` queued jobs now. Returns how many ran. Never raises."""
     from ..core.db import new_session

@@ -270,7 +270,10 @@ def study_pack_job(db: Session, provider: AiProvider | None, payload: dict) -> N
         return
     user = db.get(User, lec.user_id)
     assert user
-    run = run_goal(db, provider, user, "study_pack", f"pack-run:{lec.id}", lec.id)
+    win_from = int(payload.get("win_from") or 0)
+    done_packs = payload.get("done_packs") or []
+    args = {"win_from": win_from, "done_packs": done_packs} if (win_from or done_packs) else None
+    run = run_goal(db, provider, user, "study_pack", f"pack-run:{lec.id}:w{win_from}", lec.id, args=args)
     db.refresh(lec)
     if run.status == "failed" and run.error == "provider_error":
         raise RuntimeError("provider_error")  # let the queue retry with backoff

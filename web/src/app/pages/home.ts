@@ -21,8 +21,8 @@ import { MySubjects } from './my-subjects';
     .drop{border:2px dashed var(--line);border-radius:var(--r);padding:1.2rem;text-align:center;background:rgba(255,255,255,.5)}
     .drop.on{border-color:var(--teal);background:rgba(14,124,115,.08)}
     .locked a.btn{margin-top:.9rem;display:inline-flex;text-decoration:none}
-    .locked{background:linear-gradient(135deg,#fff4e0,#fde2d6);border-color:#f0b9a5}
-    .remind{display:grid;gap:.4rem;margin-top:1rem;background:#eef8f6;border-color:#9fd4cc}
+    .locked{background:linear-gradient(135deg,color-mix(in srgb,var(--warn) 12%,var(--card)),color-mix(in srgb,var(--bad) 10%,var(--card)));border-color:color-mix(in srgb,var(--warn) 35%,var(--line));color:var(--ink)}
+    .remind{display:grid;gap:.4rem;margin-top:1rem;background:color-mix(in srgb,var(--ok) 10%,var(--card));border-color:color-mix(in srgb,var(--ok) 30%,var(--line))}
     .rec{display:inline-flex;gap:.5rem;align-items:center}
     .recdot{width:12px;height:12px;border-radius:50%;background:var(--coral)}
     .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin:0 0 1rem;flex-wrap:wrap}

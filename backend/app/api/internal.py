@@ -37,4 +37,5 @@ def tick(x_internal_key: str = Header(default="")) -> dict:
         raise HTTPException(status_code=503, detail="internal_key_not_configured")
     if not secrets.compare_digest(x_internal_key.encode(), key.encode()):
         raise HTTPException(status_code=403, detail="forbidden")
-    return {"ran": inline.drain(limit=3)}
+    ran = inline.drain(limit=3)
+    return {"ran": ran, **inline.queue_state()}

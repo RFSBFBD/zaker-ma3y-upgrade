@@ -28,7 +28,7 @@ from ..models import AgentRun, AgentStep, AiCache, ChatMessage, Lecture, User
 from . import budget
 from .state_schema import validate_output
 from .provider import AiProvider, ProviderError, TransientProviderError
-from .study import (MAX_WINDOWS, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, parse_cards, parse_external, Segment, cache_key, estimate_tokens, numbered, parse_answer, parse_pack, retrieve, is_broad, BROAD_K,
+from .study import (MAX_WINDOWS, StudyPack, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, parse_cards, parse_external, Segment, cache_key, estimate_tokens, numbered, parse_answer, parse_pack, retrieve, is_broad, BROAD_K,
                     segment_transcript, support_ratio, WEAK_BELOW)
 
 ABSTAIN_TEXT = "مش لاقي الإجابة دي في المحاضرة دي، فمش هخمّن. جرّب تسأل بصيغة تانية أو راجع مصدرك."
@@ -188,13 +188,22 @@ def t_estimate_cost(c: Ctx) -> dict[str, Any]:
     if c.state.get("cached"):
         return {"_skip": "cached"}
     assert c.provider
-    n = len(split_windows(c.segs))
+    wins = split_windows(c.segs)
+    n = len(wins)
     if n > MAX_WINDOWS:
         raise StepFailed("lecture_too_long")
-    if n > int(get_num(c.db, "max_llm_calls_per_run")):
-        raise StepFailed("lecture_needs_more_calls")  # fail closed before any call: the per-run call cap is never raised silently
-    est = c.provider.estimate_cost(estimate_tokens(numbered(c.segs)) + PROMPT_OVERHEAD * n, OUT_TOKENS_PACK * n)
-    return {"est_cost": round(est, 6)}
+    # The per-run call cap is a cost guard, not a size limit. A long lecture is studied in slices: this run takes the
+    # next `cap` windows, carries the finished slices forward, and queues the next slice as its own run. No window is
+    # ever paid for twice and the cap itself is never raised.
+    cap = max(1, int(get_num(c.db, "max_llm_calls_per_run")))
+    win_from = max(0, min(int(c.state.get("win_from") or 0), n))
+    win_to = min(n, win_from + cap)
+    if win_to <= win_from:
+        raise StepFailed("lecture_needs_more_calls")
+    slice_segs = [sg for w in wins[win_from:win_to] for sg in w]
+    k = win_to - win_from
+    est = c.provider.estimate_cost(estimate_tokens(numbered(slice_segs)) + PROMPT_OVERHEAD * k, OUT_TOKENS_PACK * k)
+    return {"est_cost": round(est, 6), "win_from": win_from, "win_to": win_to, "more": win_to < n}
 
 
 @tool("approval_gate", "Pause for an admin when the estimated cost is over the approval threshold")
@@ -212,8 +221,11 @@ def t_generate_pack(c: Ctx) -> dict[str, Any]:
         return {"_skip": "cached"}
     assert c.provider
     system, _ = policy_for(c.profile)
-    wins = split_windows(c.segs)
-    if len(wins) == 1:
+    all_wins = split_windows(c.segs)
+    win_from = int(c.state.get("win_from") or 0)
+    win_to = int(c.state.get("win_to") or len(all_wins))
+    wins = all_wins[win_from:win_to] or all_wins[:1]
+    if len(all_wins) == 1:
         prompt = f"{PACK_INSTRUCTIONS}\n\n<lecture_segments>\n{numbered(c.segs)}\n</lecture_segments>"
         res = c.llm("generate_pack", "process", 0, c.state.get("est_cost", 0.0),
                     lambda: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
@@ -223,9 +235,9 @@ def t_generate_pack(c: Ctx) -> dict[str, Any]:
     per = c.state.get("est_cost", 0.0) / len(wins)
     for i, w in enumerate(wins):
         loc = local_segments(w)
-        prompt = (f"{PACK_INSTRUCTIONS}\n\nده الجزء {i + 1} من {len(wins)} من المحاضرة. لخّص الجزء ده بس.\n"
+        prompt = (f"{PACK_INSTRUCTIONS}\n\nده الجزء {win_from + i + 1} من {len(all_wins)} من المحاضرة. لخّص الجزء ده بس.\n"
                   f"<lecture_segments>\n{numbered(loc)}\n</lecture_segments>")
-        res = c.llm(f"generate_pack_{i + 1}", "process", 0, per,
+        res = c.llm(f"generate_pack_{win_from + i + 1}", "process", 0, per,
                     lambda prompt=prompt: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
         part = parse_pack(res.text, loc)
         if not part:
@@ -269,6 +281,22 @@ def t_persist_pack(c: Ctx) -> dict[str, Any]:
     if not pack:
         raise StepFailed("bad_model_output")
     assert c.lecture
+    done = list(c.state.get("done_packs") or [])
+    if c.state.get("more"):
+        # A long lecture is studied in slices. Keep this slice, queue the next one as its own run, and only call the
+        # lecture ready when the last slice lands.
+        parts = done + [pack]
+        win_to = int(c.state.get("win_to") or 0)
+        c.lecture.status, c.lecture.error = "processing", None
+        c.lecture.pack = {"partial_parts": parts, "win_to": win_to}   # progress survives a crash or a restart
+        c.lecture.pack_bytes = 0
+        from ..jobs.queue import enqueue
+        enqueue(c.db, "study_pack", {"lecture_id": c.lecture.id, "win_from": win_to, "done_packs": parts},
+                f"pack:{c.lecture.id}:w{win_to}")
+        c.db.commit()
+        return {"saved": False, "more": True, "win_to": win_to}
+    if done:
+        pack = merge_packs([StudyPack(**p) for p in done] + [StudyPack(**pack)]).model_dump()
     c.lecture.pack = pack
     c.lecture.pack_bytes = len(json.dumps(pack, ensure_ascii=False).encode())
     c.lecture.status = "ready"

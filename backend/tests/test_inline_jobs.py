@@ -63,7 +63,8 @@ def test_tick_with_the_right_key_runs_waiting_jobs(client, monkeypatch):
     monkeypatch.setenv("MSP_INTERNAL_KEY", "a-long-internal-key")
     monkeypatch.setattr(inline, "drain", lambda limit=3: 2)
     r = client.post("/api/internal/tick", headers={"X-Internal-Key": "a-long-internal-key"})
-    assert r.status_code == 200 and r.json() == {"ran": 2}
+    body = r.json()
+    assert r.status_code == 200 and body["ran"] == 2 and "jobs" in body
 
 
 def test_tick_is_disabled_when_no_key_is_configured(client, monkeypatch):
