@@ -123,6 +123,28 @@ const TASKS: [string, string, string][] = [
     <p class="small muted">{{ 'حد لطالب معين أو إيقاف الـAI عنده: لسه مفيش شاشة، موجود في الـAPI بس.' | t:'Limits or a block for one student: API only so far, no screen yet.' }}</p>
   </section>
 
+  <section class="card" id="router" style="margin-top:1rem"><h2>{{ 'الراوتر: توزيع المهام على المفاتيح' | t:'Router: how work is spread across keys' }}</h2>
+    <p class="small muted">{{ 'الراوتر بيختار المفتاح حسب نوع المهمة وصعوبتها وصحة المفتاح وسرعته، ولو المفتاح القائد سكت مفتاح تاني بيبدأ نفس الطلب بالتوازي وأول رد سليم هو اللي يرجع للطالب. كل محاولة بتتحسب بالتوكنز والتكلفة.' | t:'The router picks the key from the kind of task, how heavy it is, and each key health and speed. If the leading key goes quiet, a second key starts the same call in parallel and the first good answer is the one the student gets. Every attempt is counted with its tokens and cost.' }}</p>
+    @if (rt()?.keys; as keys) {
+      <div class="grid">
+        <label>{{ 'الراوتر شغال' | t:'Router on' }}<input id="rton" type="checkbox" [checked]="rt().settings.enabled" (change)="saveRouter({ enabled: $any($event.target).checked })"></label>
+        <label>{{ 'السباق بعد (ms، 0 = مقفول)' | t:'Race after (ms, 0 = off)' }}<input id="rtrace" type="number" min="0" max="120000" [value]="rt().settings.race_ms" (change)="saveRouter({ race_ms: +$any($event.target).value })"></label>
+        <label>{{ 'أقصى توازي' | t:'Max parallel' }}<input id="rtpar" type="number" min="1" max="16" [value]="rt().settings.max_parallel" (change)="saveRouter({ max_parallel: +$any($event.target).value })"></label>
+      </div>
+      <table id="rtkeys"><tr><th>{{ 'المفتاح' | t:'Key' }}</th><th>{{ 'الطبقة' | t:'Tier' }}</th><th>{{ 'طلبات النهاردة' | t:'Requests today' }}</th><th>Tokens</th><th>{{ 'التكلفة' | t:'Cost' }}</th><th>{{ 'أخطاء' | t:'Errors' }}</th><th>{{ 'متوسط الزمن' | t:'Avg ms' }}</th><th>{{ 'الحالة' | t:'Status' }}</th></tr>
+        @for (k of keys; track k.id) { <tr [attr.data-rkey]="k.name"><td dir="ltr">{{ k.name }}</td><td>tier {{ k.tier }}</td><td>{{ k.requests_today || 0 }}</td><td>{{ k.tokens_today || 0 }}</td><td dir="ltr">\${{ k.cost_today_usd || 0 }}</td><td>{{ k.error_rate || 0 }}%</td><td>{{ k.avg_ms || 0 }}</td><td>{{ statusText(k.status) }}</td></tr> }
+      </table>
+      @if (rt().accounts?.length) {
+        <h3>{{ 'استهلاك الحسابات النهاردة' | t:'Per account today' }}</h3>
+        <table id="rtaccounts"><tr><th>{{ 'الحساب' | t:'Account' }}</th><th>{{ 'طلبات' | t:'Requests' }}</th><th>Tokens</th><th>{{ 'التكلفة' | t:'Cost' }}</th><th>{{ 'حد الطلبات' | t:'Request limit' }}</th></tr>
+          @for (a of rt().accounts; track a.user_id) { <tr [attr.data-racc]="a.user_id"><td>{{ a.name || a.user_id }}</td><td>{{ a.requests_today }}</td><td>{{ a.tokens_today }}</td><td dir="ltr">\${{ a.cost_today_usd }}</td><td>{{ a.limit_requests || ('من غير حد' | t:'no limit') }}</td></tr> }
+        </table>
+      }
+      <p class="small muted" id="rtraces">{{ 'سباقات النهاردة' | t:'Races today' }}: {{ rt().races?.started || 0 }} — {{ 'كسبها المفتاح التاني' | t:'won by the second key' }}: {{ rt().races?.second_won || 0 }}</p>
+      @if (routerMsg()) { <p class="small" id="routormsg" role="status">{{ routerMsg() }}</p> }
+    }
+  </section>
+
   <section class="card" id="usage" style="margin-top:1rem"><h2>{{ 'الاستهلاك والتكلفة' | t:'Usage and cost' }}</h2>
     @if (usage(); as u) {
       <p>{{ 'النهاردة' | t:'Today' }}: {{ u.today.requests }} {{ 'طلب' | t:'requests' }} · {{ u.today.tokens_in + u.today.tokens_out }} tokens · $<span dir="ltr">{{ u.today.cost_usd }}</span></p>
@@ -140,6 +162,7 @@ export class AiAdminPage implements OnInit {
   private api = inject(Api);
   tasks = TASKS;
   provs = signal<Prov[]>([]); routes = signal<Record<string, Route>>({}); canStore = signal(true);
+  rt = signal<any>(null); routerMsg = signal('');
   usage = signal<any>(null); alerts = signal<{ code: string; provider?: string; age_days?: number; percent_used?: number | null; student?: string; requests_last_hour?: number; requests_last_minute?: number; cap?: number; limit_per_minute?: number }[]>([]); provUsage = signal<any[]>([]);
   err = signal(''); msg = signal(''); busy = signal(false);
   settings: Record<string, string> = {}; limReq = 0; limTok = 0; limHour = 60; limShare = 80;
@@ -158,7 +181,15 @@ export class AiAdminPage implements OnInit {
       this.offs = Object.fromEntries(TASKS.map(t => [t[0], (this.settings['ai_off_' + t[0]] ?? d['ai_off_' + t[0]] ?? '0') === '1']));
       // plain fields are assigned first; the signals last, because setting a signal is what re-renders the page
       this.aiOn.set(u.ai_enabled ?? '1'); this.usage.set(u); this.provUsage.set(u.providers ?? []); this.alerts.set(u.alerts); this.canStore.set(r.can_store_keys); this.routes.set(r.routes); this.provs.set(r.providers);
+      await this.loadRouter();
     } catch (e) { this.fail(e); }
+  }
+  /** The router panel is its own request: a router endpoint that is not deployed yet must not blank the page. */
+  async loadRouter() { try { this.rt.set(await this.api.admin('GET', '/ai/router')); } catch { this.rt.set(null); } }
+  async saveRouter(patch: object) {
+    this.routerMsg.set('');
+    try { const settings = await this.api.admin('PUT', '/ai/router/settings', patch); this.rt.set({ ...(this.rt() ?? {}), settings }); this.routerMsg.set('اتحفظ.'); }
+    catch (e) { this.routerMsg.set(e instanceof ApiError && e.code === 'light_above_heavy' ? 'حد «خفيف» لازم يكون أقل من «تقيل».' : 'معرفناش نحفظ إعداد الراوتر.'); }
   }
   alertText(a: { code: string; provider?: string; age_days?: number; percent_used?: number | null; student?: string; requests_last_hour?: number; requests_last_minute?: number; cap?: number; limit_per_minute?: number }): string {
     const n = a.provider ?? '';

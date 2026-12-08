@@ -74,9 +74,11 @@ one release of safety.
 
 ## What is not done
 
-- **No admin screen for the router yet.** The numbers and the switches exist in the API only; the Angular page
-  (`web/src/app/pages/ai-admin.ts`) still shows the per-provider usage it showed before. That is the next step,
-  and it needs the web toolchain installed to build and look at the result.
-- The race is not measured on a real vendor: unit tests use a mocked transport with a deliberate 1.5 s delay.
+- **The admin panel is covered by component tests and a production build, not by a screenshot.** The section in
+  `web/src/app/pages/ai-admin.ts` (`#router`) renders the per-key and per-account numbers and writes the three
+  knobs; two vitest cases assert the rendered values and the saved `race_ms`. Nobody has looked at it in a browser
+  yet, and it has not been seen against a real `/api/admin/ai/router` response.
+- The race is not measured on a real vendor: unit tests use a mocked transport with a deliberate 1.5 s delay. On
+  that setup a 1500 ms slow key becomes a 350 ms answer with `race_ms = 300`, and the losing call is still counted.
 - Nothing here decides *quality*: a key that answers fast and wrong still wins a race. The grounding gate and the
   answer checks stay the place where wrong answers are caught.

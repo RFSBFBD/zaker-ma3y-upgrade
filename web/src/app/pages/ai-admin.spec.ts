@@ -8,6 +8,10 @@ const USAGE = { alerts: [{ code: 'rotate_key', provider: 'gem', age_days: 95 }],
   today: { requests: 2, tokens_in: 10, tokens_out: 5, cost_usd: 0.01, released_or_failed: 0 }, month: { requests: 4, tokens_in: 20, tokens_out: 5, cost_usd: 0.02, released_or_failed: 1 }, by_service: [{ key: 'question', requests: 2, tokens: 15, cost_usd: 0.01 }], by_model: [], by_student: [] };
 const PROV = { providers: [{ id: 1, name: 'gem', kind: 'gemini', base_url: '', model: 'm1', account_id: '', enabled: true, role: 'primary', key: '••••9999' }], routes: { summary: { provider_id: null, model: '' } }, can_store_keys: true };
 const OV = { settings: {}, setting_defaults: { ai_daily_requests_per_student: '0', ai_daily_tokens_per_student: '0', ai_off_qa: '1' } };
+const ROUTER = { settings: { enabled: true, race_ms: 4000, retry_transient: 1, max_parallel: 4, light_chars: 2500, heavy_chars: 12000 }, lanes: [], recent: [],
+  keys: [{ id: 1, name: 'gem', tier: 2, requests_today: 7, tokens_today: 900, cost_today_usd: 0.012, error_rate: 0, avg_ms: 800, status: 'ok' }],
+  accounts: [{ user_id: 5, name: 'سارة', requests_today: 3, tokens_today: 400, cost_today_usd: 0.004, limit_requests: 100, blocked: false }],
+  races: { started: 2, first_won: 1, second_won: 1 } };
 
 async function mount(canStore = true) {
   const api = TestBed.inject(Api);
@@ -17,6 +21,8 @@ async function mount(canStore = true) {
     if (p === '/ai/providers' && m === 'GET') return { ...PROV, can_store_keys: canStore } as any;
     if (p === '/ai/usage') return USAGE as any;
     if (p === '/overview') return OV as any;
+    if (p === '/ai/router' && m === 'GET') return ROUTER as any;
+    if (p === '/ai/router/settings') return { ...ROUTER.settings, ...(b as object) } as any;
     return {} as any;
   });
   const f = TestBed.createComponent(AiAdminPage); f.detectChanges(); await f.whenStable(); await new Promise(r => setTimeout(r, 30)); f.detectChanges();
@@ -109,5 +115,28 @@ describe('AiAdminPage', () => {
     expect(el.querySelector('[data-pu="gem"]')?.textContent).toContain('85%');
     expect(el.querySelector('[data-alert="provider_warning"]')?.textContent).toContain('85%');
     expect(el.querySelector('[data-alert="no_backup_provider"]')).not.toBeNull();
+  });
+});
+
+describe('AiAdminPage router panel', () => {
+  beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
+  afterEach(() => vi.restoreAllMocks());
+
+  it('shows what each key and each account spent today, with the race counters', async () => {
+    const { el } = await mount();
+    const key = el.querySelector('[data-rkey="gem"]');
+    expect(key?.textContent).toContain('900');            // tokens
+    expect(key?.textContent).toContain('0.012');          // cost
+    expect(el.querySelector('[data-racc="5"]')?.textContent).toContain('400');
+    expect(el.querySelector('#rtraces')?.textContent).toContain('2');
+  });
+
+  it('saves a router knob through the settings endpoint', async () => {
+    const { el, calls } = await mount();
+    const box = el.querySelector('#rtrace') as HTMLInputElement;
+    box.value = '1500';
+    box.dispatchEvent(new Event('change'));
+    await new Promise(r => setTimeout(r, 30));
+    expect(calls.some(c => c[0] === 'PUT' && c[1] === '/ai/router/settings' && (c[2] as any).race_ms === 1500)).toBe(true);
   });
 });
