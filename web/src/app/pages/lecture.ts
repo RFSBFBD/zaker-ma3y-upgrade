@@ -1,4 +1,4 @@
-import { Component, inject, input, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, ElementRef, inject, input, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { T } from '../i18n';
@@ -37,7 +37,7 @@ import { NotesPopup } from './notes-popup';
   template: `
   <a routerLink="/الرئيسية" class="small">{{ '← محاضراتك' | t:'← Your lectures' }}</a>
   @if (d(); as l) {
-    <div class="row" style="margin-top:.4rem"><h1 class="grow" style="margin:0">{{ l.title }}</h1>
+    <div class="row" style="margin-top:.4rem"><h1 class="grow" style="margin:0" dir="auto">{{ l.title }}</h1>
       <span class="pill" [class]="'pill ' + tone()">{{ label() | t:enLabel() }}</span></div>
     @if (locked()) { <div class="note" role="status" id="locked"><b>{{ 'حسابك مقفول:' | t:'Your account is locked:' }}</b> {{ lockReason() }} {{ 'المحتوى المحفوظ ظاهر للقراءة، وأدوات الذكاء الاصطناعي بترجع لما الحساب يتفتح تاني.' | t:'Saved content stays readable; the AI tools come back when the account is active again.' }}</div> }
     @if (busy()) { <div class="note pulse" role="status">{{ 'بنجهّز المحاضرة في الخلفية. تقدر تقفل الصفحة وترجع، مش هتضيع.' | t:'We are preparing the lecture in the background. You can close the page and come back, nothing is lost.' }}</div> }
@@ -97,7 +97,7 @@ import { NotesPopup } from './notes-popup';
                 <button class="btn small" id="quizbtn" (click)="startQuiz(i.concept)" [disabled]="quizBusy()" [attr.aria-busy]="quizBusy() ? 'true' : null">{{ quizBusy() ? ('بنجهّز السؤال…' | t:'Preparing the question…') : ('اختبرني' | t:'Quiz me') }}</button></div>
               </div>
             }
-            <div class="row small" id="quizopts"><label for="qt">{{ 'نوع السؤال' | t:'Question type' }}</label>
+            <div class="row small" id="quizopts" #quizbox><label for="qt">{{ 'نوع السؤال' | t:'Question type' }}</label>
               <select id="qt" [(ngModel)]="qtype" name="qt"><option value="mcq">{{ 'اختيار من متعدد' | t:'Multiple choice' }}</option><option value="tf">{{ 'صح / غلط' | t:'True / False' }}</option><option value="case">{{ 'حالة' | t:'Case-based' }}</option></select>
               <label for="qd">{{ 'الصعوبة' | t:'Difficulty' }}</label>
               <select id="qd" [(ngModel)]="qdiff" name="qd"><option value="">{{ 'تلقائي حسب مستواك' | t:'Auto (by your level)' }}</option><option value="foundation">{{ 'أساسي' | t:'Basic' }}</option><option value="application">{{ 'تطبيق' | t:'Application' }}</option><option value="challenge">{{ 'تحدي' | t:'Challenge' }}</option></select>
@@ -239,14 +239,20 @@ export class LecturePage implements OnInit, OnDestroy {
     this.sumBusy.set(false);
   }
   lastC = signal('');
+  /** The question or the error renders under the concept list, which on a phone is off-screen: every click scrolls it into view,
+   *  so a tap never looks like nothing happened. */
+  readonly quizbox = viewChild<ElementRef<HTMLElement>>('quizbox');
+  private revealQuiz() {
+    setTimeout(() => { const el = this.quizbox()?.nativeElement; if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 0);
+  }
   /** One click always ends in one of three visible states: a question, a clear error with a retry, or a loading line. It used to
    *  hang with no message and leave the button disabled, so the second click sent nothing at all. */
   async startQuiz(c: string) {
     const concept = (c ?? '').trim();
     this.lastC.set(concept);
     this.quizErr.set('');
-    if (!concept) { this.quizErr.set('اكتب المفهوم الأول، وبعدين اضغط اختبرني.'); return; }
-    if (!this.aiOn()) { this.quizErr.set('الذكاء الاصطناعي متوقف مؤقتًا، فمش هينفع أولّد سؤال دلوقتي. النص والملخصات المحفوظة لسه متاحة.'); return; }
+    if (!concept) { this.quizErr.set('اكتب المفهوم الأول، وبعدين اضغط اختبرني.'); this.revealQuiz(); return; }
+    if (!this.aiOn()) { this.quizErr.set('الذكاء الاصطناعي متوقف مؤقتًا، فمش هينفع أولّد سؤال دلوقتي. النص والملخصات المحفوظة لسه متاحة.'); this.revealQuiz(); return; }
     this.quizBusy.set(true); this.result.set(null); this.quiz.set(null); this.queue.set([]);
     try {
       const r = await this.api.quiz(+this.id(), concept, { qtype: this.qtype, difficulty: this.qdiff || null, count: this.qcount });
@@ -255,7 +261,7 @@ export class LecturePage implements OnInit, OnDestroy {
       this.quiz.set(all[0]); this.queue.set(all.slice(1));
     } catch (e) {
       this.quizErr.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.');
-    } finally { this.quizBusy.set(false); }
+    } finally { this.quizBusy.set(false); this.revealQuiz(); }
   }
   nextQ() { const q = this.queue(); if (!q.length) return; this.result.set(null); this.quiz.set(q[0]); this.queue.set(q.slice(1)); }
   async choose(i: number) {

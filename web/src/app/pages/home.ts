@@ -135,7 +135,7 @@ import { MySubjects } from './my-subjects';
             <div class="lec">
               <i class="dot" [style.background]="dot(l)" [class.pulse]="busy(l)"></i>
               <div class="grow">
-                <a class="t" [routerLink]="['/محاضرة', l.id]">{{ l.title }}</a>
+                <a class="t" dir="auto" [routerLink]="['/محاضرة', l.id]">{{ l.title }}</a>
                 <div class="small muted">{{ l.duration_min ? l.duration_min + (' دقيقة · ' | t:' min · ') : '' }}{{ mbv(l.bytes) }}</div>
                 @if (l.error_ar) { <div class="small" style="color:var(--bad)">{{ l.error_ar }}</div> }
               </div>

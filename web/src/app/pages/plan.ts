@@ -26,11 +26,12 @@ import { T } from '../i18n';
       @if (v.overdue) { <span class="od" id="overdue">· {{ 'متأخرة' | t:'Overdue' }}: {{ v.overdue }}</span> }</h2>
       @for (t of v.tasks; track t.id) {
         <div class="task" [class.done]="t.done"><input type="checkbox" [checked]="t.done" [attr.aria-label]="t.title" (change)="toggle(t.id, !t.done)">
-          <span dir="auto">{{ t.title }} <small class="muted">· {{ t.due_date }} · {{ t.minutes }} {{ 'د' | t:'min' }}</small>
+          <span dir="auto">{{ t.title }} <small class="muted">· {{ fmtDate(t.due_date) }} · {{ t.minutes }} {{ 'د' | t:'min' }}</small>
             @if (t.overdue) { <b class="od"> {{ 'متأخرة' | t:'Overdue' }}</b> } @if (t.today && !t.done) { <b> · {{ 'النهارده' | t:'Today' }}</b> }</span>
           <button class="btn ghost small" (click)="remove(t.id)">{{ 'امسح' | t:'Delete' }}</button></div>
       } @empty { <p class="muted">{{ 'مفيش مهام لسه.' | t:'No tasks yet.' }}</p> }
       <div class="addrow"><input type="text" id="nt" dir="auto" maxlength="160" [placeholder]="'مهمة جديدة'" [(ngModel)]="title" name="nt"><input type="date" id="nd" [(ngModel)]="due" name="nd">
+        @if (due) { <small class="muted">{{ fmtDate(due) }}</small> }
         <button class="btn teal small" id="addt" (click)="add()">{{ 'ضيف' | t:'Add' }}</button></div>
     </section>
   }`,
@@ -41,6 +42,14 @@ export class PlanPage implements OnInit {
   title = ''; due = '';
   examOf(id: number) { return this.exams()[id] ?? ''; }
   async ngOnInit() { await this.load(); }
+  /** The native date picker follows the phone's own locale (mm/dd/yyyy on an en-US phone), so the day the student actually picked
+   *  is spelled out next to it in Latin digits with the month named. */
+  fmtDate(d: string) {
+    if (!d) return '';
+    const p = d.split('-').map(Number);
+    if (p.length !== 3 || !p[0] || !p[1] || !p[2]) return d;
+    try { return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(Date.UTC(p[0], p[1] - 1, p[2]))); } catch { return d; }
+  }
   async load() {
     try { const [s, e, p] = await Promise.all([this.api.subjects(), this.api.planExams(), this.api.planTasks()]);
       this.exams.set(Object.fromEntries(e.map(x => [x.subject_id, x.exam_date]))); this.subjects.set(s); this.p.set(p); if (!this.due) this.due = p.today; }

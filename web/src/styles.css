@@ -78,6 +78,9 @@ h1,h2,h3{line-height:1.3;margin:0 0 .5rem;font-weight:700}
 h1{font-size:var(--fs-5)} h2{font-size:var(--fs-4)} h3{font-size:var(--fs-3)}
 a{color:var(--teal2);text-underline-offset:3px}
 button,input,select,textarea{font:inherit;color:inherit}
+/* A bare <select> outside a .field keeps the browser's own white box, which on a phone reads as an empty control with faint
+   text on top of the dark card. Give every select the field look. */
+select{background:var(--card);color:var(--ink);border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);border-radius:var(--r-ctl);padding:.45rem .7rem;min-height:44px;max-width:100%}
 
 .btn{border:0;border-radius:var(--r-ctl);padding:.65rem 1.1rem;background:var(--teal);color:var(--btn-fg);cursor:pointer;font-weight:600;min-height:44px}
 .btn:disabled{opacity:.5;cursor:not-allowed}

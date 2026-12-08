@@ -209,7 +209,9 @@ export function layoutMap(data: MapInput): Layout {
   styles: [`
     .full-label,.full-hint{margin:.55rem 0 0;padding:.55rem .9rem;border-radius:12px;text-align:center;
       font-size:.95rem;line-height:1.5;font-weight:700}
-    .full-label{background:#10202f;color:#fff}
+    /* A phone has no hover, and the label sat under the whole map — below the fold. It floats over the map instead. */
+    .full-label{position:fixed;left:50%;transform:translateX(-50%);bottom:1rem;z-index:30;max-width:92vw;margin:0;
+      background:#10202f;color:#fff;box-shadow:0 10px 28px rgba(0,0,0,.32)}
     .full-hint{margin:0;padding:.35rem 0 0;background:none;color:var(--ink2);font-weight:500;font-size:.82rem}
   `],
 })

@@ -145,9 +145,10 @@ import { Prefs, T } from './i18n';
     .foot{text-align:center;padding:1.5rem 1rem 2rem;max-width:720px;margin:0 auto}
     @media (max-width:900px){
       .bar{min-height:56px;padding:.35rem clamp(.9rem,4vw,1.2rem);gap:.35rem}
-      /* التلات سويتشات بتفضل ظاهرة على الموبايل كمان، من غير كلام: أيقونة ونقطتين */
+      /* التلات سويتشات بتفضل ظاهرة على الموبايل مع كلمة قصيرة، عشان محدش يفرّق بينهم بالنقطة اللون بس */
       .prefs{gap:.28rem}
-      .prefs .lbl{display:none}
+      .prefs .lbl{display:inline;font-size:.66rem;font-weight:700;line-height:1}
+      .prefs .icon{padding:0 .35rem}
       .prefs .icon{min-width:32px;height:32px;padding:0 .3rem;gap:0}
       .prefs .seg button{padding:0 .42rem;min-height:30px}
       .words{display:none}
