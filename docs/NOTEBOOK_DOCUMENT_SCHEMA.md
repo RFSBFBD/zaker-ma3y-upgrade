@@ -317,3 +317,15 @@ New tests in `tests/test_notebook_engine.py`:
 | `test_version_one_documents_are_still_valid_and_are_one_page` | backward compatibility |
 | `test_pages_without_version_two_are_refused` | `pages_need_schema_version_2` |
 | `test_pages_round_trip_through_the_api_and_keep_their_own_elements` | a save and a read keep each page's elements apart |
+
+### Element additions for stickers and the atlas
+
+| Field | Where | Rule |
+| --- | --- | --- |
+| type `sticker` | element | an image element that also carries a credit line in `content.meta.attribution` |
+| type `sticker3d` | element | a model element: `content.asset_id` and `asset_version` are required, inline points are refused, and it carries `camera`, `structure` and `structure_id` |
+| `content.structure` | model elements | the raw mesh name the model reported, up to 80 characters |
+| `content.structure_id` | model elements | the atlas key: lowercase, dots for nesting (`heart.atrium`). Refused if it is not a key shape, so a mesh name cannot be mistaken for one |
+
+Both sticker types keep their asset reference in `refs` (kind `upload`), which is what the missing-asset check and
+the asset pins read, exactly like images and models.

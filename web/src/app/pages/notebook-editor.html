@@ -67,6 +67,8 @@
       <button type="button" [class.on]="tool() === 'text'" (click)="setTool('text')" [title]="'نص · T' | t:'Text · T'">T</button>
       <button type="button" [class.on]="tool() === 'sticky'" (click)="setTool('sticky')" [title]="'ستيكي · S' | t:'Sticky · S'">▤</button>
       <button type="button" [class.on]="pickerOpen()" (click)="openPicker()" [title]="'صورة' | t:'Image'">🖼</button>
+      <button type="button" [class.on]="stickersOpen()" (click)="toggleStickers()"
+              [title]="'مكتبة الستيكرز' | t:'Sticker library'">🧩</button>
       <button type="button" [class.on]="tool() === 'arrow'" (click)="setTool('arrow')" [title]="'سهم · A' | t:'Arrow · A'">↗</button>
       <button type="button" [class.on]="tool() === 'line'" (click)="setTool('line')" [title]="'خط · L' | t:'Line · L'">╱</button>
       <button type="button" [class.on]="tool() === 'rect'" (click)="setTool('rect')" [title]="'مستطيل · R' | t:'Rectangle · R'">▭</button>
@@ -84,7 +86,7 @@
     </aside>
 
     <main class="nbx-stagewrap" #wrap>
-      <svg #stage class="nbx-stage" [attr.viewBox]="view().x + ' ' + view().y + ' ' + view().w + ' ' + view().h"
+      <svg #stage class="nbx-stage" (dragover)="onDragOver($event)" (drop)="onDropSticker($event)" [attr.viewBox]="view().x + ' ' + view().y + ' ' + view().w + ' ' + view().h"
            [style.cursor]="tool() === 'hand' ? 'grab' : tool() === 'select' ? 'default' : 'crosshair'"
            (pointerdown)="down($event)" (pointermove)="move($event)" (pointerup)="up()" (pointercancel)="up()"
            (pointerleave)="up()" (dblclick)="dbl($event)" (wheel)="wheel($event)">
@@ -160,6 +162,34 @@
                 </text>
                 <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + rectOf(el).h - 12" fill="#7C8B87" font-size="11">
                   {{ 'دوس عليه تشوفه حيّ' | t:'select it to see it live' }}
+                </text>
+              }
+              @case ('sticker') {
+                <image [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w"
+                       [attr.height]="rectOf(el).h" [attr.href]="assetUrl(el.content.asset_id ?? 0)"
+                       preserveAspectRatio="xMidYMid meet" />
+                <rect [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w"
+                      [attr.height]="rectOf(el).h" rx="6" fill="none" stroke="#D9D2C6" stroke-width="1" />
+                <text [attr.x]="rectOf(el).x + rectOf(el).w / 2" [attr.y]="rectOf(el).y + rectOf(el).h + 11"
+                      text-anchor="middle" fill="#9AA6A2" font-size="9">
+                  {{ 'ستيكر · ' | t:'sticker · ' }}{{ shortCredit(el) }}
+                </text>
+              }
+              @case ('sticker3d') {
+                <rect [attr.x]="rectOf(el).x" [attr.y]="rectOf(el).y" [attr.width]="rectOf(el).w"
+                      [attr.height]="rectOf(el).h" rx="10" fill="#F2F5F4" stroke="#B9C6C2" stroke-dasharray="6 5" />
+                <rect [attr.x]="rectOf(el).x + 10" [attr.y]="rectOf(el).y + 10" rx="6" width="86" height="20" fill="#DDE6E3" />
+                <text [attr.x]="rectOf(el).x + 16" [attr.y]="rectOf(el).y + 24" fill="#3A4A47" font-size="11">
+                  {{ 'ستيكر 3D ثابت' | t:'static 3D sticker' }}
+                </text>
+                <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + 52" fill="#26332F" font-size="14" font-weight="700">
+                  {{ el.content.structure_id || el.content.structure || ('مفيش تركيب مختار' | t:'no structure picked') }}
+                </text>
+                <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + 70" fill="#7C8B87" font-size="10" direction="ltr">
+                  {{ cameraLabel(el) }}
+                </text>
+                <text [attr.x]="rectOf(el).x + 12" [attr.y]="rectOf(el).y + rectOf(el).h - 10" fill="#9AA6A2" font-size="9">
+                  {{ shortCredit(el) }}
                 </text>
               }
               @case ('image') {
@@ -243,6 +273,34 @@
           }
         }
       </svg>
+      @if (stickersOpen()) {
+        <div class="nbx-picker nbx-stickers">
+          <div class="nbx-picker-head">
+            <b>{{ 'مكتبة الستيكرز' | t:'Sticker library' }}</b>
+            <button type="button" (click)="stickersOpen.set(false)" aria-label="close">✕</button>
+          </div>
+          <div class="nbx-cats">
+            <button type="button" [class.on]="stickerCat() === ''" (click)="loadStickers('')">{{ 'الكل' | t:'All' }}</button>
+            @for (c of stickerCats(); track c.key) {
+              <button type="button" [class.on]="stickerCat() === c.key" (click)="loadStickers(c.key)">{{ c.key }} · {{ c.count }}</button>
+            }
+          </div>
+          @if (!stickers().length) {
+            <p class="nbx-hint-line">{{ 'مفيش ستيكرز متاحة لكليهتك لسه. الستيكرز بتيجي من المكتبة بعد مراجعة الرخصة.' | t:'No stickers for your faculty yet. Stickers come from the library after a licence review.' }}</p>
+          }
+          <div class="nbx-picker-grid">
+            @for (st of stickers(); track st.library_id) {
+              <button type="button" class="nbx-thumb" draggable="true" [disabled]="stickerBusy()"
+                      (dragstart)="dragSticker($event, st)" (click)="insertSticker(st, null)"
+                      [title]="st.title + ' · ' + st.attribution">
+                <img [src]="st.thumb" [alt]="st.title" loading="lazy" draggable="false" />
+                <span class="nbx-thumb-tag">{{ st.interactive ? ('ستيكر 3D' | t:'3D sticker') : ('ستيكر' | t:'Sticker') }}</span>
+              </button>
+            }
+          </div>
+          <p class="nbx-hint-line">{{ 'اسحب الستيكر على الصفحة، أو دوس عليه يتحط في النص.' | t:'Drag a sticker onto the page, or click to place it in the middle.' }}</p>
+        </div>
+      }
       @if (pickerOpen()) {
         <div class="nbx-picker">
           <div class="nbx-picker-head">

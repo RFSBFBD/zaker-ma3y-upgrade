@@ -174,3 +174,29 @@ Known issues in this area:
   viewer to render one frame into a PNG asset on demand.
 - The board's selection handles are stripped from the capture, but anything drawn in a live canvas over the board
   (the 3D viewport) is outside the SVG and therefore outside the picture.
+
+## Sticker library
+
+The sticker button in the tool rail opens the library: the published library items visible to the student's
+faculty, grouped by the library's own subject tags, with the credit line on every tile.
+
+- A sticker is not a new kind of content. Using one copies its bytes into the student's own assets, once per
+  student and deduplicated by checksum, and the element stores `asset_id` + `asset_version` like every other
+  element. The copy is deliberate: a notebook kept for a year must not go blank because an admin retired an item,
+  and the credit line has to travel with the sticker.
+- Drag a tile onto the page and it lands where you dropped it; click a tile and it lands in the middle of the view.
+- A static sticker is the `sticker` element: the picture plus its credit line under it.
+- An interactive 3D sticker is its own element type, `sticker3d`: a model asset, a camera and a pinned structure.
+  It reuses the same asset boundary and the same viewer as `model3d`, and it draws the same static card when it is
+  not selected, so a page of stickers does not open a dozen WebGL contexts.
+- `POST /api/stickers/{library_id}/use` is the only write. An item that is not published and visible to the
+  student's faculty does not exist as far as the editor is concerned.
+
+Not done yet: no sticker search, no favourites, no student-made sticker packs (an upload is still the way to add
+your own), and no thumbnail generation (tiles load the library preview).
+
+## The atlas anchor
+
+The 3D viewer stores the raw mesh name a model reported, and the atlas key beside it when the atlas maps that mesh
+in that asset (`GET /api/atlas/lookup`). The card shows the key when there is one and the mesh name otherwise.
+`docs/NOTEBOOK_ATLAS.md` covers the model, the stable key and what is deliberately not built yet.

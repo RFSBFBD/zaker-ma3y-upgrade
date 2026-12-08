@@ -133,3 +133,14 @@ button.nbx-ghost { background: transparent; }
 .nbx-pdf { height: 30px; padding: 0 12px; border: 1px solid #d9d2c6; border-radius: 10px; background: #fbf9f4; color: #26332f; font-size: 12px; font-weight: 600; cursor: pointer; }
 .nbx-pdf:hover:not(:disabled) { background: #efe9dd; }
 .nbx-pdf:disabled { opacity: .5; cursor: default; }
+
+.nbx-stickers { width: 420px; }
+.nbx-cats { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 0; }
+.nbx-cats button { padding: 4px 10px; border: 1px solid #d9d2c6; border-radius: 999px; background: #fbf9f4; color: #26332f; font-size: 11px; cursor: pointer; }
+.nbx-cats button.on { background: #1f5fa8; border-color: #1f5fa8; color: #fff; }
+.nbx-thumb { position: relative; }
+.nbx-thumb-tag { position: absolute; inset-inline-start: 4px; bottom: 4px; padding: 1px 6px; border-radius: 999px; background: rgba(31, 95, 168, .9); color: #fff; font-size: 9px; }
+.nbx-hint-line { margin: 6px 10px; color: #5c6f6a; font-size: 11px; }
+
+.nbx-stickers .nbx-picker-grid { grid-template-columns: repeat(2, 1fr); }
+.nbx-stickers .nbx-thumb img { height: 88px; object-fit: contain; background: #fff; }

@@ -278,6 +278,15 @@ export class Api {
     fd.append('file', file, file.name);
     return this.sendForm<NbAsset>('/api/assets', fd);
   }
+  stickerLibrary(subject = '') {
+    return this.call<{ categories: { key: string; count: number }[]; items: NbStickerItem[]; interactive_count: number }>(
+      'GET', `/api/stickers${subject ? `?subject=${encodeURIComponent(subject)}` : ''}`);
+  }
+  useSticker(id: number) { return this.call<NbStickerUse>('POST', `/api/stickers/${id}/use`); }
+  atlasLookup(assetId: number, mesh: string) {
+    return this.call<{ structure_id: string | null; mesh: string; name_ar?: string; name_en?: string }>(
+      'GET', `/api/atlas/lookup?asset_id=${assetId}&mesh=${encodeURIComponent(mesh)}`);
+  }
   notebookExport() { return this.call<{ pdf: 'raster' | 'off'; selectable_text: boolean }>('GET', '/api/notebooks/export'); }
   assets() { return this.call<{ items: NbAsset[]; count: number }>('GET', '/api/assets'); }
   assetMeta(id: number) { return this.call<NbAsset>('GET', `/api/assets/${id}/meta`); }
@@ -359,14 +368,14 @@ export interface ChatList { active: number; chats: { id: number; title: string; 
 export interface NoteCard { scene?: SceneObj[]; id: number; title: string; body: string; tags?: string[]; lecture_id: number | null; updated_at: string; images: NoteImg[] }
 
 // ---- notebook documents (nibras.notebook/v1), see docs/NOTEBOOK_DOCUMENT_SCHEMA.md ----
-export type NbElementType = 'text' | 'heading' | 'paragraph' | 'list' | 'stroke' | 'highlighter' | 'image' | 'sticker' | 'model3d'
+export type NbElementType = 'text' | 'heading' | 'paragraph' | 'list' | 'stroke' | 'highlighter' | 'image' | 'sticker' | 'sticker3d' | 'model3d'
   | 'model_scene' | 'arrow' | 'line' | 'shape' | 'table' | 'sticky' | 'card' | 'reference' | 'lecture_excerpt';
 /** Position and size as fractions of the board/page, so a notebook opens the same on any screen. */
 export interface NbGeometry { x: number; y: number; w: number; h: number; rotation?: number; scale?: number }
 export interface NbContent {
   text?: string; points?: number[][]; color?: string; width?: number; alpha?: number;
   asset_id?: number; asset_version?: number; camera?: { position?: number[]; target?: number[]; zoom?: number };
-  structure?: string; systems?: string[]; hidden?: string[]; isolated?: string[]; meta?: Record<string, string | number | boolean>;
+  structure?: string; structure_id?: string; systems?: string[]; hidden?: string[]; isolated?: string[]; meta?: Record<string, string | number | boolean>;
 }
 export interface NbStyle {
   font_size?: number; font_weight?: number; align?: 'start' | 'center' | 'end' | 'justify';
@@ -392,6 +401,14 @@ export interface NbDocument {
 export interface NbAsset {
   id: number; kind: 'image' | 'model3d'; mime: string; byte_size: number; sha256: string; version: number;
   width: number | null; height: number | null; created_at: string; url: string;
+}
+export interface NbStickerItem {
+  library_id: number; title: string; title_en: string; topic: string; kind: 'image' | 'model3d';
+  interactive: boolean; categories: string[]; attribution: string; thumb: string;
+}
+export interface NbStickerUse {
+  asset_id: number; asset_version: number; kind: string; interactive: boolean;
+  attribution: string; title: string; library_id: number;
 }
 export interface NbCard {
   id: number; title: string; subject_id: number | null; lecture_id: number | null; mode: string; version: number; schema_version: number;

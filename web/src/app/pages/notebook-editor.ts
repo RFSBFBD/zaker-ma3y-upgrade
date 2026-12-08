@@ -1,6 +1,6 @@
 import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { Api, ApiError, NbAsset, NbCard, NbDocument, NbElement, NbElementType, NbPageBlock, NbStyle } from '../api';
+import { Api, ApiError, NbAsset, NbCard, NbDocument, NbElement, NbElementType, NbPageBlock, NbStickerItem, NbStyle } from '../api';
 import { PageShot, pagesToPdf, shootSvg } from './notebook-pdf';
 import { HIGHLIGHTERS, MARKERS, PAPER, PEN_WIDTHS, PENS } from '../ds-tokens';
 import { T } from '../i18n';
@@ -73,6 +73,12 @@ export class NotebookEditor implements OnInit, OnDestroy {
   readonly histLen = signal(0);
   readonly assets = signal<NbAsset[]>([]);
   readonly pickerOpen = signal(false);
+  readonly stickersOpen = signal(false);
+  readonly stickers = signal<NbStickerItem[]>([]);
+  readonly stickerCats = signal<{ key: string; count: number }[]>([]);
+  readonly stickerCat = signal('');
+  readonly stickerBusy = signal(false);
+  private dragStickerItem: NbStickerItem | null = null;
   readonly uploading = signal(false);
   readonly structures = signal<string[]>([]);
   readonly futureLen = signal(0);
@@ -103,7 +109,7 @@ export class NotebookEditor implements OnInit, OnDestroy {
   readonly single = computed(() => (this.selected().length === 1 ? this.selected()[0] : null));
   readonly modelEl = computed(() => {
     const one = this.single();
-    return one && one.type === 'model3d' ? one : null;
+    return one && (one.type === 'model3d' || one.type === 'sticker3d') ? one : null;
   });
   readonly bbox = computed(() => this.bboxOf(this.selected()));
   readonly zoomPct = computed(() => Math.round((W / this.view().w) * 100));
@@ -1187,6 +1193,91 @@ export class NotebookEditor implements OnInit, OnDestroy {
     this.sel.set([el.id]);
   }
 
+  // ---------------------------------------------------------------- sticker library
+
+  toggleStickers() {
+    const next = !this.stickersOpen();
+    this.stickersOpen.set(next);
+    if (next) void this.loadStickers(this.stickerCat());
+  }
+
+  async loadStickers(cat: string) {
+    this.stickerCat.set(cat);
+    try {
+      const r = await this.api.stickerLibrary(cat);
+      this.stickers.set(r.items);
+      this.stickerCats.set(r.categories);
+    } catch (e) {
+      this.error.set(this.msg(e));
+    }
+  }
+
+  /** Drag from the sheet, drop on the page: the drop point decides where the sticker lands. */
+  dragSticker(ev: DragEvent, item: NbStickerItem) {
+    this.dragStickerItem = item;
+    ev.dataTransfer?.setData('text/plain', String(item.library_id));
+    if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'copy';
+  }
+
+  onDragOver(ev: DragEvent) {
+    if (this.dragStickerItem) { ev.preventDefault(); if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy'; }
+  }
+
+  async onDropSticker(ev: DragEvent) {
+    const item = this.dragStickerItem;
+    if (!item) return;
+    ev.preventDefault();
+    const svg = this.stage?.nativeElement;
+    const m = svg?.getScreenCTM();
+    let at: { x: number; y: number } | null = null;
+    if (m) {
+      const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(m.inverse());
+      at = { x: this.clamp01(p.x / W), y: this.clamp01(p.y / this.H()) };
+    }
+    this.dragStickerItem = null;
+    await this.insertSticker(item, at);
+  }
+
+  /** A sticker becomes an element like any other: the bytes are copied into my assets once, the element stores the id. */
+  async insertSticker(item: NbStickerItem, at: { x: number; y: number } | null) {
+    if (this.stickerBusy()) return;
+    this.stickerBusy.set(true);
+    this.error.set('');
+    try {
+      const used = await this.api.useSticker(item.library_id);
+      const H = this.H();
+      const w = used.interactive ? 0.28 : 0.22;
+      const h = Math.min(0.9, (w * W) / H);
+      const x = this.clamp01((at?.x ?? (this.view().x + this.view().w / 2) / W) - w / 2);
+      const y = this.clamp01((at?.y ?? (this.view().y + this.view().h / 2) / H) - h / 2);
+      const el: NbElement = used.interactive
+        ? {
+            id: this.uid(), type: 'sticker3d', geometry: { x, y, w, h },
+            content: { asset_id: used.asset_id, asset_version: used.asset_version,
+                       camera: { position: [0, 0, 2.6], target: [0, 0, 0], zoom: 1 },
+                       meta: { attribution: used.attribution, library_id: used.library_id } },
+            style: {}, z: this.nextZ(), locked: false,
+            refs: [{ kind: 'upload', id: used.asset_id, version: used.asset_version }],
+          }
+        : {
+            id: this.uid(), type: 'sticker', geometry: { x, y, w, h },
+            content: { asset_id: used.asset_id, asset_version: used.asset_version,
+                       meta: { attribution: used.attribution, library_id: used.library_id } },
+            style: {}, z: this.nextZ(), locked: false,
+            refs: [{ kind: 'upload', id: used.asset_id, version: used.asset_version }],
+          };
+      this.elements.update(list => [...list, el]);
+      this.pushOp('add', [], [el]);
+      this.tool.set('select');
+      this.sel.set([el.id]);
+      this.stickersOpen.set(false);
+    } catch (e) {
+      this.error.set(this.msg(e));
+    } finally {
+      this.stickerBusy.set(false);
+    }
+  }
+
   // ---------------------------------------------------------------- 3D models
 
   private insertModel(a: NbAsset) {
@@ -1240,10 +1331,16 @@ export class NotebookEditor implements OnInit, OnDestroy {
 
   /** Which model on the page this is: two models of the same file must not both read "model #1". */
   modelNo(el: NbElement): number {
-    return this.elements().filter(x => x.type === 'model3d').findIndex(x => x.id === el.id) + 1;
+    return this.elements().filter(x => x.type === 'model3d' || x.type === 'sticker3d').findIndex(x => x.id === el.id) + 1;
   }
 
   onStructures(list: string[]) { this.structures.set(list); }
+
+  /** The credit line that must travel with a sticker, shortened to fit under the element. */
+  shortCredit(el: NbElement): string {
+    const a = String(el.content.meta?.['attribution'] ?? '');
+    return a.length > 46 ? a.slice(0, 44) + '…' : a;
+  }
 
   /** The camera is part of the document, but turning the model is not an undoable edit: it saves without a step. */
   onCamera(id: string, cam: { position?: number[]; target?: number[]; zoom?: number }) {
@@ -1251,12 +1348,28 @@ export class NotebookEditor implements OnInit, OnDestroy {
     this.queueSave();
   }
 
+  /**
+   * Picking a mesh stores the raw mesh name and, when the atlas knows this mesh in this asset, the structure key
+   * beside it. The key is what an annotation anchors to later; the mesh name stays as the fallback for models that
+   * are not in the atlas yet.
+   */
   pickStructure(name: string) {
     const one = this.single();
     if (!one) return;
     const before: NbElement = { ...one, content: { ...one.content } };
     const next = one.content.structure === name ? null : name;
-    this.patchEl(before, { ...one, content: { ...one.content, structure: next ?? undefined } }, 'structure');
+    const content = { ...one.content, structure: next ?? undefined, structure_id: next ? one.content.structure_id : undefined };
+    this.patchEl(before, { ...one, content }, 'structure');
+    if (!next) return;
+    const assetId = one.content.asset_id;
+    if (!assetId) return;
+    void this.api.atlasLookup(assetId, next).then(r => {
+      if (!r.structure_id) return;
+      const cur = this.elements().find(e => e.id === one.id);
+      if (!cur || cur.content.structure !== next) return;
+      this.elements.update(list => list.map(e => (e.id === one.id ? { ...e, content: { ...e.content, structure_id: r.structure_id! } } : e)));
+      this.queueSave();
+    }).catch(() => { /* no atlas mapping is not an error: the mesh name stands on its own */ });
   }
 
   toggleHiddenMesh(name: string) {

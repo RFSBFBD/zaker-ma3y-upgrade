@@ -48,7 +48,7 @@ _B64 = re.compile(r"^[A-Za-z0-9+/=\s]{2048,}$")
 ElementType = Literal[
     "text", "heading", "paragraph", "list",
     "stroke", "highlighter",
-    "image", "sticker",
+    "image", "sticker", "sticker3d",
     "model3d", "model_scene",
     "arrow", "line", "shape",
     "table", "sticky", "card",
@@ -61,7 +61,7 @@ ELEMENT_TYPES: tuple[str, ...] = ElementType.__args__  # type: ignore[attr-defin
 _TEXTUAL = {"text", "heading", "paragraph", "list", "sticky", "card", "table", "reference", "lecture_excerpt"}
 _STROKED = {"stroke", "highlighter", "arrow", "line"}
 _IMAGED = {"image", "sticker"}
-_MODELLED = {"model3d", "model_scene"}
+_MODELLED = {"model3d", "model_scene", "sticker3d"}
 
 RefKind = Literal["library_asset", "note_image", "lecture", "medical_source", "upload"]
 
@@ -136,7 +136,8 @@ class Content(BaseModel):
     asset_id: int | None = Field(default=None, ge=1, le=MAX_ASSET_ID)
     asset_version: int | None = Field(default=None, ge=1, le=1_000_000)
     camera: Camera | None = None
-    structure: str | None = Field(default=None, max_length=80)          # e.g. the selected anatomical structure
+    structure: str | None = Field(default=None, max_length=80)          # the raw mesh name the model reported (fallback)
+    structure_id: str | None = Field(default=None, max_length=80)       # the atlas structure key, stable across model versions
     systems: list[str] | None = Field(default=None, max_length=40)      # visible systems
     hidden: list[str] | None = Field(default=None, max_length=400)
     isolated: list[str] | None = Field(default=None, max_length=40)
@@ -147,6 +148,17 @@ class Content(BaseModel):
     def _text(cls, v: str | None) -> str | None:
         if v is not None and len(v) > MAX_TEXT:
             raise ValueError("text_too_long")
+        return v
+
+    @field_validator("structure_id")
+    @classmethod
+    def _structure_key(cls, v: str | None) -> str | None:
+        """An atlas key, not a mesh name: lowercase, dots for nesting. The server does not require the key to exist
+        yet (an atlas may be imported after the notes), but it must be a key shape so two clients agree."""
+        if v is None:
+            return None
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,79}", v):
+            raise ValueError("bad_structure_key")
         return v
 
     @field_validator("color")

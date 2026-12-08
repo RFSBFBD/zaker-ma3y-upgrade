@@ -683,3 +683,63 @@ class Asset(Base):
     height: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = _ts()
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ------------------------------------------------------------------ the atlas (phase E)
+# A 3D file is not an atlas. These four tables are the minimum an annotation needs: what the organism is, which
+# system a structure belongs to, how structures nest, and which mesh names inside one asset represent a structure.
+# A structure's stable identity is `key`, so a better model can be uploaded later without breaking an annotation.
+
+class AtlasOrganism(Base):
+    """A living thing the atlas covers. A variant (male body, female body, a subspecies) is a row whose
+    `variant_of_id` points at its base organism, so a variant never duplicates the systems it shares."""
+    __tablename__ = "atlas_organisms"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    name_ar: Mapped[str] = mapped_column(String(120))
+    name_en: Mapped[str] = mapped_column(String(120), default="")
+    domain: Mapped[str] = mapped_column(String(20), default="human")   # human | animal | plant | micro
+    variant_of_id: Mapped[int | None] = mapped_column(ForeignKey("atlas_organisms.id", ondelete="SET NULL"), nullable=True)
+    faculties: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    created_at: Mapped[datetime] = _ts()
+
+
+class AtlasSystem(Base):
+    """An anatomical or biological system of one organism. A faculty is not a system: the faculty decides who may
+    see an atlas, the system is what the atlas contains."""
+    __tablename__ = "atlas_systems"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    organism_id: Mapped[int] = mapped_column(ForeignKey("atlas_organisms.id", ondelete="CASCADE"), index=True)
+    name_ar: Mapped[str] = mapped_column(String(120))
+    name_en: Mapped[str] = mapped_column(String(120), default="")
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = _ts()
+
+
+class AtlasStructure(Base):
+    """One structure: an organ, a bone, a tissue, a region. `parent_id` nests it (heart > ventricle > wall), and
+    `key` is the identity an annotation stores, because a mesh name belongs to one model file and will change."""
+    __tablename__ = "atlas_structures"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    system_id: Mapped[int] = mapped_column(ForeignKey("atlas_systems.id", ondelete="CASCADE"), index=True)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("atlas_structures.id", ondelete="SET NULL"), nullable=True, index=True)
+    name_ar: Mapped[str] = mapped_column(String(120))
+    name_en: Mapped[str] = mapped_column(String(120), default="")
+    latin: Mapped[str] = mapped_column(String(120), default="")
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = _ts()
+
+
+class AtlasMeshMap(Base):
+    """Which mesh names inside one asset represent one structure. Many meshes per structure, and one mesh may serve
+    several structures (a fused block of bone that belongs to two of them is a real case)."""
+    __tablename__ = "atlas_mesh_map"
+    __table_args__ = (UniqueConstraint("structure_id", "asset_id", "mesh_name", name="uq_atlas_mesh_map"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    structure_id: Mapped[int] = mapped_column(ForeignKey("atlas_structures.id", ondelete="CASCADE"), index=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), index=True)
+    mesh_name: Mapped[str] = mapped_column(String(120))
+    note: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = _ts()

@@ -115,6 +115,42 @@ http.createServer((req, res) => {
       return json(card(), 201);
     }
     if (p === '/api/notebooks' && req.method === 'GET') return json({ items: [card()], next_cursor: null });
+    if (p === '/api/stickers' && req.method === 'GET') {
+      const sub = u.searchParams.get('subject') || '';
+      const items = [
+        { library_id: 1, title: 'كلية يمنى', title_en: 'Right kidney', topic: 'كلى', kind: 'image', interactive: false,
+          categories: ['anatomy'], attribution: 'BodyParts3D, CC BY-SA 2.1 Japan', thumb: '/api/library/1/preview' },
+        { library_id: 2, title: 'قلب ثلاثي الأبعاد', title_en: 'Heart 3D', topic: 'قلب', kind: 'model3d', interactive: true,
+          categories: ['anatomy'], attribution: 'BodyParts3D, CC BY-SA 2.1 Japan', thumb: '/api/library/2/preview' },
+      ];
+      return json({ categories: [{ key: 'anatomy', count: 2 }],
+        items: items.filter(i => !sub || i.categories.includes(sub)), interactive_count: 2 });
+    }
+    const libm = /^\/api\/library\/(\d+)\/preview$/.exec(p);
+    if (libm) {
+      const b = fs.readFileSync('/downloads/nb-test-image.png');
+      res.writeHead(200, { 'content-type': 'image/png' });
+      return res.end(b);
+    }
+    const usem = /^\/api\/stickers\/(\d+)\/use$/.exec(p);
+    if (usem && req.method === 'POST') {
+      const id = Number(usem[1]);
+      const isModel = id === 2;
+      const bytes = fs.readFileSync(isModel ? '/downloads/nb-test-model.glb' : '/downloads/nb-test-image.png');
+      const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+      let a = assets.find(x => x.sha256 === sha256);
+      if (!a) {
+        a = { id: ++assetSeq, bytes, mime: isModel ? 'model/gltf-binary' : 'image/png', sha256,
+              width: isModel ? null : 480, height: isModel ? null : 320, version: 1 };
+        assets.push(a);
+      }
+      return json({ asset_id: a.id, asset_version: a.version, kind: isModel ? 'model3d' : 'image', interactive: isModel,
+        attribution: 'BodyParts3D, CC BY-SA 2.1 Japan', title: isModel ? 'قلب ثلاثي الأبعاد' : 'كلية يمنى', library_id: id });
+    }
+    if (p === '/api/atlas/lookup') {
+      const mesh = u.searchParams.get('mesh') || '';
+      return json({ structure_id: mesh === 'atrium' ? 'heart.atrium' : null, mesh, name_ar: 'الأذين' });
+    }
     if (p === '/api/notebooks/export' && req.method === 'GET') return json({ pdf: 'raster', selectable_text: false });
     if (p === '/api/__last-put') return json({ puts, version, lastPut });
     if (p.startsWith('/api/')) return json({ ok: true });
