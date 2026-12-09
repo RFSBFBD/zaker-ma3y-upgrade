@@ -157,7 +157,7 @@ def test_the_admin_adds_it_and_tests_the_connection_with_the_environment_key(db,
     monkeypatch.setattr(registry, "client_factory", lambda: httpx.Client(transport=httpx.MockTransport(ok)))
     make_user(db, phone="01250000088", role="admin")
     ac, ah = login("01250000088")
-    r = ac.post("/api/admin/ai/providers", json={"name": "openrouter-live", "kind": "openrouter"}, headers=ah)
+    r = ac.post("/api/admin/ai/providers", json={"name": "openrouter-live", "kind": "openrouter", "daily_usd": 1.0}, headers=ah)
     assert r.status_code == 201 and r.json()["kind"] == "openrouter" and r.json()["key"] == ""
     pid = r.json()["id"]
     assert ac.post(f"/api/admin/ai/providers/{pid}/test", headers=ah).json() == {"ok": True, "reason": ""}

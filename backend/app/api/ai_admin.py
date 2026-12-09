@@ -31,6 +31,8 @@ class ProviderBody(BaseModel):
     weight: int = Field(default=100, ge=1, le=1000)        # keys at the same priority split the traffic by this weight
     daily_requests: int = Field(default=0, ge=0, le=10000000)   # the provider's own daily limit as the admin knows it (0 = unknown): drives the early warning
     daily_tokens: int = Field(default=0, ge=0, le=10000000000)
+    daily_usd: float = Field(default=0.0, ge=0)   # this row's own money ceiling for the day; 0 = no paid spending on it
+    quality: float = Field(default=1.0, ge=0, le=1)  # measured on the five acceptance cases; 0 = never routed to
     trains_on_data: bool | None = None    # None = derive from the kind: a free tier we do not run is treated as training
 
 
@@ -46,6 +48,8 @@ class RouteBody(BaseModel):
 def _view(p: AiProviderRow) -> dict:
     return {"id": p.id, "name": p.name, "kind": p.kind, "base_url": p.base_url, "model": p.model, "account_id": p.account_id,
             "enabled": p.enabled, "role": p.role, "priority": p.priority, "weight": p.weight, "daily_requests": p.daily_requests, "daily_tokens": p.daily_tokens,
+            "quality": float(p.quality if p.quality is not None else 1.0),
+            "daily_usd": float(p.daily_usd or 0.0),
             "trains_on_data": p.trains_on_data,
             "trains_on_data_effective": tiers.trains_on_data(p),
             "key": ("••••" + p.key_last4) if p.key_enc else ""}   # the key itself is never returned
@@ -88,7 +92,61 @@ def providers(db: Session = Depends(get_db), admin: User = Depends(admin_user)) 
         secrets._fernet(); can_store = True
     except secrets.SecretsUnavailable:
         can_store = False
-    return {"providers": [_view(p) for p in rows], "routes": {t: routes.get(t, {"provider_id": None, "model": ""}) for t in TASKS}, "can_store_keys": can_store}
+    stats = _today_stats(db)
+    out = []
+    for p in rows:
+        v = _view(p)
+        v["today"] = stats.get(p.id, {"requests": 0, "tokens": 0, "cost_usd": 0.0, "ok": 0, "fail": 0,
+                                      "success_rate": None, "last_error": ""})
+        v["disabled_reason"] = _disabled_reason(p, v["today"])
+        out.append(v)
+    return {"providers": out, "routes": {t: routes.get(t, {"provider_id": None, "model": ""}) for t in TASKS}, "can_store_keys": can_store}
+
+
+def _today_stats(db: Session) -> dict[int, dict]:
+    """What each row actually did today, from ai_call_log: one row per attempt, so races and retries are counted."""
+    from sqlalchemy import func
+    from ..models import AiCallLog
+    day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    out: dict[int, dict] = {}
+    rows = db.execute(select(AiCallLog.provider_id, func.count(), func.coalesce(func.sum(AiCallLog.tokens), 0),
+                             func.coalesce(func.sum(AiCallLog.cost_usd), 0.0))
+                      .where(AiCallLog.created_at >= day, AiCallLog.provider_id.is_not(None))
+                      .group_by(AiCallLog.provider_id)).all()
+    for pid, n, tok, cost in rows:
+        out[pid] = {"requests": int(n), "tokens": int(tok), "cost_usd": round(float(cost), 6), "ok": 0, "fail": 0,
+                    "success_rate": None, "last_error": ""}
+    okfail = db.execute(select(AiCallLog.provider_id, AiCallLog.ok, func.count())
+                        .where(AiCallLog.created_at >= day, AiCallLog.provider_id.is_not(None))
+                        .group_by(AiCallLog.provider_id, AiCallLog.ok)).all()
+    for pid, ok, n in okfail:
+        d = out.setdefault(pid, {"requests": 0, "tokens": 0, "cost_usd": 0.0, "ok": 0, "fail": 0,
+                                 "success_rate": None, "last_error": ""})
+        d["ok" if ok else "fail"] = int(n)
+    for pid, d in out.items():
+        tot = d["ok"] + d["fail"]
+        d["success_rate"] = round(100.0 * d["ok"] / tot, 1) if tot else None
+    last = db.execute(select(AiCallLog.provider_id, AiCallLog.error).where(
+        AiCallLog.created_at >= day, AiCallLog.provider_id.is_not(None), AiCallLog.ok.is_(False))
+        .order_by(AiCallLog.id.desc()).limit(200)).all()
+    for pid, err in last:
+        if pid in out and not out[pid]["last_error"]:
+            out[pid]["last_error"] = (err or "")[:120]
+    return out
+
+
+def _disabled_reason(p, today: dict) -> str:
+    """The same rules the distributor applies, in words the admin can act on: a key that is configured but never used
+    must say why instead of sitting there silently idle."""
+    if not p.enabled:
+        return "switched_off"
+    if float(p.quality if p.quality is not None else 1.0) <= 0:
+        return "quality_zero"
+    if tiers.tier_of(p) != 1 and float(p.daily_usd or 0) <= 0:
+        return "needs_ceiling"
+    if float(p.daily_usd or 0) and float(today.get("cost_usd") or 0) >= float(p.daily_usd):
+        return "daily_ceiling_spent"
+    return ""
 
 
 def _enabled(db: Session) -> list[AiProviderRow]:
@@ -161,15 +219,53 @@ def add(body: ProviderBody, db: Session = Depends(get_db), admin: User = Depends
         raise HTTPException(409, "name_taken")
     p = AiProviderRow(name=body.name, kind=body.kind, base_url=body.base_url, model=body.model, account_id=body.account_id, enabled=body.enabled,
                       priority=body.priority, weight=body.weight, daily_requests=body.daily_requests, daily_tokens=body.daily_tokens,
-                      trains_on_data=body.trains_on_data)
+                      daily_usd=body.daily_usd, quality=body.quality, trains_on_data=body.trains_on_data)
     if body.api_key:
         try:
             p.key_enc, p.key_last4, p.key_set_at = secrets.encrypt(body.api_key), body.api_key[-4:], datetime.now(timezone.utc)
         except secrets.SecretsUnavailable:
             raise HTTPException(503, "secret_key_not_configured")
+    if tiers.tier_of(p) != 1 and float(p.daily_usd or 0) <= 0:
+        # the one setting that turns a forgotten key into an invoice: refused when it is saved, not when a student waits
+        raise HTTPException(422, "needs_ceiling")
     db.add(p); db.flush()
     _audit(db, admin, "ai_provider_added", {"id": p.id, "name": p.name, "kind": p.kind, "key_set": bool(p.key_enc)})
     _auto_preset(db, admin)
+    return _view(p)
+
+
+class RoutingBody(BaseModel):
+    """What the distribution page edits: the share, the measured quality, and this row's own money ceiling."""
+    weight: int | None = None
+    quality: float | None = None
+    daily_usd: float | None = None
+
+
+@router.put("/providers/{pid}/routing")
+def edit_routing(pid: int, body: RoutingBody, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    """Set the weight, the quality coefficient and the money ceiling of one row.
+
+    A paid row may not be left without a ceiling: that is the one setting that turns a forgotten key into an invoice,
+    so it is refused here, at the moment the admin saves, not at the moment a student waits."""
+    p = _get(db, pid)
+    if body.weight is not None:
+        if not 0 <= body.weight <= 10000:
+            raise HTTPException(422, "weight_out_of_range")
+        p.weight = int(body.weight)
+    if body.quality is not None:
+        if not 0.0 <= body.quality <= 1.0:
+            raise HTTPException(422, "quality_out_of_range")
+        p.quality = float(body.quality)
+    if body.daily_usd is not None:
+        if body.daily_usd < 0:
+            raise HTTPException(422, "daily_usd_out_of_range")
+        p.daily_usd = float(body.daily_usd)
+    if tiers.tier_of(p) != 1 and float(p.daily_usd or 0) <= 0:
+        db.rollback()
+        raise HTTPException(422, "needs_ceiling")   # a paid key without its own ceiling is never routed to, by design
+    db.commit()
+    _audit(db, admin, "ai_provider_routing", {"id": p.id, "weight": p.weight, "quality": p.quality, "daily_usd": p.daily_usd})
+    db.commit()
     return _view(p)
 
 
@@ -187,6 +283,10 @@ def edit(pid: int, body: ProviderBody, db: Session = Depends(get_db), admin: Use
             raise HTTPException(503, "secret_key_not_configured")
     p.name, p.kind, p.base_url, p.model, p.account_id, p.enabled = body.name, body.kind, body.base_url, body.model, body.account_id, body.enabled
     p.priority, p.weight, p.daily_requests, p.daily_tokens = body.priority, body.weight, body.daily_requests, body.daily_tokens
+    p.daily_usd, p.quality = body.daily_usd, body.quality
+    if tiers.tier_of(p) != 1 and float(p.daily_usd or 0) <= 0:
+        db.rollback()
+        raise HTTPException(422, "needs_ceiling")
     if "trains_on_data" in getattr(body, "model_fields_set", getattr(body, "__fields_set__", set())):
         p.trains_on_data = body.trains_on_data   # only when the client said it, so an old form cannot clear the mark
     if rotated:

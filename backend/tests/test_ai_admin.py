@@ -7,7 +7,7 @@ from conftest import make_user
 from test_library import login
 
 KEY = "sk-test-SECRETVALUE9999"
-P = {"name": "gem", "kind": "gemini", "model": "gemini-x", "api_key": KEY}
+P = {"name": "gem", "kind": "gemini", "model": "gemini-x", "api_key": KEY, "daily_usd": 1.0}   # a paid row needs its own ceiling
 
 
 def test_providers_keys_roles_routes_audit(db, monkeypatch):
@@ -110,13 +110,13 @@ def test_alerts_for_budget_and_old_keys(db, monkeypatch):
     monkeypatch.setenv("MSP_SECRET_KEY", "master-secret-for-tests-1")
     make_user(db, phone="01240000010", role="admin"); u = make_user(db, phone="01240000011")
     ac, ah = login("01240000010")
-    pid = ac.post("/api/admin/ai/providers", json={"name": "old-key", "kind": "gemini", "api_key": "abcd-old-1234"}, headers=ah).json()["id"]
+    pid = ac.post("/api/admin/ai/providers", json={"name": "old-key", "kind": "gemini", "api_key": "abcd-old-1234", "daily_usd": 1.0}, headers=ah).json()["id"]
     assert not [a for a in ac.get("/api/admin/ai/usage").json()["alerts"] if a["code"] == "rotate_key"]       # fresh key: no reminder
     row = db.get(AiProviderRow, pid); row.key_set_at = datetime.now(timezone.utc) - timedelta(days=95); db.commit()
     a = ac.get("/api/admin/ai/usage").json()["alerts"]
     assert {"code": "rotate_key", "provider": "old-key", "age_days": 95} in a
-    ac.post("/api/admin/ai/providers", json={"name": "old-key", "kind": "gemini"}, headers=ah)               # 409, key unchanged
-    ac.put(f"/api/admin/ai/providers/{pid}", json={"name": "old-key", "kind": "gemini", "api_key": "new-key-5678"}, headers=ah)
+    ac.post("/api/admin/ai/providers", json={"name": "old-key", "kind": "gemini", "daily_usd": 1.0}, headers=ah)               # 409, key unchanged
+    ac.put(f"/api/admin/ai/providers/{pid}", json={"name": "old-key", "kind": "gemini", "api_key": "new-key-5678", "daily_usd": 1.0}, headers=ah)
     assert not [x for x in ac.get("/api/admin/ai/usage").json()["alerts"] if x["code"] == "rotate_key" and x["provider"] == "old-key"]   # rotating resets the age
     from app.core.settings_store import set_setting
     set_setting(db, "daily_global_budget_usd", "2"); db.commit()   # the cap is open by default now; the admin switches it back on

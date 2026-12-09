@@ -35,9 +35,9 @@ def test_runtime_uses_db_providers_routing_fallback_and_connection_test(db, monk
     monkeypatch.setattr(registry, "client_factory", _mock(calls))
     make_user(db, phone="01250000001", role="admin")
     ac, ah = login("01250000001")
-    g = ac.post("/api/admin/ai/providers", json={"name": "gem-r", "kind": "gemini", "model": "gm", "api_key": KEY_A}, headers=ah).json()["id"]
+    g = ac.post("/api/admin/ai/providers", json={"name": "gem-r", "kind": "gemini", "model": "gm", "api_key": KEY_A, "daily_usd": 1.0}, headers=ah).json()["id"]
     c = ac.post("/api/admin/ai/providers", json={"name": "cf-r", "kind": "cloudflare", "account_id": "acct1", "model": "cm", "api_key": KEY_B}, headers=ah).json()["id"]
-    o = ac.post("/api/admin/ai/providers", json={"name": "oai-r", "kind": "openai_compat", "base_url": "https://x.example", "api_key": "k-oooo"}, headers=ah).json()["id"]
+    o = ac.post("/api/admin/ai/providers", json={"name": "oai-r", "kind": "openai_compat", "base_url": "https://x.example", "api_key": "k-oooo", "daily_usd": 1.0}, headers=ah).json()["id"]
     ac.put(f"/api/admin/ai/providers/{g}/role", json={"role": "primary"}, headers=ah)
     ac.put(f"/api/admin/ai/providers/{c}/role", json={"role": "fallback"}, headers=ah)
     p = registry.resolve(db, "summary")
@@ -55,7 +55,7 @@ def test_runtime_uses_db_providers_routing_fallback_and_connection_test(db, monk
     t = ac.post(f"/api/admin/ai/providers/{g}/test", headers=ah).json(); assert t == {"ok": False, "reason": "provider_error:http_500"}
     t = ac.post(f"/api/admin/ai/providers/{o}/test", headers=ah).json(); assert t["reason"].startswith("provider_error")   # adapter exists now; this row has no model, so it is refused before any call
     assert KEY_A not in str(t) and KEY_B not in str(t)
-    ac.put(f"/api/admin/ai/providers/{g}", json={"name": "gem-r", "kind": "gemini", "enabled": False}, headers=ah)
+    ac.put(f"/api/admin/ai/providers/{g}", json={"name": "gem-r", "kind": "gemini", "enabled": False, "daily_usd": 1.0}, headers=ah)
     ac.put(f"/api/admin/ai/providers/{c}", json={"name": "cf-r", "kind": "cloudflare", "account_id": "acct1", "enabled": False}, headers=ah)
     sentinel = object()
     monkeypatch.setattr(registry, "get_provider", lambda: sentinel)
