@@ -138,7 +138,7 @@ export class ModelViewer implements AfterViewInit, OnDestroy {
   async snap() {
     if (!this.shot || this.dead) return; this.busy.set(true); this.err.set('');
     try { const b = await this.shot(); if (b) { this.card.emit(await this.api.addSnapshot(this.noteId(), this.item().id, b)); this.close.emit(); } }
-    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } finally { this.busy.set(false); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت كلّم الإدارة من صفحة «الحساب».'); } finally { this.busy.set(false); }
   }
 
   ngOnDestroy() {

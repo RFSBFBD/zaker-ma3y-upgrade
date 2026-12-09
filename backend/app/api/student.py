@@ -53,23 +53,23 @@ def _concept_label(raw: str) -> str:
 
 ERROR_AR = {
     "locked": "الحساب مقفول. كلم الإدارة على واتساب عشان يتفتح.",
-    "subject_limit": "التجربة بتسمح بمادة واحدة بس.",
+    "subject_limit": "التجربة بتسمح بمادة واحدة بس. امسح المادة الحالية لو عايز تبدأ غيرها، أو كلم الإدارة لو محتاج مادة تانية.",
     "subject_name": "اكتب اسم المادة.",
-    "subject_not_found": "المادة مش موجودة.",
+    "subject_not_found": "المادة مش موجودة. رجّع للرئيسية واختار مادة تانية.",
     "unsupported_type": "نوع الملف مش مدعوم. المدعوم: صوت، نص، PDF فيه نص، أو صور (JPG, PNG, WebP).",
     "too_many_images": "أقصى عدد صور في المرة الواحدة 10.",
-    "per_recording_cap": "التسجيل أطول من الحد المسموح في التجربة.",
-    "file_too_large": "الملف أكبر من الحد المسموح.",
+    "per_recording_cap": "التسجيل أطول من الحد المسموح في التجربة. قسّمه لأجزاء أقصر.",
+    "file_too_large": "الملف أكبر من الحد المسموح للملف الواحد. قسّمه لأجزاء أصغر وارفعهم واحد واحد.",
     "quota_full": "مساحتك امتلأت. امسح محاضرات قديمة.",
     "temp_quota": "في ملفات تانية لسه بتتحول. استنى لحد ما تخلص.",
     "image_content_not_converted": "الملف فيه صور أو صفحات من غير نص ومش هيتحول بالكامل. وافق على فقد الصور لو عايز تكمّل.",
-    "no_text_layer": "الـPDF ده صور بس من غير نص. مفيش OCR دلوقتي.",
-    "pdf_unreadable": "مش قادر أقرأ الـPDF ده.",
-    "pdf_encrypted": "الـPDF ده محمي بكلمة سر.",
+    "no_text_layer": "الـPDF ده صور بس من غير نص ومفيش OCR دلوقتي. حوّل صفحاته لصور وارفعها، أو ارفع نسخة فيها نص.",
+    "pdf_unreadable": "مش قادر أقرأ الـPDF ده. اتأكد إنه مش تالف، أو حوّل صفحاته لصور وارفعها.",
+    "pdf_encrypted": "الـPDF ده محمي بكلمة سر. شيل كلمة السر وارفعه تاني.",
     "pdf_too_many_pages": "الـPDF ده كبير أوي (أكتر من 600 صفحة). قسّمه لأجزاء وارفعهم واحد واحد.",
     "pdf_too_much_text": "الـPDF ده فيه نص كتير أوي. قسّمه لأجزاء وارفعهم واحد واحد.",
     "transcript_too_short": "التفريغ طلع قصير جدًا. اتأكد إن الصوت واضح.",
-    "quota_exceeded": "المحتوى المحوَّل أكبر من المساحة المتاحة.",
+    "quota_exceeded": "المحتوى المحوَّل أكبر من المساحة المتاحة. امسح محاضرات قديمة أو ارفع جزء أصغر.",
     "recording_too_long": "التسجيل أطول من الحد المسموح. قسّمه لأجزاء.",
     "daily_calls": "وصلت للحد اليومي الكلي لاستخدام الذكاء الاصطناعي. جرب بكرة.",
     "duplicate_content": "المحتوى ده (أو شبيه جدًا بيه) موجود عندك في محاضرة تانية. ماتخزّنش تاني ومااتحسبش عليك. امسح المحاولة دي.",
@@ -85,7 +85,7 @@ ERROR_AR = {
     "server_busy": FRIENDLY,
     "ai_not_connected": FRIENDLY,
     "ocr_not_supported": FRIENDLY,
-    "tool_disabled": "الميزة دي مقفولة.",
+    "tool_disabled": "الميزة دي مقفولة. كلم الإدارة لو محتاجها.",
     **budget.REASON_AR,
 }
 
@@ -300,7 +300,7 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
     if intent == "quiz_me":  # no model call: route to the adaptive quiz on the weakest concept
         nxt = adaptive.next_concept(mastery_mod.progress(db, user.id, lec)["items"])
         if not nxt:
-            raise HTTPException(422, {"code": "no_concepts", "message": "مفيش مفاهيم في المحاضرة دي لسه."})
+            raise HTTPException(422, {"code": "no_concepts", "message": "مفيش مفاهيم في المحاضرة دي لسه. استنى تجهيز المحاضرة يخلص، أو ارفع محاضرة فيها شرح."})
         return {"id": 0, "content": "تمام، هنختبرك على المفهوم ده.", "cites": [], "abstained": False, "intent": "quiz_me", "action": "quiz", "concept": nxt["concept"]}
     if body.mode == "web":
         return _ask_web(db, user, lec, q, body.request_id)
@@ -411,7 +411,7 @@ def illustration(lecture_id: int, body: IllustrationBody, db: Session = Depends(
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
     if get_image_provider() is None:
-        raise HTTPException(503, {"code": "illustrations_unavailable", "message": "الرسومات التوضيحية المولّدة مش متاحة دلوقتي."})
+        raise HTTPException(503, {"code": "illustrations_unavailable", "message": "الرسومات التوضيحية المولّدة مش متاحة دلوقتي. جرّب تاني بعد شوية."})
     raise HTTPException(501, "not_implemented")  # unreachable until an approved adapter and cost gate exist
 
 
@@ -434,7 +434,7 @@ def record_progress(lecture_id: int, body: MasteryBody, db: Session = Depends(ge
     try:
         mastery.record(db, user.id, lec, body.concept, body.correct)
     except ValueError:
-        raise HTTPException(422, {"code": "unknown_concept", "message": "المفهوم ده مش من مواضيع المحاضرة دي."})
+        raise HTTPException(422, {"code": "unknown_concept", "message": "المفهوم ده مش من مواضيع المحاضرة دي. اختار مفهوم من مواضيع المحاضرة."})
     return mastery.progress(db, user.id, lec)
 
 

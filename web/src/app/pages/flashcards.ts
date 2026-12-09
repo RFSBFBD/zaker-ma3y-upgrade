@@ -72,7 +72,7 @@ export class FlashcardsPage implements OnInit {
     this.genErr.set('');
     this.busy.set(true);
     try { const r = await this.api.genCards(this.genLecture, concept); const tail = r.note ? ' ' + r.note : (r.anchor_kind && r.anchor_kind !== 'concept' && r.anchor ? ` البطاقات على الموضوع «${r.anchor}».` : ''); this.genMsg.set((r.saved ? `اتضافت ${r.saved} بطاقة.` : 'البطاقات دي موجودة قبل كده.') + tail); await this.load(); }
-    catch (e) { this.genErr.set(e instanceof ApiError ? e.message : 'مقدرناش نعمل البطاقات.'); }
+    catch (e) { this.genErr.set(e instanceof ApiError ? e.message : 'مقدرناش نعمل البطاقات. جرّب تاني.'); }
     finally { this.busy.set(false); }
   }
   async load() {
@@ -83,11 +83,11 @@ export class FlashcardsPage implements OnInit {
     this.err.set('');
     if (!this.front.trim() || !this.back.trim()) { this.err.set('اكتب السؤال والإجابة.'); return; }
     try { await this.api.addCard(this.front.trim(), this.back.trim()); this.front = ''; this.back = ''; await this.load(); }
-    catch (e) { this.err.set(e instanceof ApiError && e.code === 'too_many_cards' ? 'وصلت للحد الأقصى من البطاقات.' : 'مقدرناش نضيف البطاقة.'); }
+    catch (e) { this.err.set(e instanceof ApiError && e.code === 'too_many_cards' ? 'وصلت للحد الأقصى من البطاقات. امسح بطاقات مش محتاجها وجرّب تاني.' : 'مقدرناش نضيف البطاقة. جرّب تاني.'); }
   }
   async grade(g: number) {
     const c = this.cur(); if (!c) return; this.err.set('');
     try { await this.api.reviewCard(c.id, g); await this.load(); } catch { this.err.set('مقدرناش نسجل التقييم. جرب تاني.'); }
   }
-  async remove(c: FlashCard) { try { await this.api.deleteCard(c.id); await this.load(); } catch { this.err.set('مقدرناش نمسح البطاقة.'); } }
+  async remove(c: FlashCard) { try { await this.api.deleteCard(c.id); await this.load(); } catch { this.err.set('مقدرناش نمسح البطاقة. جرّب تاني.'); } }
 }

@@ -36,7 +36,7 @@ export class MySubjects implements OnInit {
   dirty() { return this.chosen().join() !== this.saved().join(); }
   async ngOnInit() {
     try { const r = await this.api.mySubjects(); this.available.set(r.available); this.chosen.set(r.chosen); this.saved.set(r.chosen); }
-    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت كلّم الإدارة من صفحة «الحساب».'); }
     this.loaded.set(true);
   }
   toggle(x: string) {
@@ -46,7 +46,7 @@ export class MySubjects implements OnInit {
   async save() {
     this.busy.set(true); this.err.set('');
     try { const r = await this.api.setMySubjects(this.chosen()); this.chosen.set(r.chosen); this.saved.set(r.chosen); this.msg.set('اتحفظ ✓'); }
-    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت كلّم الإدارة من صفحة «الحساب».'); }
     this.busy.set(false);
   }
 }

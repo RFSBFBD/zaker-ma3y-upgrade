@@ -67,23 +67,23 @@ export class PlanPage implements OnInit {
   async load() {
     try { const [s, e, p] = await Promise.all([this.api.subjects(), this.api.planExams(), this.api.planTasks()]);
       this.exams.set(Object.fromEntries(e.map(x => [x.subject_id, x.exam_date]))); this.subjects.set(s); this.p.set(p); if (!this.due) this.due = p.today; }
-    catch { this.err.set('مقدرناش نحمّل الخطة.'); }
+    catch { this.err.set('مقدرناش نحمّل الخطة. جرّب تاني.'); }
   }
   async setExam(id: number, d: string) {
     this.err.set(''); if (!d) return;
     try { await this.api.setExam(id, d); this.exams.update(m => ({ ...m, [id]: d })); }
-    catch (e) { this.err.set(e instanceof ApiError && e.code === 'exam_in_past' ? 'الموعد ده عدّى.' : 'مقدرناش نحفظ الموعد.'); }
+    catch (e) { this.err.set(e instanceof ApiError && e.code === 'exam_in_past' ? 'الموعد ده عدّى. اختار تاريخ بعد النهارده.' : 'مقدرناش نحفظ الموعد. جرّب تاني.'); }
   }
   async generate() {
     this.err.set(''); this.msg.set('');
     try { const r = await this.api.planGenerate(); this.msg.set(r.created ? `اتعملت ${r.created} مهمة.` : 'حدد موعد امتحان لمادة واحدة على الأقل.'); await this.load(); }
-    catch { this.err.set('مقدرناش نعمل الخطة.'); }
+    catch { this.err.set('مقدرناش نعمل الخطة. جرّب تاني.'); }
   }
-  async toggle(id: number, done: boolean) { try { await this.api.markTask(id, done); await this.load(); } catch { this.err.set('مقدرناش نحدّث المهمة.'); } }
-  async remove(id: number) { try { await this.api.deleteTask(id); await this.load(); } catch { this.err.set('مقدرناش نمسح المهمة.'); } }
+  async toggle(id: number, done: boolean) { try { await this.api.markTask(id, done); await this.load(); } catch { this.err.set('مقدرناش نحدّث المهمة. جرّب تاني.'); } }
+  async remove(id: number) { try { await this.api.deleteTask(id); await this.load(); } catch { this.err.set('مقدرناش نمسح المهمة. جرّب تاني.'); } }
   async add() {
     this.err.set(''); if (!this.title.trim() || !this.due) { this.err.set('اكتب المهمة واختار التاريخ.'); return; }
-    try { await this.api.addTask(this.title.trim(), this.due); this.title = ''; await this.load(); } catch { this.err.set('مقدرناش نضيف المهمة.'); }
+    try { await this.api.addTask(this.title.trim(), this.due); this.title = ''; await this.load(); } catch { this.err.set('مقدرناش نضيف المهمة. جرّب تاني.'); }
   }
 }
 
