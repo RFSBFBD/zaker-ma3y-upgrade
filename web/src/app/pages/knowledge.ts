@@ -83,7 +83,7 @@ export class KnowledgeAdminPage implements OnInit {
       const r = await this.api.admin<{ sources: Src[]; licences: Record<string, string> }>('GET', '/knowledge/sources');
       this.rows.set(r.sources); this.licences.set(r.licences);
       if (this.page() > this.pages() - 1) this.page.set(this.pages() - 1);
-    } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+    } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت كلّم الإدارة من صفحة «الحساب».'); }
   }
   private fac() { const v = this.f.faculties.split(',').map(x => x.trim()).filter(Boolean); return v.length ? v : ['*']; }
   async add() {
@@ -103,12 +103,12 @@ export class KnowledgeAdminPage implements OnInit {
   async act(s: Src, a: 'publish' | 'retire') {
     this.err.set(''); this.msg.set('');
     try { await this.api.admin('POST', `/knowledge/sources/${s.id}/${a}`); this.msg.set(a === 'publish' ? 'اتنشر.' : 'اتسحب.'); await this.load(); }
-    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت كلّم الإدارة من صفحة «الحساب».'); }
   }
   async preview(s: Src) {
     if (this.open() === s.id) { this.open.set(0); return; }
     this.err.set('');
     try { const r = await this.api.admin<{ chunks: Chunk[] }>('GET', `/knowledge/sources/${s.id}?limit=3`); this.chunks.set(r.chunks); this.open.set(s.id); }
-    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت كلّم الإدارة من صفحة «الحساب».'); }
   }
 }

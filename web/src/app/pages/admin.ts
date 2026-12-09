@@ -196,19 +196,19 @@ export class AdminPage implements OnInit {
       this.runs.set(await this.api.admin<any[]>('GET', '/runs'));
       this.items.set(await this.api.admin<any[]>('GET', '/library'));
       this.facs.set((await this.api.meta()).faculties.filter(f => !f.free_text));
-    } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+    } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت بص على «سجل المشاكل».'); }
   }
   async save() {
     this.err.set('');
     try { await this.api.admin('PUT', '/settings', { values: { ...Object.fromEntries(Object.entries(this.vals).filter(([k]) => !k.startsWith('ai_off_') && !k.startsWith('ai_daily_'))), ai_enabled: this.aiOn ? '1' : '0' } }); this.msg.set('اتحفظ'); }
-    catch (e) { this.msg.set(''); this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+    catch (e) { this.msg.set(''); this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت بص على «سجل المشاكل».'); }
   }
-  async saveLim(id: number) { this.err.set(''); const l = this.lim[id]; try { await this.api.admin('PUT', `/ai/students/${id}/limits`, { requests: l.requests || null, tokens: l.tokens || null, blocked: !!l.blocked }); this.msg.set('اتحفظت حدود الـ AI.'); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
+  async saveLim(id: number) { this.err.set(''); const l = this.lim[id]; try { await this.api.admin('PUT', `/ai/students/${id}/limits`, { requests: l.requests || null, tokens: l.tokens || null, blocked: !!l.blocked }); this.msg.set('اتحفظت حدود الـ AI.'); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت بص على «سجل المشاكل».'); } }
   async setQuota(id: number) { this.err.set(''); try { await this.api.admin('POST', `/users/${id}/quota`, { mb: this.quota[id] ?? null }); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'القيمة مش مقبولة'); } }
-  async trace(id: number) { this.err.set(''); try { this.steps.set(await this.api.admin('GET', `/runs/${id}`)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
+  async trace(id: number) { this.err.set(''); try { this.steps.set(await this.api.admin('GET', `/runs/${id}`)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت بص على «سجل المشاكل».'); } }
   async approve(id: number) { this.err.set(''); try { await this.api.admin('POST', `/runs/${id}/approve`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مش ممكن الموافقة على التشغيل ده'); } }
-  async resetCode(id: number) { this.err.set(''); try { const r = await this.api.admin<{ code: string }>('POST', `/users/${id}/reset-code`, {}); this.codes[id] = r.code; this.msg.set('اتعمل كود استرجاع.'); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
-  async verifyCode(id: number) { this.err.set(''); try { const r = await this.api.admin<{ code: string }>('POST', `/users/${id}/verify-code`, {}); this.vcodes[id] = r.code; this.msg.set('اتعمل كود تأكيد.'); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
+  async resetCode(id: number) { this.err.set(''); try { const r = await this.api.admin<{ code: string }>('POST', `/users/${id}/reset-code`, {}); this.codes[id] = r.code; this.msg.set('اتعمل كود استرجاع.'); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت بص على «سجل المشاكل».'); } }
+  async verifyCode(id: number) { this.err.set(''); try { const r = await this.api.admin<{ code: string }>('POST', `/users/${id}/verify-code`, {}); this.vcodes[id] = r.code; this.msg.set('اتعمل كود تأكيد.'); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت بص على «سجل المشاكل».'); } }
   /** Remove an account from the panel. Confirmed first; the server refuses the admin's own row. */
   async delUser(id: number, name: string) {
     this.err.set(''); this.msg.set('');
@@ -216,7 +216,7 @@ export class AdminPage implements OnInit {
     try { await this.api.admin('POST', `/users/${id}/delete`); this.msg.set('اتمسح الحساب. قابل للاسترجاع 15 يوم.'); await this.load(); }
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مش قادر أمسح الحساب ده'); }
   }
-  async act(id: number, a: string, b?: object) { this.err.set(''); try { await this.api.admin('POST', `/users/${id}/${a}`, b ?? {}); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
+  async act(id: number, a: string, b?: object) { this.err.set(''); try { await this.api.admin('POST', `/users/${id}/${a}`, b ?? {}); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت بص على «سجل المشاكل».'); } }
 
   pick(e: Event, k: 'preview' | 'model') { this.files[k] = (e.target as HTMLInputElement).files?.[0]; }
   itemStatus(s: string) { const en = this.prefs.lang() === 'en'; return ({ draft: en ? 'Draft' : 'مسودة', published: en ? 'Published' : 'منشور', retired: en ? 'Retired' : 'مسحوب' } as Record<string, string>)[s] ?? s; }
@@ -228,20 +228,20 @@ export class AdminPage implements OnInit {
     if (this.files.preview) f.append('preview', this.files.preview);
     if (this.files.model) f.append('model', this.files.model);
     try { await this.api.adminForm('/library', f); this.libMsg.set(this.prefs.lang() === 'en' ? 'Saved as a draft' : 'اتحفظ كمسودة'); await this.load(); }
-    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت بص على «سجل المشاكل».'); }
   }
   async importCommons() {
     this.err.set('');
     try { await this.api.admin('POST', '/library/commons', { title: this.commonsTitle.trim(), faculties: '*', subjects: '', topic: '' }); this.commonsTitle = ''; this.libMsg.set(this.prefs.lang() === 'en' ? 'Imported as a draft' : 'اتستورد كمسودة'); await this.load(); }
-    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت بص على «سجل المشاكل».'); }
   }
   async drawAi() {
     this.err.set(''); this.libMsg.set(this.prefs.lang() === 'en' ? 'Drawing…' : 'بترسم…');
     try { await this.api.admin('POST', '/library/ai-image', { prompt: this.aiPrompt.trim(), title: this.aiTitle.trim(), faculties: '*', subjects: '', topic: '' }); this.aiTitle = ''; this.aiPrompt = ''; this.libMsg.set(this.prefs.lang() === 'en' ? 'Drawn as a draft' : 'اتحفظت كمسودة'); await this.load(); }
-    catch (e) { this.libMsg.set(''); this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+    catch (e) { this.libMsg.set(''); this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت بص على «سجل المشاكل».'); }
   }
-  async libAct(id: number, a: 'publish' | 'retire') { this.err.set(''); try { await this.api.admin('POST', `/library/${id}/${a}`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
-  async libDel(id: number) { this.err.set(''); try { await this.api.admin('DELETE', `/library/${id}`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
+  async libAct(id: number, a: 'publish' | 'retire') { this.err.set(''); try { await this.api.admin('POST', `/library/${id}/${a}`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت بص على «سجل المشاكل».'); } }
+  async libDel(id: number) { this.err.set(''); try { await this.api.admin('DELETE', `/library/${id}`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت بص على «سجل المشاكل».'); } }
 
   runError(code: string): string {
     // A wallet is not a fault: the admin reads «الرصيد خلص» instead of a code that looks like a network problem.

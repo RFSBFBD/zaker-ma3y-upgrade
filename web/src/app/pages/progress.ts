@@ -56,7 +56,7 @@ export class ProgressPage implements OnInit {
   recent() { return this.hist().filter(d => d.answered || d.cards).slice(0, 14); }
   async ngOnInit() {
     try { const [o, h] = await Promise.all([this.api.progressOverview(), this.api.progressHistory(14)]); this.hist.set([...h].reverse()); this.o.set(o); }
-    catch { this.err.set('مقدرناش نحمّل التقدم.'); }
+    catch { this.err.set('مقدرناش نحمّل التقدم. جرّب تاني.'); }
   }
 }
 

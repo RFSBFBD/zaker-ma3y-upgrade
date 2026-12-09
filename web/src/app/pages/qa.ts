@@ -59,9 +59,9 @@ export class QaReviewPage implements OnInit {
       const [r, s, o] = await Promise.all([this.api.admin<Row[]>('GET', '/qa-review'), this.api.admin<Shared[]>('GET', '/shared-answers'), this.api.admin<{ own: number; model: number; share: number }>('GET', '/own-share')]);
       for (const x of r) { this.edit[x.id] ??= x.answer; this.pf[x.id] ??= { faculties: '*', license: 'CC-BY-4.0', source_url: '', attribution: '' }; }
       this.shared.set(s); this.own.set(o); this.rows.set(r);
-    } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+    } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت كلّم الإدارة من صفحة «الحساب».'); }
   }
-  private async run(path: string, body?: object, ok = 'تم.') { this.err.set(''); try { await this.api.admin('POST', path, body ?? {}); this.msg.set(ok); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
+  private async run(path: string, body?: object, ok = 'تم.') { this.err.set(''); try { await this.api.admin('POST', path, body ?? {}); this.msg.set(ok); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت كلّم الإدارة من صفحة «الحساب».'); } }
   review(r: Row) { return this.run(`/qa-review/${r.id}/review`, { answer: this.edit[r.id] }, 'اتعتمدت.'); }
   reject(r: Row) { return this.run(`/qa-review/${r.id}/reject`, {}, 'اتمسحت.'); }
   promote(r: Row) { const f = this.pf[r.id]; return this.run(`/qa-review/${r.id}/promote`, { faculties: f.faculties.split(',').map(x => x.trim()).filter(Boolean), license: f.license, source_url: f.source_url, attribution: f.attribution }, 'اتحفظت كمسودة. محدش من الطلبة بيشوفها لحد ما تنشرها.'); }

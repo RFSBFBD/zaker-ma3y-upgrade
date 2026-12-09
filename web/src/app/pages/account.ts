@@ -139,7 +139,7 @@ export class AccountPage implements OnInit {
     void this.pushInit();
     this.api.aiUsage().then(u => this.usage.set(u)).catch(() => undefined);
     const m = this.api.me()!; this.f = { name: m.user.name, faculty_id: m.user.faculty_id, faculty_other: '', level: m.user.level, stage: m.user.stage };
-    try { const x = await this.api.meta(); this.faculties.set(x.faculties); this.stages.set(x.stages); this.levels.set(x.levels); } catch { this.pErr.set('مقدرناش نحمّل قايمة الكليات.'); }
+    try { const x = await this.api.meta(); this.faculties.set(x.faculties); this.stages.set(x.stages); this.levels.set(x.levels); } catch { this.pErr.set('مقدرناش نحمّل قايمة الكليات. جرّب تاني.'); }
   }
   async saveProfile() {
     this.pErr.set(''); this.pOk.set('');

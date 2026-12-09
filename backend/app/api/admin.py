@@ -140,7 +140,7 @@ def delete_user(uid: int, db: Session = Depends(get_db), admin: User = Depends(a
     try:
         ident_service.delete_account_by_admin(db, u, admin.id)
     except ident_service.SignupError as e:
-        raise HTTPException(409, {"code": e.message, "message": "الحساب ده متمسوح خلاص."})
+        raise HTTPException(409, {"code": e.message, "message": "الحساب ده متمسوح خلاص. استرجع الحساب من نفس السطر لو محتاج ترجّعه."})
     db.commit()
     return {"ok": True, "id": uid}
 

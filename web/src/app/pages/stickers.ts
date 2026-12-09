@@ -101,14 +101,14 @@ export class Stickers implements OnInit {
     try {
       const r = await this.api.library(sub, mine); this.items.set(r);
       if (!this.subjects().length) this.subjects.set([...new Set(r.flatMap(i => i.subjects))].sort());
-    } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+    } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت كلّم الإدارة من صفحة «الحساب».'); }
   }
   drag(e: DragEvent, i: LibItem) { e.dataTransfer?.setData('text/x-nb-lib', String(i.id)); e.dataTransfer!.effectAllowed = 'copy'; }
   async drop(e: DragEvent) { e.preventDefault(); const id = +(e.dataTransfer?.getData('text/x-nb-lib') ?? 0); const it = this.items().find(x => x.id === id); if (it) await this.add(it); }
   async add(i: LibItem) {
     this.err.set('');
     try { const n = await this.api.addSticker(this.noteId(), i.id); this.card.emit(n); const st = n.images.filter(x => x.kind === 'sticker'); this.sel.set(st[st.length - 1]?.id ?? null); }
-    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت كلّم الإدارة من صفحة «الحساب».'); }
   }
   private rect() { return this.board!.nativeElement.getBoundingClientRect(); }
   private lay(s: NoteImg): Layout { return { ...(s.layout ?? { x: .5, y: .5, scale: 1, rot: 0 }) }; }
@@ -150,6 +150,6 @@ export class Stickers implements OnInit {
   }
   private async save(s: NoteImg, l: Layout) {
     this.err.set('');
-    try { this.card.emit(await this.api.setLayout(this.noteId(), s.id, l)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); }
+    try { this.card.emit(await this.api.setLayout(this.noteId(), s.id, l)); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'حصلت مشكلة مش متوقعة. جرّب تاني، ولو اتكررت كلّم الإدارة من صفحة «الحساب».'); }
   }
 }
