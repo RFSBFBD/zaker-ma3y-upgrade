@@ -43,9 +43,10 @@ describe('FlashcardsPage', () => {
     const { ApiError } = await import('../api');
     gen.mockRejectedValueOnce(new ApiError(422, 'no_grounded_cards', 'مقدرتش أطلع بطاقات مدعومة بنص المحاضرة للمفهوم ده.')); await c.generate(); f.detectChanges();
     expect(el.querySelector('#generr')!.textContent).toContain('مدعومة');
+    // An empty concept is not an error any more: it asks for cards covering the whole lecture, so the call goes out
+    // with an empty concept instead of being refused.
     c.genConcept = ' '; await c.generate(); f.detectChanges();
-    expect(gen).toHaveBeenCalledTimes(2);
-    // the empty concept message sits next to the button, not at the top of the page
-    expect(el.querySelector('#generr')!.textContent).toContain('اكتب المفهوم');
+    expect(gen).toHaveBeenCalledTimes(3);
+    expect(gen).toHaveBeenLastCalledWith(7, '');
   });
 });
