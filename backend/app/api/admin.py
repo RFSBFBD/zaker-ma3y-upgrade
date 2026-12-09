@@ -13,6 +13,7 @@ from ..jobs.queue import enqueue
 from ..lectures import storage
 from ..models import AgentRun, AgentStep, AuditLog, LedgerEntry, Lecture, User
 from ..orchestration import registry
+from ..orchestration.budget import day_start
 from ..orchestration.provider import get_provider
 from .deps import admin_user, get_db
 
@@ -37,7 +38,7 @@ def _audit(db: Session, admin: User, action: str, detail: dict) -> None:
 
 @router.get("/overview")
 def overview(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
-    today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    today = day_start(datetime.now(timezone.utc))       # the same day boundary the student caps use
     spent = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(LedgerEntry.created_at >= today, LedgerEntry.status != "released")) or 0
     p = registry.resolve(db, "qa", get_provider)
     s = get_settings()

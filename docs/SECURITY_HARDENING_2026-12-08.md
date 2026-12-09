@@ -225,3 +225,20 @@ secret, a broken claim, IPv6 normalisation, and a direct caller that cannot choo
 - Tests: `tests/test_account_lock.py` (6: only the offender is locked and the neighbour keeps
   working, the key is the account not the address, five strikes then the sixth locks, no double lock,
   an admin is never locked, the admin overview lists the one id).
+
+### 6.1 Defaults and the day boundary (2026-12-09)
+
+- `ai_daily_calls_per_student` now defaults to **40** instead of `0` (= off). Forty calls is a full day
+  of studying, and it stops one account from draining the credit. It is still a normal admin setting,
+  changeable per platform and overridable per student.
+- The day is **Cairo's**, not UTC's. `budget.day_start` and `budget.next_day_start` convert to
+  `Africa/Cairo` before cutting the day, so a student's quota comes back at his own midnight instead of
+  2 or 3 AM. `tzdata` is now a dependency so the slim image can resolve the zone; without it the code
+  falls back to UTC+2 rather than crashing.
+- Every daily window shares that boundary: the per-student call cap, the per-student request and token
+  caps, the global budget, the global request cap, and the admin's `today` counters in
+  `/api/admin/overview` (so the admin's numbers and the student's quota roll over together). The
+  `resets_at` the student sees is the next Cairo midnight.
+- Retries still consume the cap: a retried call really does cost money.
+- Tests: `tests/test_ai_daily_cap.py` (the 40 default, the Cairo boundary, a fresh day after Cairo
+  midnight) and `tests/test_ai_usage.py` (`resets_at` lands on 00:00 Cairo).
