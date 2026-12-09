@@ -61,6 +61,9 @@ ERROR_AR = {
     "upload_lost": "الملف الأصلي مش موجود ومقدرناش نكمّل التحويل. ارفع المحاضرة تاني.",
     "lecture_needs_more_calls": "المحاضرة طويلة على معالجة واحدة. هنقسّمها أجزاء ونجهّزها كلها.",
     "lecture_too_long": "المحاضرة أطول من الحد. قسّمها لأجزاء وارفعهم واحد واحد.",
+    # The free daily allowance (Cloudflare's 10,000 neurons, reset at 00:00 UTC) is spent: no retry now can help, so the
+    # student is told what happened and when it comes back instead of the generic "busy" line.
+    "ai_quota_exhausted": "الحد المجاني للذكاء الاصطناعي خلص النهاردة. هيرجع يشتغل تلقائيًا بعد ٢ بالليل تقريبًا، جرّب تاني بعد كده.",
     "provider_error": FRIENDLY,
     "bad_model_output": FRIENDLY,
     "server_busy": FRIENDLY,

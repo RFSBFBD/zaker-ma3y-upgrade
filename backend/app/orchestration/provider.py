@@ -62,6 +62,32 @@ def _retry_after(r: httpx.Response) -> float | None:
     return None
 
 
+# What a spent allowance looks like in a response body. Only the provider's own words decide between "slow down"
+# (a per-minute rate limit, which gets a RateLimited and a bench for the wait it asked for) and "the allowance for today
+# is gone" (which no retry now can fix, and which the student must hear as its own message).
+# Honest limit: Workers AI's exact body for a spent neuron allowance has not been observed live; these are the phrasings
+# its own documentation and error pages use, matched case-insensitively on the body.
+_QUOTA_WORDS = ("neuron", "free allocation", "daily limit", "daily quota", "quota exceeded", "exceeded your quota",
+                "insufficient quota", "out of quota", "no remaining quota", "quota exhausted")
+
+
+def _quota_hit(r: httpx.Response) -> bool:
+    """A 429 whose body says the allowance is spent, not "you are going too fast"."""
+    try:
+        body = (r.text or "").lower()
+    except Exception:  # noqa: BLE001 - an unreadable body is not evidence of a spent quota
+        return False
+    return any(w in body for w in _QUOTA_WORDS)
+
+
+class QuotaExhausted(ProviderError):
+    """HTTP 429 whose body says the allowance for today is spent (Workers AI's 10,000 neurons, a free daily quota).
+
+    Not transient: retrying now, or switching model on the same account, changes nothing until the provider resets.
+    Not a fault either, so it gets its own reason all the way to the student instead of the generic "busy" line.
+    It is a ProviderError, so the router moves to the next key at once without retrying this one."""
+
+
 class InsufficientCredit(ProviderError):
     """The provider's account is out of credit (HTTP 402).
 
@@ -117,6 +143,8 @@ class GeminiProvider:
         except httpx.TransportError as e:
             raise TransientProviderError("transport") from e
         if r.status_code == 429:
+            if _quota_hit(r):
+                raise QuotaExhausted("quota_exhausted")
             raise RateLimited("http_429", _retry_after(r))
         if r.status_code >= 500:
             raise TransientProviderError(f"http_{r.status_code}")
@@ -232,6 +260,8 @@ class CloudflareProvider:
             except httpx.TransportError as e:
                 raise TransientProviderError("transport") from e
             if r.status_code == 429:
+                if _quota_hit(r):
+                    raise QuotaExhausted("quota_exhausted")
                 raise RateLimited("http_429", _retry_after(r))
             if r.status_code >= 500:
                 raise TransientProviderError(f"http_{r.status_code}")
@@ -413,6 +443,8 @@ class ClaudeProvider:
         except httpx.TransportError as e:
             raise TransientProviderError("transport") from e
         if r.status_code == 429:
+            if _quota_hit(r):
+                raise QuotaExhausted("quota_exhausted")
             raise RateLimited("http_429", _retry_after(r))
         if r.status_code >= 500:
             raise TransientProviderError(f"http_{r.status_code}")

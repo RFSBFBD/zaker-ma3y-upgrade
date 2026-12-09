@@ -97,6 +97,16 @@ class Candidate:
             parts.append(max(0.0, 1.0 - self.used_tokens / self.daily_tokens))
         return min(parts) if parts else 1.0
 
+    @property
+    def free(self) -> bool:
+        """Tier 1 costs no money: the free allocation (Cloudflare Workers AI) or a model on our own machine.
+
+        Its calls still spend something real (neurons, GPU time, a daily allowance the provider meters), so tokens and
+        request counts are recorded as usual. What must stay at zero is the money counter: charging the paid rate for a
+        free call closes a student's daily budget on work that cost nothing.
+        """
+        return self.tier == 1
+
 
 def order(candidates: list[Candidate], difficulty: str, board: health.Board | None = None, pinned: bool = True,
           escalate: bool = True, inflight_cap: int = 0, priors: dict[str, dict] | None = None) -> list[Candidate]:
@@ -183,6 +193,13 @@ def admin_note(code: str, label: str, detail: str) -> None:
         s.close()
 
 
+def _until_quota_reset(now: datetime | None = None) -> timedelta:
+    """How long until a provider's daily allowance resets: the next 00:00 UTC, plus five minutes of slack."""
+    now = now or datetime.now(timezone.utc)
+    nxt = (now + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0)
+    return min(nxt - now, timedelta(hours=24))
+
+
 def cooldown(cand: Candidate, delta: timedelta) -> None:
     from ..core.db import new_session
     from ..models import AiProviderRow
@@ -246,6 +263,7 @@ class Router:
         self.name = getattr(self.primary, "name", "") if first else ""
         self.model = getattr(self.primary, "model", "") if first else ""
         self.used = self.name
+        self.served: Candidate | None = None   # the key that actually produced the last answer (not always the primary)
         self.raced = False
 
     # ---- planning -------------------------------------------------------------------------------------------
@@ -277,6 +295,15 @@ class Router:
         return self._run("transcribe", (audio, mime), {})
 
     def estimate_cost(self, tokens_in: int, tokens_out: int, audio: bool = False) -> float:
+        """What this call costs in money: zero when the key that served it is free (see Candidate.free)."""
+        cand = self.served
+        if cand is not None:
+            if cand.free:
+                return 0.0
+            try:
+                return cand.provider.estimate_cost(tokens_in, tokens_out, audio)
+            except Exception:  # noqa: BLE001
+                return 0.0
         provider = self.primary
         try:
             return provider.estimate_cost(tokens_in, tokens_out, audio) if provider else 0.0
@@ -342,6 +369,7 @@ class Router:
                         continue          # the same key, once more: a dropped connection is not a dead provider
                     break
                 self.used = cand.label
+                self.served = cand
                 return r
         assert last is not None, "no provider was tried"
         raise last
@@ -373,6 +401,7 @@ class Router:
                 cand = head if f is f1 else second
                 _count("first_won" if f is f1 else "second_won")
                 self.used = cand.label
+                self.served = cand
                 return r
             assert last is not None
             raise last
@@ -391,7 +420,7 @@ class Router:
             tokens_in = int(getattr(r, "tokens_in", 0) or 0)
             tokens_out = int(getattr(r, "tokens_out", 0) or 0)
             try:
-                cost = float(cand.provider.estimate_cost(tokens_in, tokens_out, audio=(fn == "transcribe")))
+                cost = 0.0 if cand.free else float(cand.provider.estimate_cost(tokens_in, tokens_out, audio=(fn == "transcribe")))
             except Exception:  # noqa: BLE001
                 cost = 0.0
             return r
@@ -429,6 +458,14 @@ class Router:
                 admin_note("quota_out", cand.label,
                            f"{cand.label} returned http_429 (limit reached); skipped for {minutes} minutes "
                            f"({'the wait it asked for' if asked else 'no retry-after header, default'}), requests moved to the next provider")
+            elif msg == "quota_exhausted":
+                # A spent daily allowance, not a rate limit: no retry now can help, so the key is skipped until the
+                # provider's own reset (Workers AI resets its 10,000 neurons at 00:00 UTC).
+                wait = _until_quota_reset()
+                cooldown(cand, wait)
+                admin_note("quota_spent", cand.label,
+                           f"{cand.label} reported a spent allowance (quota_exhausted); skipped for "
+                           f"{round(wait.total_seconds() / 3600, 1)} hours until the provider resets, requests moved to the next provider")
             elif msg in ("http_401", "http_403"):
                 cooldown(cand, COOLDOWN_AUTH)
                 admin_note("key_rejected", cand.label, f"{cand.label} rejected the key ({msg}); skipped for 30 minutes")
