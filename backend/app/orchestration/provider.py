@@ -374,8 +374,10 @@ class ClaudeProvider:
     x-api-key, an anthropic-version header is required, the system prompt is a top-level field, max_tokens is mandatory, and the
     answer is a list of content blocks of which only the text blocks are read. stop_reason "max_tokens" means the answer was cut
     off: that is an error here, never a partial answer. Vendor prices change per model, so none are hardcoded: estimate_cost uses a
-    deliberately high ceiling and the budget gate stays conservative. json_mode is not a request field here; a task that needs JSON
-    asks for it in the prompt. No real Anthropic call has been made from this repo yet: unit tests use a mocked transport."""
+    deliberately high ceiling and the budget gate stays conservative. There is no response_format field on this API, so
+    json_mode is enforced the way the Messages API allows: the reply is prefilled with an opening brace, which the model
+    must continue, and the brace is put back on the text we return. No real Anthropic call has been made from this repo
+    yet: unit tests use a mocked transport."""
     name = "anthropic"
     CEILING = (6.0, 30.0)   # USD per 1M tokens (input, output): a conservative stand-in, not a vendor quote
 
@@ -392,14 +394,19 @@ class ClaudeProvider:
         budgets = _budgets(getattr(self, "max_tokens", 4000))
         for i, budget in enumerate(budgets):
             try:
-                return self._generate_once(system, prompt, budget, timeout)
+                return self._generate_once(system, prompt, budget, timeout, json_mode)
             except _CutByBudget:
                 if i + 1 >= len(budgets):
                     raise ProviderError("truncated") from None
 
-    def _generate_once(self, system: str, prompt: str, budget: int, timeout: float | None = None) -> GenResult:
-        body: dict = {"model": self.model, "max_tokens": budget, "system": system,
-                      "messages": [{"role": "user", "content": prompt}]}
+    def _generate_once(self, system: str, prompt: str, budget: int, timeout: float | None = None,
+                       json_mode: bool = False) -> GenResult:
+        messages: list[dict] = [{"role": "user", "content": prompt}]
+        if json_mode:
+            # The documented way to make this API answer in JSON: start the reply for it. A prefill is not an instruction
+            # the model may ignore, so the answer comes back as a JSON object body instead of a paragraph about one.
+            messages.append({"role": "assistant", "content": "{"})
+        body: dict = {"model": self.model, "max_tokens": budget, "system": system, "messages": messages}
         try:
             r = self._client.post("https://api.anthropic.com/v1/messages", json=body,
                                   headers={"x-api-key": self._key, "anthropic-version": ANTHROPIC_VERSION}, **_to(timeout))
@@ -419,6 +426,8 @@ class ClaudeProvider:
                 raise _CutByBudget()
             blocks = d.get("content") or []
             text = "".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
+            if json_mode and not text.lstrip().startswith("{"):
+                text = "{" + text          # the prefill we sent is not part of the reply: put it back
             u = d.get("usage") or {}
             tokens_in, tokens_out = int(u.get("input_tokens", 0) or 0), int(u.get("output_tokens", 0) or 0)
         except (ValueError, KeyError, TypeError) as e:
