@@ -1,14 +1,23 @@
 name: pages
 # Builds the Angular front end and deploys it to Cloudflare Pages (Direct Upload project "nebras").
-# Runs on every push to the deploy branch, and by hand from the Actions tab.
+#
+# GATE: the `verify` job below runs the front-end tests and the /api bridge test, and `deploy` does not start unless it
+# passes. Before this, a push to main deployed whatever compiled. This is the in-repo half of the gate; the other half is
+# a GitHub branch protection rule on main that requires this workflow (see docs/DEPLOYMENT_GUIDE.md, "Deploy gate").
+#
 # Secrets required: CLOUDFLARE_API_TOKEN (Pages:Edit), CLOUDFLARE_ACCOUNT_ID.
-# Free tier only: Pages builds and deployments cost nothing on the Free plan.
+# Free tier only: Pages builds and deployments cost nothing on the Free plan, and Actions minutes are free for a public
+# repository, so verifying twice costs nothing but time.
 on:
   push:
     branches: [main, deploy/render-cloudflare]
     paths:
       - "web/**"
       - ".github/workflows/pages.yml"
+  # No `paths` filter on purpose: a required status check that is skipped because the pull request did not touch web/**
+  # leaves the pull request permanently unmergeable. Verifying on every pull request costs nothing here (public repo).
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       branch:
@@ -21,9 +30,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  # Nothing reaches the live site unless this job is green.
+  verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        run: cd web && npm ci
+
+      - name: Component tests
+        run: cd web && npx ng test --watch=false
+
+      - name: Production build
+        run: cd web && npx ng build
+
+      # The /api bridge is plain JS and no build step covers it.
+      - name: Bridge test
+        run: node --test web/tests/bridge.test.mjs
+
+  deploy:
+    needs: [verify]
+    # A pull request verifies but never deploys: only a push to main (or a hand-run dispatch) can reach the live site.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # An environment with required reviewers turns this into a human approval step. Creating that environment is a
+    # repository-admin action (Settings -> Environments), so it is listed in the deploy checklist rather than assumed.
+    environment: production
     steps:
       - uses: actions/checkout@v4
 

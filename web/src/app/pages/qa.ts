@@ -70,7 +70,7 @@ export class QaReviewPage implements OnInit {
 
 @Component({
   selector: 'shared-answers-page',
-  imports: [RouterLink, T],
+  imports: [T],   // no routerLink in this template: importing RouterLink here was dead weight and failed the build warning
   template: `
   <h1>{{ 'أسئلة وأجوبة مراجَعة' | t:'Reviewed questions and answers' }}</h1>
   <p class="small muted">{{ 'أجوبة راجعتها الإدارة من مصادر مفتوحة الترخيص، مع اسم المصدر والترخيص.' | t:'Answers reviewed by the admins from open-licence sources, with source and licence.' }}</p>

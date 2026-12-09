@@ -19,7 +19,9 @@ services:
     dockerContext: ./backend
     dockerCommand: sh render-start.sh
     healthCheckPath: /api/health
-    autoDeploy: true
+    # A new image on Docker Hub does not go live by itself: someone presses deploy in the Render dashboard.
+    # Turning this on again makes every `api-image` build a production release with no human step.
+    autoDeploy: false
     envVars:
       - key: MSP_DATABASE_URL
         sync: false
