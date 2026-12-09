@@ -73,7 +73,9 @@ class LocalAssetStore(AssetStore):
         p = self._path(key)
         if p.is_file():
             p.unlink()
-        elif p.parent.is_dir() and not any(p.parent.iterdir()):
+        # Two steps, not elif: after deleting the file the shard directory is empty, and an empty shard left behind
+        # accumulates one directory per deleted asset (the move command found it).
+        if p.parent.is_dir() and not any(p.parent.iterdir()):
             shutil.rmtree(p.parent, ignore_errors=True)
 
 

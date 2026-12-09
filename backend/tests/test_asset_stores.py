@@ -78,3 +78,12 @@ def test_upload_records_the_backend_and_a_down_store_is_503(db, monkeypatch):
     assert down.status_code == 503
     assert down.json()["detail"]["code"] == "store_unavailable"
     assert down.json()["detail"]["store"] == "local"
+
+
+def test_delete_takes_the_empty_shard_directory_with_it(tmp_path):
+    """The move command found this: deleting a file left one empty shard directory behind per asset."""
+    store = LocalAssetStore(tmp_path / "assets")
+    store.put("1-abc.png", b"x")
+    assert (tmp_path / "assets" / "1-").is_dir()
+    store.delete("1-abc.png")
+    assert not (tmp_path / "assets" / "1-").exists()
