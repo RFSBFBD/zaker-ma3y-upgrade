@@ -35,7 +35,7 @@ def test_abstain_probe(db):
     lecs = {}
     for t in (EN, LECTURE):
         lec = mk_lecture(db, u, t); lec.status = "ready"; db.commit(); lecs[t] = lec
-    rec = Rec(OpenRouterProvider(key, ["openai/gpt-oss-120b"]))
+    rec = Rec(OpenRouterProvider(key, [os.environ.get("PROBE_MODEL", "openai/gpt-oss-120b")]))
     bad = 0
     for rnd in range(1, rounds + 1):
         for text, q in QS:
