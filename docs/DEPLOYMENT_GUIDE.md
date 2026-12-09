@@ -63,9 +63,10 @@ human approval step without touching the workflow again.
    'pull_request'`, so a PR verifies but never deploys. The `pull_request` trigger deliberately has **no `paths`
    filter**: a required check that is skipped because the PR did not touch `web/**` also blocks the merge. Actions
    minutes are free for a public repository, so verifying every PR costs nothing.
-2. **`render.yaml` now sets `autoDeploy: false`.** A new image on Docker Hub no longer goes live by itself. This takes
-   effect when the blueprint is synced in the Render dashboard (Blueprint -> Manual Sync); until then Render keeps the
-   behaviour it already has.
+2. **Render auto-deploy stays on, by decision (2026-12-09).** It was briefly set to `false` and then reverted: the image
+   is only built after the full backend suite passes in `api-image`, and `main` is gated by both deploy workflows, so an
+   automatic deploy cannot ship an untested commit. A manual deploy step would add work for the owner without removing a
+   real risk. Note that a blueprint change only takes effect on a Render Blueprint sync, which itself redeploys.
 
 **What is still needed, and needs repository admin (محمد):**
 
@@ -79,7 +80,7 @@ human approval step without touching the workflow again.
    **Leave "Prevent self-review" unchecked** while محمد is the only reviewer: with it checked, the person who triggered
    the deploy cannot approve it, and a solo maintainer could never get a deployment through. Only one required reviewer
    has to approve, so a second reviewer can be added later without blocking anything.
-3. Render dashboard -> Blueprint -> Manual Sync, to apply `autoDeploy: false`.
+3. Nothing to do on Render: `autoDeploy` stays on by decision (see above).
 
 None of the three can be done from the repository contents: a workflow file cannot grant itself a permission, and the
 Render setting lives in Render's own database until the blueprint is synced. Until they are done, the in-repo gate still
