@@ -275,9 +275,15 @@ def looks_incomplete(text: str) -> bool:
     return not t or t[-1] in ":：،,؛;" or t.endswith(("...", "…"))
 
 
-def parse_answer(raw: str, allowed: list[Segment]) -> Answer | None:
+def answer_object(raw: str):
+    """The answer object the model meant, or None when it replied without one (prose, an analysis-only object, a broken
+    wrapper). A real supported=false object IS returned: a "not in the lecture" verdict is an answer, not a framing fault."""
     from ..core import jsonish
-    o = jsonish.find(raw, ("answer", "supported"))
+    return jsonish.find(raw, ("answer", "supported"))
+
+
+def parse_answer(raw: str, allowed: list[Segment]) -> Answer | None:
+    o = answer_object(raw)
     if o is None:
         return None
     if not isinstance(o, dict) or o.get("supported") is not True:

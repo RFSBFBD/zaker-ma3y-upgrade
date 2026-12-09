@@ -29,7 +29,7 @@ from ..models import AgentRun, AgentStep, AiCache, ChatMessage, Lecture, User
 from . import budget
 from .state_schema import validate_output
 from .provider import AiProvider, ProviderError, TransientProviderError
-from .study import (MAX_WINDOWS, StudyPack, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, parse_cards, parse_external, Segment, cache_key, estimate_tokens, numbered, parse_answer, parse_pack, retrieve, is_broad, BROAD_K,
+from .study import (MAX_WINDOWS, StudyPack, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, parse_cards, parse_external, Segment, cache_key, estimate_tokens, numbered, parse_answer, answer_object, parse_pack, retrieve, is_broad, BROAD_K,
                     segment_transcript, support_ratio, WEAK_BELOW)
 
 ABSTAIN_TEXT = "مش لاقي الإجابة دي في المحاضرة دي، فمش هخمّن. جرّب تسأل بصيغة تانية أو راجع مصدرك."
@@ -379,9 +379,22 @@ def t_generate_answer(c: Ctx) -> dict[str, Any]:
     from ..learning.modes import DEPTHS, SUMMARY_MODES
     style = f"{style}\n{SUMMARY_MODES.get(c.state.get('mode', ''), '')}\n{DEPTHS.get(c.state.get('depth', ''), '')}\n{lang_instruction(c.state.get('lang'))}".strip()
     prompt = (f"{untrusted.wrap('student_question', c.state['question'][:600])}\n{style}\n\n"
-              'جاوب فقط من المقاطع دي. طلعلي JSON فقط: {"answer":"...","cites":[أرقام],"supported":true}. '
+              'جاوب فقط من المقاطع دي. طلعلي JSON فقط: {"answer":"...","cites":[أرقام],"supported":true}، وممنوع أي مفاتيح تانية جوه الـ JSON. '
               f"اكتب الإجابة كاملة جوه حقل answer كنص واحد (بما فيها أي خطوات أو نقاط)، ولا تنهيها بنقطتين من غير ما تكتب اللي بعدها. الإجابة الكاملة معناها إنك تغطي السؤال كله: لو محتاج ٣ جمل أو خطوات اكتبهم كلهم، وممنوع ترد بجملة واحدة مختصرة إلا لو السؤال فعلاً إجابته كلمة واحدة. الدقة الطبية: ممنوع تضيف أي تشريح أو وظيفة عضو أو علاقة بين أعضاء مش مذكورة حرفيًا في المقاطع؛ لو التفصيلة المهمة مش في المحاضرة قول إنها مش موجودة في المحاضرة بدل ما تخمّن. كل جملة فيها معلومة لازم يكون ليها رقم مقطع من المقاطع في cites، وممنوع تستشهد بمقطع مش فيه المعلومة. لو الإجابة مش في المقاطع خلي supported=false. ولو السؤال بيسأل عن جانب محدد (زي حالة أو شخص أو مكان أو سبب) مش مذكور في المقاطع، خلي supported=false حتى لو المقاطع بتتكلم عن الموضوع العام.\n{untrusted.wrap('lecture_segments', body)}")
-    res = c.llm("generate_answer", "question", 1, est, lambda: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
+    retry_prompt = (f"{prompt}\n\nمهم: الرد JSON بس بالشكل ده بالحرف "
+                    '{"answer": "الإجابة كاملة هنا", "cites": [أرقام المقاطع], "supported": true} — '
+                    "وممنوع أي مفاتيح تانية، وممنوع تكتب تحليلك أو تفكيرك جوه الـ JSON، وممنوع أي كلام قبل الـ JSON أو بعده.")
+
+    def ask():
+        """One call, plus one retry when the reply carries no answer object at all: the model wrote its reasoning into the
+        JSON and never emitted answer/supported (a real call, 2026-12-08). A supported=false verdict is an answer, so it
+        is never retried — the retry repairs the shape, it does not argue with the model's judgment."""
+        r = c.provider.generate(system, prompt, json_mode=True)  # type: ignore[union-attr]
+        if answer_object(r.text) is None:
+            r = c.provider.generate(system, retry_prompt, json_mode=True)  # type: ignore[union-attr]
+        return r
+
+    res = c.llm("generate_answer", "question", 1, est, ask)
     ans = parse_answer(res.text, ctx_segs)
     if ans:
         _gate(ans.answer)

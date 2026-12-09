@@ -68,3 +68,27 @@ def test_a_prose_judge_reply_is_retried_once_with_the_shape_and_then_accepted(db
     p2 = FakeProvider([json.dumps(ANS, ensure_ascii=False), JUDGE_PROSE, JUDGE_PROSE])
     run2 = run_goal(db, p2, u, "answer", "retry-judge-2", lec.id, {"question": "إيه هدف الـ INR؟", "intent": "ask", "lang": None})
     assert run2.status == "abstained" and run2.error == "cross_language_not_verified" and p2.calls == 3
+
+
+def test_an_analysis_only_reply_is_retried_once_and_then_answered(db, monkeypatch):
+    """A real call put the whole reasoning into {"analysis": ...} and never wrote answer/supported. One retry with the
+    shape spelled out recovers it; a supported=false verdict is never retried (that is the model's judgment, not a fault)."""
+    import json
+    from app.orchestration.agent import run_goal
+    from conftest import FakeProvider, make_user
+    from test_agent import mk_lecture
+
+    LEC = "الزورب بيتحسب من عدد اللمعان في الثانية. الجهاز الأزرق بيسجل اللمعان كل دقيقة."
+    GOOD_ANS = {"answer": "الزورب بيتحسب من عدد اللمعان في الثانية.", "cites": [1], "supported": True}
+    u = make_user(db, phone="01280000041")
+    lec = mk_lecture(db, u, LEC); lec.status = "ready"; db.commit()
+    p = FakeProvider(['{"analysis": "The user asks how zorb is calculated. The segment says it is the glimmers per second."}',
+                      json.dumps(GOOD_ANS, ensure_ascii=False)])
+    run = run_goal(db, p, u, "answer", "retry-answer-1", lec.id, {"question": "إزاي الزورب بيتحسب؟", "intent": "ask", "lang": None})
+    assert run.status == "done", run.error
+    assert p.calls == 2 and "ممنوع أي مفاتيح تانية" in p.prompts[-1]
+
+    # a real "not in the lecture" verdict is one call, not two: the retry does not push the model to invent support
+    p2 = FakeProvider([json.dumps({"answer": "مش موجودة في المحاضرة", "cites": [1], "supported": False}, ensure_ascii=False)])
+    run2 = run_goal(db, p2, u, "answer", "retry-answer-2", lec.id, {"question": "الزورب اتعمل سنة كام؟", "intent": "ask", "lang": None})
+    assert run2.status == "abstained" and p2.calls == 1
