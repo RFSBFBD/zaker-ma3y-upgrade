@@ -89,6 +89,7 @@ The brief requires twelve documents; only `ARCHITECTURE.md` existed. This pass a
 5. **Durability (policy)**: keep the current "originals are deleted, derived data lives in Postgres" policy, or add S3-compatible
    storage. Changes cost and privacy surface.
 5. **Atlas assets**: which licensed anatomy source to use, and who reviews the labels.
-6. **Colour identity**: settled on 2026-12-09 — the approved palettes are «ليل» and «ورد»; the brief's paper/teal paragraph is stale and no colour is to change. Recorded as D-16 RESOLVED.
+6. **Render auto-deploy**: settled on 2026-12-09 - stays on. The image is only built after the full backend suite in `api-image`, and `main` is gated by both deploy workflows, so an automatic deploy cannot ship an untested commit. Recorded in `docs/DEPLOYMENT_GUIDE.md` ("Deploy gate").
+7. **Colour identity**: settled on 2026-12-09 — the approved palettes are «ليل» and «ورد»; the brief's paper/teal paragraph is stale and no colour is to change. Recorded as D-16 RESOLVED.
 7. **Product name**: `zaker-ma3y` / "ذاكر معي" versus the current "نبراس Nibras" in code and docs.
 8. **Deploy**: merging to `main` deploys to production today. Confirm that is still intended before any merge.
