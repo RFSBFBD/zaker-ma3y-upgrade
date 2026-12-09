@@ -13,6 +13,9 @@ on:
     paths:
       - "backend/**"
       - ".github/workflows/render-image.yml"
+  # No `paths` filter on purpose: a required status check that is skipped leaves the pull request unmergeable.
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -39,6 +42,8 @@ jobs:
 
   build:
     needs: [verify]
+    # A pull request verifies but never publishes an image.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

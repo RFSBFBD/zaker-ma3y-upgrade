@@ -43,7 +43,7 @@ this pass** (no Docker in the environment).
 3. Creates the bootstrap admin from `MSP_ADMIN_PHONE` / `MSP_ADMIN_PASSWORD` if it does not exist.
 4. Starts the worker in the background and uvicorn in the foreground, so the container dies with the API.
 
-## Deploy gate (added 2026-12-09)
+## Deploy gate (added 2026-12-09, extended the same day)
 
 A push to `main` used to deploy whatever compiled. Both deploy workflows now verify first:
 
@@ -55,18 +55,35 @@ A push to `main` used to deploy whatever compiled. Both deploy workflows now ver
 Both deploy jobs also carry `environment: production`, so a GitHub Environment with required reviewers turns them into a
 human approval step without touching the workflow again.
 
+**Two corrections made after the first version of this gate:**
+
+1. **Neither workflow ran on a pull request.** Their triggers were `push` to `main` only, so their checks could never
+   appear on a PR, and a branch protection rule that required them would have made every PR permanently unmergeable.
+   Both now also trigger on `pull_request` to `main`, and their publish jobs carry `if: github.event_name !=
+   'pull_request'`, so a PR verifies but never deploys. The `pull_request` trigger deliberately has **no `paths`
+   filter**: a required check that is skipped because the PR did not touch `web/**` also blocks the merge. Actions
+   minutes are free for a public repository, so verifying every PR costs nothing.
+2. **`render.yaml` now sets `autoDeploy: false`.** A new image on Docker Hub no longer goes live by itself. This takes
+   effect when the blueprint is synced in the Render dashboard (Blueprint -> Manual Sync); until then Render keeps the
+   behaviour it already has.
+
 **What is still needed, and needs repository admin (محمد):**
 
-1. Settings -> Branches -> branch protection rule for `main`: require a pull request with 1 approval, require status
-   checks `ci`, `pages / verify`, `api-image / verify`, and disallow bypassing.
-2. Settings -> Environments -> new environment `production` -> required reviewers -> add محمد. This is what makes a
-   deploy wait for a human.
-3. Recommended: turn off `autoDeploy` on the Render service (`render.yaml` currently sets `autoDeploy: true`), so a new
-   image on Docker Hub is not live until someone presses deploy.
+1. Settings -> Branches -> branch protection rule for `main`:
+   - Require a pull request before merging. **Required approvals: 0** unless a second person has write access. GitHub
+     does not let anyone approve their own pull request, so requiring 1 approval with a single maintainer locks `main`
+     for everybody. The gate that actually stops a bad merge is the required checks, not the approval.
+   - Require status checks to pass: `ci / backend`, `ci / web`, `pages / verify`, `api-image / verify`.
+   - Block force pushes.
+2. Settings -> Environments -> `production` -> Required reviewers -> add محمد.
+   **Leave "Prevent self-review" unchecked** while محمد is the only reviewer: with it checked, the person who triggered
+   the deploy cannot approve it, and a solo maintainer could never get a deployment through. Only one required reviewer
+   has to approve, so a second reviewer can be added later without blocking anything.
+3. Render dashboard -> Blueprint -> Manual Sync, to apply `autoDeploy: false`.
 
-None of the three can be done from the repository contents: a workflow file cannot grant itself a permission. Until they
-are done, the in-repo gate still stops a broken build from deploying, but a push to `main` by anyone with write access
-still deploys without review.
+None of the three can be done from the repository contents: a workflow file cannot grant itself a permission, and the
+Render setting lives in Render's own database until the blueprint is synced. Until they are done, the in-repo gate still
+stops a broken build from deploying, but a push to `main` by anyone with write access still deploys without review.
 
 ## ⚠ A merge to `main` is a production deploy
 

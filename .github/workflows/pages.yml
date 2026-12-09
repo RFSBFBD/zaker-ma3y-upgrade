@@ -14,6 +14,10 @@ on:
     paths:
       - "web/**"
       - ".github/workflows/pages.yml"
+  # No `paths` filter on purpose: a required status check that is skipped because the pull request did not touch web/**
+  # leaves the pull request permanently unmergeable. Verifying on every pull request costs nothing here (public repo).
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       branch:
@@ -54,6 +58,8 @@ jobs:
 
   deploy:
     needs: [verify]
+    # A pull request verifies but never deploys: only a push to main (or a hand-run dispatch) can reach the live site.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # An environment with required reviewers turns this into a human approval step. Creating that environment is a
