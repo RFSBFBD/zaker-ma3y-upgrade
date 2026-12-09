@@ -252,7 +252,7 @@ def _until_quota_reset(now: datetime | None = None) -> timedelta:
     return min(nxt - now, timedelta(hours=24))
 
 
-def cooldown(cand: Candidate, delta: timedelta) -> None:
+def cooldown(cand: Candidate, delta: timedelta, reason: str = "") -> None:
     from ..core.db import new_session
     from ..models import AiProviderRow
     if not cand.row_id:
@@ -262,6 +262,7 @@ def cooldown(cand: Candidate, delta: timedelta) -> None:
         row = s.get(AiProviderRow, cand.row_id)
         if row:
             row.cooldown_until = datetime.now(timezone.utc) + delta
+            row.cooldown_reason = reason
             s.commit()
     except Exception:  # noqa: BLE001
         s.rollback()
@@ -511,7 +512,7 @@ class Router:
             if msg == "http_429":
                 asked = getattr(err, "retry_after", None)
                 wait = timedelta(seconds=min(max(float(asked), 5.0), 6 * 3600)) if asked else COOLDOWN_QUOTA
-                cooldown(cand, wait)
+                cooldown(cand, wait, "rate_limited")
                 minutes = round(wait.total_seconds() / 60, 1)
                 admin_note("quota_out", cand.label,
                            f"{cand.label} returned http_429 (limit reached); skipped for {minutes} minutes "
@@ -520,12 +521,12 @@ class Router:
                 # A spent daily allowance, not a rate limit: no retry now can help, so the key is skipped until the
                 # provider's own reset (Workers AI resets its 10,000 neurons at 00:00 UTC).
                 wait = _until_quota_reset()
-                cooldown(cand, wait)
+                cooldown(cand, wait, "quota_exhausted")
                 admin_note("quota_spent", cand.label,
                            f"{cand.label} reported a spent allowance (quota_exhausted); skipped for "
                            f"{round(wait.total_seconds() / 3600, 1)} hours until the provider resets, requests moved to the next provider")
             elif msg in ("http_401", "http_403"):
-                cooldown(cand, COOLDOWN_AUTH)
+                cooldown(cand, COOLDOWN_AUTH, "key_rejected")
                 admin_note("key_rejected", cand.label, f"{cand.label} rejected the key ({msg}); skipped for 30 minutes")
         except Exception:  # noqa: BLE001 - bookkeeping must never change the failure the caller sees
             pass
