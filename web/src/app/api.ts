@@ -283,6 +283,15 @@ export class Api {
       'GET', `/api/stickers${subject ? `?subject=${encodeURIComponent(subject)}` : ''}`);
   }
   useSticker(id: number) { return this.call<NbStickerUse>('POST', `/api/stickers/${id}/use`); }
+  modelLibrary(subject = '') {
+    return this.call<{ categories: { key: string; count: number }[]; items: NbModelItem[]; mapped_count: number }>(
+      'GET', `/api/models${subject ? `?subject=${encodeURIComponent(subject)}` : ''}`);
+  }
+  atlasAsset(assetId: number) {
+    return this.call<{ asset_id: number; mapped: boolean; mesh_count: number;
+      structures: { key: string; name_ar: string; name_en: string; meshes: string[] }[] }>(
+      'GET', `/api/atlas/assets/${assetId}`);
+  }
   atlasTree(organism = 'human') {
     return this.call<{ organism: { key: string; name_ar: string; name_en: string; domain: string } | null;
       systems: { key: string; name_ar: string; name_en: string;
@@ -290,8 +299,8 @@ export class Api {
       'GET', `/api/atlas/tree?organism=${encodeURIComponent(organism)}`);
   }
   atlasOrganisms() {
-    return this.call<{ items: { key: string; name_ar: string; name_en: string; domain: string; variant_of: string | null }[] }>(
-      'GET', '/api/atlas/organisms');
+    return this.call<{ items: { key: string; name_ar: string; name_en: string; domain: string;
+      variant_of: string | null; systems: number; structures: number }[] }>('GET', '/api/atlas/organisms');
   }
   atlasAnchor(structure: string, assetId: number) {
     return this.call<{ key: string; name_ar: string; name_en: string; meshes: string[] }>(
@@ -424,6 +433,12 @@ export interface NbAsset {
 export interface NbStickerItem {
   library_id: number; title: string; title_en: string; topic: string; kind: 'image' | 'model3d';
   interactive: boolean; categories: string[]; attribution: string; thumb: string;
+}
+
+export interface NbModelItem extends NbStickerItem {
+  source_url: string; license: string;
+  /** What the atlas knows about this model's meshes: an unmapped model says so before it is placed. */
+  atlas: { mapped: boolean; structures: number };
 }
 export interface NbStickerUse {
   asset_id: number; asset_version: number; kind: string; interactive: boolean;

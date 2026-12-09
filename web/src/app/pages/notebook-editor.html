@@ -31,6 +31,11 @@
               [title]="'نزّل PDF · النص هيطلع صور مش قابل للتحديد' | t:'Download PDF · text is pixels, not selectable'">
         {{ pdfBusy() ? '…' : 'PDF' }}
       </button>
+      <select class="nbx-ghost nbx-pdfq" [value]="pdfScale()" (change)="pdfScale.set(+$any($event.target).value)"
+              [title]="'جودة صور الـPDF: أعلى = ملف أكبر' | t:'PDF image quality: higher is a bigger file'">
+        <option [value]="2">{{ 'عادي' | t:'Normal' }}</option>
+        <option [value]="3">{{ 'أعلى' | t:'Higher' }}</option>
+      </select>
     }
     <div class="nbx-zoom">
       <button type="button" (click)="zoomOut()" aria-label="zoom out">−</button>
@@ -73,6 +78,8 @@
       <button type="button" [class.on]="pickerOpen()" (click)="openPicker()" [title]="'صورة' | t:'Image'">🖼</button>
       <button type="button" [class.on]="stickersOpen()" (click)="toggleStickers()"
               [title]="'مكتبة الستيكرز' | t:'Sticker library'">🧩</button>
+      <button type="button" [class.on]="modelsOpen()" (click)="toggleModels()"
+              [title]="'مكتبة المجسمات' | t:'Model library'">🧊</button>
       <button type="button" (click)="addAnnotation()" [title]="'تعليق على صفحة' | t:'Note on the page'">📍</button>
       <button type="button" [class.on]="atlasOpen()" (click)="toggleAtlas()"
               [title]="'الأطلس' | t:'Atlas'">🗺</button>
@@ -299,7 +306,8 @@
           </div>
           <div class="nbx-cats">
             @for (o of atlasOrgs(); track o.key) {
-              <button type="button" [class.on]="atlasOrg() === o.key" (click)="loadAtlas(o.key)">{{ o.name_ar }}</button>
+              <button type="button" [class.on]="atlasOrg() === o.key" (click)="loadAtlas(o.key)"
+                      [title]="'تركيبات في الأطلس: ' + o.structures">{{ o.name_ar }} · {{ o.structures }}</button>
             }
           </div>
           @if (!atlasRows().length) {
@@ -313,6 +321,42 @@
             }
           }
           <p class="nbx-hint-line">{{ 'اختار مجسم الأول، بعدين اختار التركيب من هنا: بيتحفظ بمفتاحه في الأطلس.' | t:'Select a model first, then pick a structure here: it is stored with its atlas key.' }}</p>
+        </div>
+      }
+      @if (modelsOpen()) {
+        <div class="nbx-picker nbx-models">
+          <div class="nbx-picker-head">
+            <b>{{ 'مكتبة المجسمات' | t:'Model library' }}</b>
+            <button type="button" (click)="modelsOpen.set(false)" aria-label="close">✕</button>
+          </div>
+          <div class="nbx-cats">
+            <button type="button" [class.on]="modelCat() === ''" (click)="loadModels('')">{{ 'الكل' | t:'All' }}</button>
+            @for (c of modelCats(); track c.key) {
+              <button type="button" [class.on]="modelCat() === c.key" (click)="loadModels(c.key)">{{ c.key }} · {{ c.count }}</button>
+            }
+          </div>
+          @if (!models().length) {
+            <p class="nbx-hint-line">{{ 'مفيش مجسمات جاهزة لكليهتك لسه. المجسمات بتيجي من المكتبة بعد مراجعة الرخصة، مش من رفع الطالب.' | t:'No prepared models for your faculty yet. Models come from the library after a licence review, not from student uploads.' }}</p>
+          }
+          <div class="nbx-picker-grid">
+            @for (m of models(); track m.library_id) {
+              <div class="nbx-mcard">
+                <button type="button" class="nbx-thumb" draggable="true" [disabled]="stickerBusy()"
+                        (dragstart)="dragSticker($event, m)" (click)="insertSticker(m, null)"
+                        [title]="m.title + ' · ' + m.attribution">
+                  <img [src]="m.thumb" [alt]="m.title" loading="lazy" draggable="false" />
+                </button>
+                <span class="nbx-mtitle">{{ m.title }}</span>
+                <span class="nbx-mbadge">{{ m.atlas.mapped ? ('أطلس · ' + m.atlas.structures + ' تركيب') : ('مش مربوط بالأطلس') }}</span>
+                <span class="nbx-credit">{{ m.attribution }}</span>
+              </div>
+            }
+          </div>
+          <p class="nbx-hint-line">{{ 'اسحب المجسم على الصفحة، أو دوس عليه يتحط في النص. الائتمان مكتوب على الكارت قبل ما تحطه.' | t:'Drag the model onto the page, or click to place it in the middle. The credit is on the card before you place it.' }}</p>
+          <label class="nbx-upload-line">
+            <input type="file" accept=".glb,model/gltf-binary" hidden (change)="onFile($event)" />
+            <span>{{ 'عندك ملف glb من عندك؟ ارفعه من هنا' | t:'Have your own .glb? Upload it here' }}</span>
+          </label>
         </div>
       }
       @if (stickersOpen()) {
@@ -427,7 +471,9 @@
             <button type="button" [class.on]="isFrozen(el)" (click)="toggleFreeze()">{{ isFrozen(el) ? ('المنظر مثبّت' | t:'View frozen') : ('ثبّت المنظر' | t:'Freeze view') }}</button>
           </div>
           <h2>{{ 'التكوين' | t:'Composition' }}</h2>
-          @if (!structures().length) {
+          @if (assetAtlas() && !assetAtlas()!.mapped) {
+            <p class="nbx-muted">{{ 'المجسم ده لسه مش مربوط بالأطلس، فمفيش تكوين جاهز تختار منه. تقدر تدوس على المجسم تختار نقطة، والتعليق هيتمسك باسم اللي بيقوله المجسم نفسه.' | t:'This model is not mapped in the atlas yet, so there is no ready composition to pick from. You can still click the model to pick a point; the note keeps the name the model itself reports.' }}</p>
+          } @else if (!structures().length) {
             <p class="nbx-muted">{{ 'اختار المجسم على البورد عشان يظهر تكوينه.' | t:'Select the model on the board to list its composition.' }}</p>
           }
           @for (s of structures(); track s) {

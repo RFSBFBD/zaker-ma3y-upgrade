@@ -47,6 +47,29 @@ def lookup(asset_id: int = Query(..., ge=1), mesh: str = Query(..., max_length=1
             "name_ar": st.name_ar if st else "", "name_en": st.name_en if st else ""}
 
 
+@router.get("/atlas/assets/{asset_id}")
+def asset_atlas(asset_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
+    """Whether this model is mapped at all, and which structures it carries.
+
+    The editor asks before it shows a composition: a model with no mapping is not an error, but a student reading an
+    empty panel would take it for one, so the panel can say plainly that this model is not in the atlas yet.
+    """
+    from sqlalchemy import select as _select
+    from ..models import Asset, AtlasMeshMap, AtlasStructure
+    asset = db.get(Asset, asset_id)
+    if asset is None or asset.deleted_at is not None or (asset.owner_id != user.id and user.role != "admin"):
+        raise HTTPException(404, "asset_not_found")
+    rows = db.execute(_select(AtlasMeshMap, AtlasStructure)
+                      .join(AtlasStructure, AtlasStructure.id == AtlasMeshMap.structure_id)
+                      .where(AtlasMeshMap.asset_id == asset_id)).all()
+    by_key: dict[str, dict[str, Any]] = {}
+    for mm, st in rows:
+        row = by_key.setdefault(st.key, {"key": st.key, "name_ar": st.name_ar, "name_en": st.name_en, "meshes": []})
+        row["meshes"].append(mm.mesh_name)
+    return {"asset_id": asset_id, "mapped": bool(rows), "mesh_count": len(rows),
+            "structures": sorted(by_key.values(), key=lambda r: r["key"])}
+
+
 @router.get("/atlas/anchor")
 def anchor(structure: str = Query(..., max_length=80), asset_id: int | None = Query(None, ge=1),
            db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:

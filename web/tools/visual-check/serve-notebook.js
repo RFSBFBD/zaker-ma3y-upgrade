@@ -126,6 +126,29 @@ http.createServer((req, res) => {
       return json({ categories: [{ key: 'anatomy', count: 2 }],
         items: items.filter(i => !sub || i.categories.includes(sub)), interactive_count: 2 });
     }
+    if (p === '/api/models' && req.method === 'GET') {
+      const sub = u.searchParams.get('subject') || '';
+      const items = [
+        { library_id: 2, title: 'قلب ثلاثي الأبعاد', title_en: 'Heart 3D', topic: 'قلب', kind: 'model3d', interactive: true,
+          categories: ['anatomy'], attribution: 'BodyParts3D, CC BY-SA 2.1 Japan', thumb: '/api/library/2/preview',
+          source_url: 'https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html', license: 'CC-BY-SA-2.1-JP',
+          atlas: { mapped: true, structures: 3 } },
+        { library_id: 3, title: 'كبد ثلاثي الأبعاد', title_en: 'Liver 3D', topic: 'كبد', kind: 'model3d', interactive: true,
+          categories: ['anatomy'], attribution: 'BodyParts3D, CC BY-SA 2.1 Japan', thumb: '/api/library/3/preview',
+          source_url: 'https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html', license: 'CC-BY-SA-2.1-JP',
+          atlas: { mapped: false, structures: 0 } },
+      ];
+      return json({ categories: [{ key: 'anatomy', count: 2 }],
+        items: items.filter(i => !sub || i.categories.includes(sub)), mapped_count: 1 });
+    }
+    const atlasAssetM = /^\/api\/atlas\/assets\/(\d+)$/.exec(p);
+    if (atlasAssetM) {
+      const a = assets.find(x => x.id === Number(atlasAssetM[1]));
+      if (!a) return json({ detail: 'asset_not_found' }, 404);
+      const mapped = a.library_id === 2;
+      return json({ asset_id: a.id, mapped, mesh_count: mapped ? 2 : 0,
+        structures: mapped ? [{ key: 'heart.atrium', name_ar: 'الأذين', name_en: 'Atrium', meshes: ['atrium'] }] : [] });
+    }
     const libm = /^\/api\/library\/(\d+)\/preview$/.exec(p);
     if (libm) {
       const b = fs.readFileSync('/downloads/nb-test-image.png');
@@ -135,19 +158,19 @@ http.createServer((req, res) => {
     const usem = /^\/api\/stickers\/(\d+)\/use$/.exec(p);
     if (usem && req.method === 'POST') {
       const id = Number(usem[1]);
-      const isModel = id === 2;
+      const isModel = id === 2 || id === 3;
       const bytes = fs.readFileSync(isModel ? '/downloads/nb-test-model.glb' : '/downloads/nb-test-image.png');
       const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
       let a = assets.find(x => x.sha256 === sha256);
       if (!a) {
         a = { id: ++assetSeq, bytes, mime: isModel ? 'model/gltf-binary' : 'image/png', sha256,
-              width: isModel ? null : 480, height: isModel ? null : 320, version: 1 };
+              width: isModel ? null : 480, height: isModel ? null : 320, version: 1, library_id: id };
         assets.push(a);
       }
       return json({ asset_id: a.id, asset_version: a.version, kind: isModel ? 'model3d' : 'image', interactive: isModel,
         attribution: 'BodyParts3D, CC BY-SA 2.1 Japan', title: isModel ? 'قلب ثلاثي الأبعاد' : 'كلية يمنى', library_id: id });
     }
-    if (p === '/api/atlas/organisms') return json({ items: [{ key: 'human', name_ar: 'الإنسان', name_en: 'Human', domain: 'human', variant_of: null }] });
+    if (p === '/api/atlas/organisms') return json({ items: [{ key: 'human', name_ar: 'الإنسان', name_en: 'Human', domain: 'human', variant_of: null, systems: 1, structures: 2 }] });
     if (p === '/api/atlas/tree') {
       return json({ organism: { key: 'human', name_ar: 'الإنسان', name_en: 'Human', domain: 'human' },
         systems: [{ key: 'cardiovascular', name_ar: 'الدوري', name_en: 'Cardiovascular', structures: [

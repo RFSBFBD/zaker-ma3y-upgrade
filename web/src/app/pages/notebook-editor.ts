@@ -1,6 +1,6 @@
 import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { Api, ApiError, NbAsset, NbCard, NbDocument, NbElement, NbElementType, NbPageBlock, NbStickerItem, NbStyle } from '../api';
+import { Api, ApiError, NbAsset, NbCard, NbDocument, NbElement, NbElementType, NbModelItem, NbPageBlock, NbStickerItem, NbStyle } from '../api';
 import { PageShot, pagesToPdf, shootSvg } from './notebook-pdf';
 import { HIGHLIGHTERS, MARKERS, PAPER, PEN_WIDTHS, PENS } from '../ds-tokens';
 import { T } from '../i18n';
@@ -81,12 +81,19 @@ export class NotebookEditor implements OnInit, OnDestroy {
   readonly pickerOpen = signal(false);
   readonly stickersOpen = signal(false);
   readonly stickers = signal<NbStickerItem[]>([]);
+  readonly modelsOpen = signal(false);
+  readonly models = signal<NbModelItem[]>([]);
+  readonly modelCats = signal<{ key: string; count: number }[]>([]);
+  readonly modelCat = signal('');
+  /** What the atlas says about the selected model's meshes. `null` while nothing is selected. */
+  readonly assetAtlas = signal<{ asset_id: number; mapped: boolean; structures: { key: string; name_ar: string }[] } | null>(null);
+  readonly pdfScale = signal(2);
   readonly stickerCats = signal<{ key: string; count: number }[]>([]);
   readonly stickerCat = signal('');
   readonly stickerBusy = signal(false);
   readonly compositionOpen = signal(false);
   readonly atlasOpen = signal(false);
-  readonly atlasOrgs = signal<{ key: string; name_ar: string; name_en: string }[]>([]);
+  readonly atlasOrgs = signal<{ key: string; name_ar: string; name_en: string; systems?: number; structures?: number }[]>([]);
   readonly atlasOrg = signal('human');
   readonly atlasSystems = signal<{ key: string; name_ar: string; name_en: string;
     structures: { key: string; name_ar: string; name_en: string; children: any[] }[] }[]>([]);
@@ -935,7 +942,7 @@ export class NotebookEditor implements OnInit, OnDestroy {
         await this.nextFrame();
         const svg = document.querySelector<SVGSVGElement>('svg.nbx-stage');
         if (!svg) throw new Error('no_stage');
-        shots.push(await shootSvg(svg, 2));
+        shots.push(await shootSvg(svg, this.pdfScale()));
       }
       if (this.mode() === 'page') {
         this.pageIdx.set(keep);
@@ -1272,6 +1279,38 @@ export class NotebookEditor implements OnInit, OnDestroy {
     }
   }
 
+  // ---------------------------------------------------------------- model library (the default way in)
+
+  toggleModels() {
+    const next = !this.modelsOpen();
+    this.modelsOpen.set(next);
+    if (next) void this.loadModels(this.modelCat());
+  }
+
+  async loadModels(cat: string) {
+    this.modelCat.set(cat);
+    try {
+      const r = await this.api.modelLibrary(cat);
+      this.models.set(r.items);
+      this.modelCats.set(r.categories);
+    } catch (e) {
+      this.error.set(this.msg(e));
+    }
+  }
+
+  /** Ask the atlas about the selected model, so the panel can say "not mapped yet" instead of showing nothing. */
+  async loadAssetAtlas() {
+    const one = this.single();
+    const assetId = one && (one.type === 'model3d' || one.type === 'sticker3d') ? one.content.asset_id : null;
+    if (!assetId) { this.assetAtlas.set(null); return; }
+    try {
+      const r = await this.api.atlasAsset(assetId);
+      if (this.single()?.content.asset_id === assetId) {
+        this.assetAtlas.set({ asset_id: r.asset_id, mapped: r.mapped, structures: r.structures });
+      }
+    } catch { this.assetAtlas.set(null); }
+  }
+
   /** Drag from the sheet, drop on the page: the drop point decides where the sticker lands. */
   dragSticker(ev: DragEvent, item: NbStickerItem) {
     this.dragStickerItem = item;
@@ -1331,6 +1370,8 @@ export class NotebookEditor implements OnInit, OnDestroy {
       this.tool.set('select');
       this.sel.set([el.id]);
       this.stickersOpen.set(false);
+      this.modelsOpen.set(false);
+      if (used.interactive) void this.loadAssetAtlas();
     } catch (e) {
       this.error.set(this.msg(e));
     } finally {
@@ -1533,7 +1574,7 @@ export class NotebookEditor implements OnInit, OnDestroy {
     return this.elements().filter(x => x.type === 'model3d' || x.type === 'sticker3d').findIndex(x => x.id === el.id) + 1;
   }
 
-  onStructures(list: string[]) { this.structures.set(list); }
+  onStructures(list: string[]) { this.structures.set(list); void this.loadAssetAtlas(); }
 
   /** The credit line that must travel with a sticker, shortened to fit under the element. */
   shortCredit(el: NbElement): string {

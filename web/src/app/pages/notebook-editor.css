@@ -86,6 +86,17 @@ button.nbx-ghost { background: transparent; }
 .nbx-props button.nbx-danger { color: #8C2B1E; border-color: #E9C6BE; }
 .nbx-props button.nbx-primary.nbx-wide { width: 100%; padding: 9px 12px; margin-top: 10px; background: var(--accent, #8E3A5D); color: #fff; border-color: transparent; }
 .nbx-props .nbx-muted { font-size: 12.5px; color: var(--muted, #6B6560); line-height: 1.6; }
+.nbx-models { width: 340px; }
+.nbx-models .nbx-picker-grid { grid-template-columns: repeat(2, 1fr); }
+.nbx-models .nbx-mcard { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nbx-models .nbx-thumb { position: relative; padding: 4px; }
+.nbx-models .nbx-thumb img { height: 78px; object-fit: contain; background: #fff; }
+.nbx-models .nbx-mtitle { font-size: 11.5px; font-weight: 600; color: #26332f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nbx-models .nbx-mbadge { font-size: 9.5px; color: #1F5FA8; }
+.nbx-models .nbx-credit { font-size: 9.5px; color: var(--muted, #6B6560); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nbx-upload-line { display: block; margin-top: 8px; font-size: 12px; color: var(--muted, #6B6560); cursor: pointer;
+  text-decoration: underline dotted; }
+.nbx-pdfq { font-size: 12px; padding: 2px 4px; }
 .nbx-props .nbx-note { flex-wrap: wrap; gap: 6px; align-items: center; }
 .nbx-props .nbx-note > span:first-child { flex: 1 1 auto; }
 .nbx-props .nbx-gone { font-size: 11px; color: #8A6A12; background: #FBF3DC; border: 1px solid #EBDCAF; border-radius: 6px; padding: 1px 6px; }

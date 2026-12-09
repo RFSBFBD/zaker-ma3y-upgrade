@@ -20,6 +20,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..assets import store as asset_store
+from ..atlas import importer as atlas_importer
 from ..lectures import storage
 from ..models import Asset, LibraryItem, User
 from .assets import EXT, MAX_IMAGE, MAX_MODEL, dimensions, kind_of
@@ -68,6 +69,39 @@ def sticker_library(subject: str = Query("", max_length=30), db: Session = Depen
     }
 
 
+@router.get("/models")
+def model_library(subject: str = Query("", max_length=30), db: Session = Depends(get_db),
+                  user: User = Depends(current_user)) -> dict[str, Any]:
+    """The prepared models a student may study from, with the credit line and the atlas coverage up front.
+
+    This is the default way a model enters a notebook: the library is curated, licensed and reviewed, so the student
+    picks one instead of hunting for a file. A model with no atlas mapping says so on its card, because a model that
+    silently has no structures reads as broken.
+    """
+    rows = [it for it in db.scalars(_visible_q(user).order_by(LibraryItem.topic, LibraryItem.id))
+            if it.kind == "model3d"]
+    counts: dict[str, int] = {}
+    for it in rows:
+        for s in it.subjects or []:
+            counts[s] = counts.get(s, 0) + 1
+    picked = [it for it in rows if not subject or subject in (it.subjects or [])]
+    shas = {it.id: hashlib.sha256(it.model or b"").hexdigest() for it in picked}
+    mapped = atlas_importer.mapped_structures_by_sha(db, list(shas.values()))
+    items = []
+    for it in picked:
+        card = _card(it)
+        n = mapped.get(shas[it.id], 0)
+        card["atlas"] = {"mapped": n > 0, "structures": n}
+        card["source_url"] = it.source_url
+        card["license"] = it.license
+        items.append(card)
+    return {
+        "categories": [{"key": k, "count": v} for k, v in sorted(counts.items())],
+        "items": items,
+        "mapped_count": sum(1 for i in items if i["atlas"]["mapped"]),
+    }
+
+
 @router.post("/stickers/{item_id}/use")
 def use_sticker(item_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
     """Copy a sticker into the student's assets and return the id and version the element will point at.
@@ -91,6 +125,9 @@ def use_sticker(item_id: int, db: Session = Depends(get_db), user: User = Depend
     existing = db.scalar(select(Asset).where(Asset.owner_id == user.id, Asset.sha256 == sha,
                                              Asset.deleted_at.is_(None)))
     if existing:
+        # a mapping written on another copy of these bytes applies here too, even when this copy came first
+        if atlas_importer.copy_maps_by_sha(db, sha256=sha, to_asset_id=existing.id):
+            db.commit()
         return _used(existing, it)
 
     storage.lock_user(db, user.id)
@@ -103,6 +140,8 @@ def use_sticker(item_id: int, db: Session = Depends(get_db), user: User = Depend
     a = Asset(owner_id=user.id, kind=kind_of(mime), mime=mime, byte_size=len(data), sha256=sha, version=1,
               storage_key=key, width=w, height=h)
     db.add(a)
+    db.flush()
+    atlas_importer.copy_maps_by_sha(db, sha256=sha, to_asset_id=a.id)
     db.commit()
     return _used(a, it)
 

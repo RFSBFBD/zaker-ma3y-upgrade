@@ -163,7 +163,18 @@ def tree(db: Session, organism_key: str) -> dict[str, Any]:
 
 
 def organisms(db: Session) -> list[dict[str, Any]]:
+    """Every organism, with how much atlas it actually carries, so a student can see coverage before opening one."""
+    from sqlalchemy import func
     rows = list(db.scalars(select(AtlasOrganism).order_by(AtlasOrganism.domain, AtlasOrganism.key)))
     by_id = {r.id: r.key for r in rows}
-    return [{"key": r.key, "name_ar": r.name_ar, "name_en": r.name_en, "domain": r.domain,
-             "variant_of": by_id.get(r.variant_of_id)} for r in rows]
+    out = []
+    for r in rows:
+        systems = list(db.scalars(select(AtlasSystem.id).where(AtlasSystem.organism_id == r.id)))
+        structures = 0
+        if systems:
+            structures = int(db.scalar(select(func.count()).select_from(AtlasStructure)
+                                       .where(AtlasStructure.system_id.in_(systems))) or 0)
+        out.append({"key": r.key, "name_ar": r.name_ar, "name_en": r.name_en, "domain": r.domain,
+                    "variant_of": by_id.get(r.variant_of_id), "systems": len(systems),
+                    "structures": structures})
+    return out

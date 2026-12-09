@@ -47,6 +47,10 @@ services:
         value: "free"
       - key: MSP_MEDIA_DIR
         value: /data/media
+      # A locked account may read its notebooks but not write them. Reads stay open either way; flipping this back
+      # to "0" is the whole rollback.
+      - key: MSP_NOTEBOOK_WRITE_REQUIRES_ACCESS
+        value: "1"
       # Long idle poll so a scale-to-zero Postgres (Neon Free) can actually suspend; new jobs arrive
       # through the wake file in the media directory and start in about a second.
       - key: MSP_WORKER_POLL_SECONDS
