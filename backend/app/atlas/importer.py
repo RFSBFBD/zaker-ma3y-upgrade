@@ -21,6 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..assets import glb
+from ..assets import registry as asset_registry
 from ..assets import store as asset_store
 from ..lectures import storage
 from ..models import Asset, AtlasMeshMap, AtlasOrganism, AtlasStructure, AtlasSystem, LibraryItem
@@ -140,10 +141,9 @@ def canonical_asset(db: Session, *, item: LibraryItem, owner_id: int) -> Asset:
     row = db.scalar(select(Asset).where(Asset.sha256 == sha, Asset.deleted_at.is_(None)).order_by(Asset.id).limit(1))
     if row is not None:
         return row
-    key = asset_store.key_for(owner_id, sha, ".glb")
-    asset_store.store().put(key, data)
+    store_name, key = asset_registry.place(db, data=data, owner_id=owner_id, sha=sha, ext=".glb")
     row = Asset(owner_id=owner_id, kind="model3d", mime="model/gltf-binary", byte_size=len(data), sha256=sha,
-                version=1, storage_key=key)
+                version=1, storage_key=key, store=store_name)
     db.add(row)
     db.flush()
     return row

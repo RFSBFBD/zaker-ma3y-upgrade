@@ -679,6 +679,9 @@ class Asset(Base):
     sha256: Mapped[str] = mapped_column(String(64), index=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
     storage_key: Mapped[str] = mapped_column(String(200))
+    # Which storage backend holds these bytes (see app/assets/registry.py). Recorded per asset, so a read never
+    # guesses and a move is a row update plus a copy.
+    store: Mapped[str] = mapped_column(String(40), default="local", server_default="local")
     width: Mapped[int | None] = mapped_column(Integer, nullable=True)
     height: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = _ts()

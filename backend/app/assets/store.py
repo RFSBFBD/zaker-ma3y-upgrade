@@ -16,6 +16,14 @@ from pathlib import Path
 from ..lectures.storage import media_dir
 
 
+class StoreUnavailable(RuntimeError):
+    """A backend that holds a file is not reachable right now. Reads fail loudly; nothing is served from elsewhere."""
+
+    def __init__(self, name: str):
+        self.name = name
+        super().__init__(f"store_unavailable: {name}")
+
+
 class AssetStore:
     """The four operations the rest of the app may use. Nothing else touches the bytes."""
 
@@ -69,6 +77,32 @@ class LocalAssetStore(AssetStore):
             shutil.rmtree(p.parent, ignore_errors=True)
 
 
+class FakeAssetStore(AssetStore):
+    """An in-memory backend for tests: same contract, no disk, and a way to take it down on purpose."""
+
+    def __init__(self) -> None:
+        self.files: dict[str, bytes] = {}
+        self.down = False
+
+    def put(self, key: str, data: bytes) -> None:
+        if self.down:
+            raise StoreUnavailable("fake")
+        self.files[key] = data
+
+    def read(self, key: str) -> bytes:
+        if self.down:
+            raise StoreUnavailable("fake")
+        if key not in self.files:
+            raise FileNotFoundError(key)
+        return self.files[key]
+
+    def exists(self, key: str) -> bool:
+        return key in self.files
+
+    def delete(self, key: str) -> None:
+        self.files.pop(key, None)
+
+
 _store: AssetStore | None = None
 
 
@@ -76,6 +110,11 @@ def store() -> AssetStore:
     global _store
     if _store is None:
         _store = LocalAssetStore(media_dir() / "assets")
+    return _store
+
+
+def override() -> AssetStore | None:
+    """The store a test (or a one-off switch) installed. When set, the `local` backend uses it."""
     return _store
 
 

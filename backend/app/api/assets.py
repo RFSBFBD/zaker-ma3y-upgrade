@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..assets import registry as asset_registry
 from ..assets import store as asset_store
 from ..lectures import storage
 from ..models import Asset, User
@@ -113,11 +114,15 @@ async def upload_asset(file: UploadFile = File(...), db: Session = Depends(get_d
     if used + len(data) > storage.quota_bytes(db, user):
         raise HTTPException(409, "quota_exceeded")
 
-    key = asset_store.key_for(user.id, sha, EXT[mime])
-    asset_store.store().put(key, data)
+    try:
+        store_name, key = asset_registry.place(db, data=data, owner_id=user.id, sha=sha, ext=EXT[mime])
+    except asset_registry.QuotaExceeded as exc:
+        # Refuse, and say what each backend actually has left. Nothing spills to a store that was not chosen.
+        raise HTTPException(507, {"code": "quota_exceeded", "message": "no storage backend has room",
+                                  "stores": exc.stores})
     w, h = dimensions(data, mime)
     a = Asset(owner_id=user.id, kind=kind_of(mime), mime=mime, byte_size=len(data), sha256=sha,
-              version=1, storage_key=key, width=w, height=h)
+              version=1, storage_key=key, store=store_name, width=w, height=h)
     db.add(a)
     db.commit()
     return _card(a)
@@ -138,7 +143,10 @@ def get_asset(asset_id: int, db: Session = Depends(get_db), user: User = Depends
     """The bytes, owner-scoped. Immutable by id: the checksum is the ETag and the cache never revalidates."""
     a = _mine(db, user, asset_id)
     try:
-        data = asset_store.store().read(a.storage_key)
+        data = asset_registry.read(a)
+    except asset_registry.StoreUnavailable as exc:
+        raise HTTPException(503, {"code": "store_unavailable", "message": "the store holding this file is not reachable",
+                                  "store": exc.name})
     except FileNotFoundError:
         raise HTTPException(410, "asset_bytes_missing")
     return Response(data, media_type=a.mime, headers={

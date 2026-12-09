@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ..assets import store as asset_store
+from ..assets import registry as asset_registry
 from ..atlas import importer
 from ..models import Asset, LibraryItem, User
 from .deps import admin_user, get_db
@@ -66,7 +66,7 @@ def map_meshes(body: MapIn, db: Session = Depends(get_db),
     data: bytes | None = None
     if asset.mime == "model/gltf-binary":
         try:
-            data = asset_store.store().read(asset.storage_key)
+            data = asset_registry.read(asset)
         except (FileNotFoundError, OSError):
             data = None
     try:

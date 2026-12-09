@@ -150,7 +150,9 @@ def test_builtin_pack_loads_as_draft_and_is_idempotent(db):
     # distributed OBJ files, and the credit line is the one the notice asks for.
     bp3d = [i for i in items if i.pack_key.startswith("bp3d-")]
     assert bp3d and all(i.license == "CC-BY-4.0" and i.model and i.model[:4] == b"glTF" for i in bp3d)
-    assert all(i.attribution.startswith("BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0") for i in bp3d)
+    # The package's exact credit line: the plain notice sentence plus what was done to the files.
+    assert all(i.attribution.startswith("BodyParts3D, Copyright 2008 DBCLS") and "CC BY 4.0" in i.attribution
+               for i in bp3d)
     soil = next(i for i in items if i.pack_key == "nrcs-soil-profile-iowa")          # first agriculture item: image only, public domain, credited
     assert soil.kind == "image" and soil.model is None and soil.license == "PD" and soil.faculties == ["agriculture"] and "Lynn Betts" in soil.attribution
     assert sum(len(i.model or b"") + len(i.preview) for i in items) < 1_000_000

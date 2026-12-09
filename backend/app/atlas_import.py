@@ -16,7 +16,7 @@ from pathlib import Path
 
 
 def run(payload: dict) -> dict:
-    from .assets import store as asset_store
+    from .assets import registry as asset_registry
     from .atlas import importer
     from .core import db as dbm
     from .models import LibraryItem
@@ -35,7 +35,7 @@ def run(payload: dict) -> dict:
         if not admin_id:
             raise SystemExit("owner_id is required to own the canonical asset")
         asset = importer.canonical_asset(session, item=item, owner_id=admin_id)
-        data = asset_store.store().read(asset.storage_key)
+        data = asset_registry.read(asset)
         out = importer.map_asset(session, asset_id=asset.id, mappings=payload.get("mappings") or [], data=data)
         session.commit()
         return {"asset_id": asset.id, **out}

@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from ..assets import store as asset_store
+from ..assets import registry as asset_registry
 from ..atlas import importer as atlas_importer
 from ..lectures import storage
 from ..models import Asset, LibraryItem, User
@@ -134,11 +134,10 @@ def use_sticker(item_id: int, db: Session = Depends(get_db), user: User = Depend
     if storage.usage(db, user.id)["derived_bytes"] + len(data) > storage.quota_bytes(db, user):
         raise HTTPException(409, "quota_exceeded")
 
-    key = asset_store.key_for(user.id, sha, EXT[mime])
-    asset_store.store().put(key, data)
+    store_name, key = asset_registry.place(db, data=data, owner_id=user.id, sha=sha, ext=EXT[mime])
     w, h = dimensions(data, mime)
     a = Asset(owner_id=user.id, kind=kind_of(mime), mime=mime, byte_size=len(data), sha256=sha, version=1,
-              storage_key=key, width=w, height=h)
+              storage_key=key, store=store_name, width=w, height=h)
     db.add(a)
     db.flush()
     atlas_importer.copy_maps_by_sha(db, sha256=sha, to_asset_id=a.id)
