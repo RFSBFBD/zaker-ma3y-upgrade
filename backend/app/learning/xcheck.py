@@ -26,6 +26,9 @@ _COMMON_EN = frozenset("""
  patients patient people person cases case usually often generally commonly mainly mostly typically approximately roughly
 """.split())
 _NUM = re.compile(r"\d+(?:[.,]\d+)?")
+# The answer's own citation markers ("[1]", "[ 2 ]") are references, not numeric claims: reading them as numbers made a
+# correct Arabic answer over an English segment abstain with unanchored_claim (real call, 2026-12-08).
+_CITE = re.compile(r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]")
 
 
 def script(text: str) -> str:
@@ -59,7 +62,7 @@ def unanchored(answer: str, source: str, terms: bool = True) -> list[str]:
     The answer flow checks numbers only (`terms=False`) and sends terms to the judge: a correct Arabic answer reuses
     Latin medical terms, and a cheap lexical check cannot fairly decide whether a term was invented or just appears in
     another retrieved segment. The judge is a separate fail-closed call, so nothing is let through unexamined."""
-    miss = sorted(_nums(answer) - _nums(source))
+    miss = sorted(_nums(_CITE.sub(" ", answer)) - _nums(source))
     if terms and script(source) == "lat":
         src = {t.lower() for t in _TERM.findall(source)}
         miss += sorted({t.lower() for t in _TERM.findall(answer)} - src - _COMMON_EN)

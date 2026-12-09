@@ -140,3 +140,16 @@ def test_judge_rejecting_the_term_still_abstains(db):
     r, p, _ = run(db, [ans("الوارفارين بيمنع vitamin K epoxide reductase وبيأثر على Factor Xa"),
                        json.dumps({"supported": False, "contradicted": False})], key="f6")
     assert r.status == "abstained" and p.calls == 2
+
+
+def test_a_citation_marker_is_not_a_numeric_claim():
+    """A real call abstained with unanchored_claim on a correct Arabic answer because its own "[1]" citation marker was
+    read as the number 1, which the English segment never contains. The marker is a reference, not a claim."""
+    src = "Heparin acts through antithrombin and works within minutes, so it is used when speed is needed."
+    assert xcheck.unanchored("الهيبارين يعمل عبر الأنطيثرامبين ويشتغل خلال دقائق [1].", src, terms=False) == []
+    assert xcheck.unanchored("الهيبارين يعمل عبر الأنطيثرامبين [ 1 ].", src, terms=False) == []
+
+
+def test_an_invented_number_is_still_flagged():
+    src = "Heparin acts through antithrombin and works within minutes."
+    assert xcheck.unanchored("الجرعة 5 مجم كل ساعة [1]", src, terms=False) == ["5"]
