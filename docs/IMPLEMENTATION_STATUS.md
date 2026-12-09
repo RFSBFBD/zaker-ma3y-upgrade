@@ -56,6 +56,8 @@ Status values: **VERIFIED** (proved by a run in this repo) / **PARTIALLY IMPLEME
 | 2026-12-09 | 3D viewer lifecycle fixed (texture disposal, load cancelled after close, listener removal, single release on double destroy) and made responsive (`ResizeObserver`, camera aspect, real box, no zero-size canvas) with pan / reset view / fit model. 8 new tests, 178 frontend tests green, build green | `web/src/app/pages/model-viewer.ts`, `web/src/app/pages/model-viewer.spec.ts` |
 | 2026-12-09 | Upload ceiling pinned to the edge: new `EDGE_MAX_UPLOAD_MB = 100`, `max_upload_mb` default derives from it, guard test added | `backend/app/core/config.py`, `backend/tests/test_upload_limits.py` (new) |
 | 2026-12-09 | Dead import removed: `RouterLink` in the shared-answers page (build warning `NG8113` gone) | `web/src/app/pages/qa.ts` |
+| 2026-12-09 | `docs/ENVIRONMENT_VARIABLES.md`: every variable, required or optional, with the effect of leaving it out, and the `MSP_PROXY_SECRET` gap | `docs/ENVIRONMENT_VARIABLES.md` |
+| 2026-12-09 | Startup secret guard pinned by tests (public default refused in production, short value refused, long value accepted, local runs unaffected) | `backend/tests/test_config_guards.py` (new) |
 
 No branch has been merged, nothing has been deployed, and no production data or account has been touched.
 
