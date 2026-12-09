@@ -329,6 +329,14 @@ def resolve(db: Session, task: str, env=None, user_id: int | None = None, diffic
                                       quality=float(getattr(r, "quality", 1.0) if getattr(r, "quality", None) is not None else 1.0),
                                       daily_usd=float(getattr(r, "daily_usd", 0.0) or 0.0),
                                       spent_usd=_spent_today(db, r.id)))
+        last = cands[-1]
+        # Say why a row is not being routed to, instead of leaving the admin with a key that silently does nothing.
+        if last.quality <= 0:
+            last.disabled_reason = "quality_zero"
+        elif not last.free and last.daily_usd <= 0:
+            last.disabled_reason = "needs_ceiling"
+        elif last.daily_usd and last.spent_usd >= last.daily_usd:
+            last.disabled_reason = "daily_ceiling_spent"
     # OpenRouter from the environment joins the chain next to the admin's own keys: the router can lead with it,
     # escalate heavy work to it, or fail over to it when a free-tier key runs out. Cloudflare keeps working unchanged.
     if not any(getattr(p, "name", "") == "openrouter" for p in built):

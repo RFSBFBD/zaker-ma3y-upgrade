@@ -96,3 +96,21 @@ def test_a_key_that_keeps_failing_loses_share_without_anyone_editing_a_number():
     """The measured quality is a prior; the live health score is what makes the weight move on its own."""
     got = _leaders([_c("good", weight=100), _c("bad", weight=100)], 10, board=Board({"good": 1.0, "bad": 0.25}))
     assert got.count("good") == 8 and got.count("bad") == 2, got
+
+
+def test_a_wrong_language_answer_is_charged_to_the_key_that_served_it():
+    """gemma answered an Arabic question half in English (0.48 Arabic). The five-case measurement caught it once; this
+    hook catches it on production traffic, which is where the next model will break."""
+    from app.orchestration import agent, health
+    health.BOARD.reset()
+    class Served:
+        label = "gemma"
+    class P:
+        name = "router"
+        served = Served()
+    q = "إيه هدف الـ INR في المرضى اللي عندهم صمامات ميكانيكية؟"
+    a = "The target INR for patients with mechanical valves is 2.5 to 3.5, and the dose must be adjusted."
+    assert agent.note_wrong_language(P(), q, a) == "gemma"
+    snap = health.BOARD.snapshot("gemma")
+    assert snap["fail"] >= 1 and snap["last_error"] == "wrong_language", snap
+    assert agent.note_wrong_language(P(), "What is the target INR?", "The target INR is 2.5 to 3.5.") == ""

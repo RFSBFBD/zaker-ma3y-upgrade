@@ -183,3 +183,10 @@ default; the admin opens it.
 - **Live adaptation**: `quality` is a prior, not a verdict. The health score moves the share on production traffic.
 - Not in this change: the admin page, and recording a wrong-language answer as a health failure (that hook goes in the
   answer step, next).
+
+## Known bug: retrieval misses the answer in a long lecture (todo-01M9DZKCM47YSCP8XX1HCH0W4R)
+
+Measured 2026-12-09 on a 150-segment English lecture with the answer in segment 75 and an Arabic question:
+`gpt-oss-120b` ended in `nothing_retrieved` (abstained on a question whose answer was there), while `gpt-oss-20b`
+answered correctly in 10.2 s. The rewrite call produced search terms that matched no segment. This is a retrieval bug,
+not a model-quality one, so it does not change any weight; it is tracked in the todo above.

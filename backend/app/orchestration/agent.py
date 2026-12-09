@@ -413,7 +413,28 @@ def t_generate_answer(c: Ctx) -> dict[str, Any]:
     ans = parse_answer(res.text, ctx_segs)
     if ans:
         _gate(ans.answer)
+        note_wrong_language(c.provider, c.state.get("question") or "", ans.answer)
     return {"answer": ans.model_dump() if ans else None}
+
+
+def note_wrong_language(provider, question: str, answer: str) -> str:
+    """A wrong-language answer is the model's failure, not the student's problem: record it on the key that served it, so
+    the health score - and with it the distribution share - drops on production traffic without anyone editing a number.
+    Returns the label that was charged, or "" when the languages match or cannot be told apart."""
+    try:
+        from ..learning import lang
+        want, got = lang.of_text(question), lang.of_text(answer)
+        if not want or not got or want == got:
+            return ""
+        cand = getattr(provider, "served", None)
+        label = getattr(cand, "label", "") or getattr(provider, "name", "")
+        if not label:
+            return ""
+        from . import health
+        health.BOARD.fail(label, "wrong_language")
+        return label
+    except Exception:  # noqa: BLE001 - a scoring note must never break an answer
+        return ""
 
 
 @tool("verify_answer", "Abstain unless the answer cites real retrieved segments and shares support with them")

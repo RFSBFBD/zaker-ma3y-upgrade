@@ -127,6 +127,7 @@ class Candidate:
     quality: float = 1.0         # measured on the five acceptance cases; 0 = never routed to (leaks, invents, breaks language)
     daily_usd: float = 0.0       # this row's own money ceiling for the day; 0 = no paid spending on this row at all
     spent_usd: float = 0.0       # what this row actually spent today, from ai_call_log
+    disabled_reason: str = ""    # why the distributor will not route to it, in words an admin can act on
     skipped: bool = False        # cooling down, or over a daily limit the admin set
     score: float = 0.0
     inflight: int = 0            # requests this key is carrying right now (live, from the health board)
