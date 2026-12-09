@@ -57,14 +57,20 @@ variables: they live in the `settings` table and are edited in the admin console
 | `CLOUDFLARE_WORKERS_TOKEN` | GitHub Actions | Optional, Workers-scoped token for the keepalive worker. The workflow skips green when it is absent |
 | `NIBRAS_INTERNAL_KEY` | GitHub Actions | Stored as the keepalive Worker secret; must match `MSP_INTERNAL_KEY` on the API |
 
-## Open gap: `MSP_PROXY_SECRET` is not in the blueprint
+## `MSP_PROXY_SECRET`: set on both sides (closed 2026-12-09)
 
-`render.yaml` sets `MSP_TRUST_PROXY: "1"` and describes the bridge as the source of the client IP, but the blueprint
-never declares `MSP_PROXY_SECRET`, and `docs/PRODUCTION_STATE.md` does not list it among the variables set on the live
-service. In that state `client_ip()` ignores the bridge header (it requires the secret to match) and falls back to the
-socket peer, which behind Render is Render's own proxy, not the student. Every student can then share one rate-limit
-key. It has to be confirmed on the live dashboard and, if missing, set on both sides: `PROXY_SECRET` in Cloudflare
-Pages and `MSP_PROXY_SECRET` on Render. This is recorded as **A1** in `docs/ROADMAP.md`.
+`render.yaml` sets `MSP_TRUST_PROXY: "1"` and describes the bridge as the source of the client IP. The blueprint still
+does not declare `MSP_PROXY_SECRET`, on purpose: the value is set in the Render dashboard with `sync: false`, like every
+other secret here, so it never enters a public repository.
+
+**Status: closed 2026-12-09.** `MSP_PROXY_SECRET` is set on `nibras-api` and the matching `PROXY_SECRET` is set on the
+Pages project `nebras`; the bridge was then proven end to end (a direct caller cannot choose its rate-limit key, the
+bridge ignores forged client-IP headers, and two real client addresses get two separate buckets). The measurements are
+in `docs/SECURITY_AUDIT.md` section 6.
+
+If either side is ever removed, `client_ip()` ignores the bridge header (it requires the secret to match) and falls back
+to the socket peer, which behind Render is Render's own proxy, not the student - so every student would share one
+rate-limit key. Both values must be changed together, never one alone.
 
 ## Rules
 

@@ -100,8 +100,8 @@ environment. Consequences:
 | # | Check | Why |
 | --- | --- | --- |
 | 1 | A database backup exists and its restore was tested at least once | Neon Free keeps only a short point-in-time window; nothing else is scheduled |
-| 2 | `MSP_TOMBSTONE_SECRET` is set (24+ random chars) | the app refuses to start without it in production |
-| 3 | `MSP_PROXY_SECRET` (Render) equals `PROXY_SECRET` (Pages) | without it the real client IP is lost and per-IP rate limits collapse onto the proxy. **Reported as not set on 2026-12-09** |
+| 2 | `MSP_TOMBSTONE_SECRET` is set (24+ random chars) | the app refuses to start without it in production. Verified present 2026-12-09; deliberately not rotated |
+| 3 | `MSP_PROXY_SECRET` (Render) equals `PROXY_SECRET` (Pages) | without it the real client IP is lost and per-IP rate limits collapse onto the proxy. **Both set and verified on 2026-12-09** (`docs/SECURITY_AUDIT.md` section 6) |
 | 4 | `MSP_SECRET_KEY` is set and known to the person who will rotate it | it encrypts stored provider keys; losing it loses them |
 | 5 | AI provider configured, and the tier matches the data | free tier means the provider may use submitted content, so no real student data on it |
 | 6 | `max_upload_mb` is at or below the edge limit (100 MB) | above it, uploads fail at Cloudflare with a non-app error. Now pinned by `EDGE_MAX_UPLOAD_MB` and a test |
@@ -139,5 +139,7 @@ environment. Consequences:
 
 ## Known deployment risks (from `docs/ENGINEERING_AUDIT.md`)
 
-D-01 tombstone secret not confirmed on the live service · D-02 upload ceiling vs edge (fixed in code) · D-03 ephemeral
-media disk · D-05 no backup or restore drill · S-06 `MSP_PROXY_SECRET` missing · CI deploys on merge with no gate.
+D-02 upload ceiling vs edge (fixed in code) · D-03 ephemeral media disk · D-05 no backup or restore drill.
+**Closed since this list was written:** D-01 (tombstone secret verified present) and S-06 (`MSP_PROXY_SECRET` set on both
+sides and proven end to end - `docs/SECURITY_AUDIT.md` section 6), and CI no longer deploys on merge without a gate
+(both deploy workflows verify first, and their publish jobs skip pull requests).

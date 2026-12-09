@@ -13,7 +13,7 @@ database operation, no real student data, and every claim of "done" carries a co
 
 | ID | Task | Severity | Depends on | Files | Status |
 | --- | --- | --- | --- | --- | --- |
-| A1 | Make the production secret check unavoidable and documented: a startup test that fails closed when `MSP_SECURE_COOKIES=true` and `MSP_TOMBSTONE_SECRET` is missing or short, plus an entry in `docs/ENVIRONMENT_VARIABLES.md` | S1 | — | `backend/app/core/config.py`, `backend/tests/test_config_guards.py` (new), docs | **PARTIALLY IMPLEMENTED** — the guard is pinned by 4 tests and documented; setting the value on Render is **BLOCKED** on محمد. A new sub-item was found: `MSP_PROXY_SECRET` is missing from `render.yaml` (see `docs/ENVIRONMENT_VARIABLES.md`) |
+| A1 | Make the production secret check unavoidable and documented: a startup test that fails closed when `MSP_SECURE_COOKIES=true` and `MSP_TOMBSTONE_SECRET` is missing or short, plus an entry in `docs/ENVIRONMENT_VARIABLES.md` | S1 | — | `backend/app/core/config.py`, `backend/tests/test_config_guards.py` (new), docs | **VERIFIED 2026-12-09** — the guard is pinned by 4 tests, documented, and the live service proves both secrets are set (`docs/SECURITY_AUDIT.md` section 6) |
 | A2 | Align the upload limit with the edge: default `max_upload_mb` to 100 and return a clean app error instead of a Cloudflare page; add a test that the bridge and nginx agree | S1 | — | `backend/app/core/config.py`, `web/functions/api/[[path]].js`, `web/nginx.conf`, `backend/tests/test_upload_limits.py` (new) | **IMPLEMENTED** (default pinned to `EDGE_MAX_UPLOAD_MB`; test added. The clean-error path at the edge is still open) |
 | A3 | Write `docs/STORAGE_ARCHITECTURE.md` stating what is durable and what is not, then introduce a `Storage` interface (local now, S3-compatible behind the same calls) with no behaviour change | S1 | A3 doc | `backend/app/lectures/storage.py`, new `backend/app/lectures/backends.py`, tests | **PARTIALLY IMPLEMENTED** — doc done; `Storage` protocol + `LocalStorage` added and the upload/purge paths routed through it with identical behaviour (304 tests re-run green). An S3 backend and a `MSP_STORAGE` selector are still to come |
 | A4 | Write `docs/PRODUCTION_READINESS.md` with backup, restore, RPO/RTO and a restore drill script that can be run against a scratch database | S1 | — | `docs/`, `scripts/restore_drill.sh` (new) | **PARTIALLY IMPLEMENTED** — doc and drill script done, and the drill **passed** against a real PostgreSQL 16 (dump -> scratch DB -> restore -> 13 row counts matched -> cleanup). Still open: a scheduled off-host dump, retention, and a monthly rehearsal |
@@ -81,7 +81,7 @@ The brief requires twelve documents; only `ARCHITECTURE.md` existed. This pass a
 
 ## Decisions only محمد can make (recorded, not guessed)
 
-1. **`MSP_TOMBSTONE_SECRET`**: set a 24+ character random value on Render (A1 is blocked without it).
+1. ~~**`MSP_TOMBSTONE_SECRET`**~~: **settled 2026-12-09** — already set and valid on Render, and deliberately not rotated (rotating it invalidates existing deleted-account tombstones).
 2. **AI provider key**: which provider, paid or free tier. Free tier means Google may use student content, so real
    student data cannot go on it. Blocks D2, D3 and every "AI works" claim.
 3. **Upload ceiling**: accept 100 MB (the edge limit) or move uploads off the proxied path.
