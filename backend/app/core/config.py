@@ -44,8 +44,12 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "trial_total_recording_min": "180",
     "trial_per_recording_min": "60",
     "trial_chat_questions": "0",  # 0 = no cap
-    "daily_global_budget_usd": "0",  # 0 = no cap (open for all students for now; the admin can set a cap again)
-    "user_daily_budget_usd": "0",  # 0 = no cap
+    # A cap, not a usage target: one question costs about 0.0002 USD, so 2.00 for the whole platform and 0.10 for one
+    # student are safety ceilings. They stop a loop or a runaway retry from draining the account (that happened on
+    # 2026-12-09: the balance hit zero and every call surfaced as provider_error), and no real student reaches them.
+    # 0 still means "no cap" for anyone who sets it back.
+    "daily_global_budget_usd": "2.0",
+    "user_daily_budget_usd": "0.10",
     "approval_cost_threshold_usd": "0.25",
     "max_llm_calls_per_run": "3",
     "max_steps_per_run": "12",

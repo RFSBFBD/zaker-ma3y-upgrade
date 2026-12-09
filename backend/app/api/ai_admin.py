@@ -279,6 +279,15 @@ def usage(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> d
     alerts = []
     if get_num(db, "daily_global_budget_usd") and tot(day)["cost_usd"] >= 0.8 * get_num(db, "daily_global_budget_usd"):
         alerts.append({"code": "daily_budget_80", "cost_usd": tot(day)["cost_usd"], "budget_usd": get_num(db, "daily_global_budget_usd")})
+    u_cap = get_num(db, "user_daily_budget_usd")
+    if u_cap:
+        # The student cap is per person, so one alert per student would be noise: the admin gets the count instead.
+        rows = db.execute(select(L.user_id, func.coalesce(func.sum(L.cost_usd), 0.0))
+                          .where(L.created_at >= day, L.status != "released", L.user_id.is_not(None))
+                          .group_by(L.user_id)).all()
+        near = [uid for uid, c in rows if float(c) >= 0.8 * u_cap]
+        if near:
+            alerts.append({"code": "student_budget_80", "students": len(near), "budget_usd": u_cap})
     from ..orchestration.registry import today_usage, WARN_AT
     prov_rows = []
     chain = [pr for pr in db.scalars(select(AiProviderRow).where(AiProviderRow.enabled.is_(True), AiProviderRow.role != "none").order_by(AiProviderRow.priority, AiProviderRow.id))]

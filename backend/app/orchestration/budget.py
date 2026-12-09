@@ -109,6 +109,7 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
     glob = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(LedgerEntry.created_at >= since, live)) or 0
     g_cap = get_num(db, "daily_global_budget_usd")   # 0 = no cap
     if g_cap and glob + est_cost > g_cap:
+        _note_rejection(db, user, "daily_global")
         return Reservation(False, reason="daily_global")
     g_req = int(get_num(db, "ai_daily_requests_global"))
     if g_req and (db.scalar(select(func.count()).select_from(LedgerEntry).where(LedgerEntry.created_at >= since, live, LedgerEntry.cache_hit.is_(False))) or 0) + 1 > g_req:
@@ -128,6 +129,7 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
             LedgerEntry.user_id == user.id, LedgerEntry.created_at >= since, live)) or 0
         u_cap = get_num(db, "user_daily_budget_usd")   # 0 = no cap
         if u_cap and mine + est_cost > u_cap:
+            _note_rejection(db, user, "daily_user")
             return Reservation(False, reason="daily_user")
         hour_cap = int(get_num(db, "ai_hourly_requests_per_student"))   # 0 = no cap
         if hour_cap:
