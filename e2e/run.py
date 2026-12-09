@@ -76,8 +76,11 @@ def main() -> None:
 
     port = free_port()
     base = f"http://127.0.0.1:{port}"
-    api = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],
-                           cwd=str(ROOT / "backend"), env={**os.environ}, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    # Keep the server's own output: when a step fails, the traceback here is the only place that says why.
+    api_log = open(ROOT / "e2e" / "api.log", "wb")
+    api = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port),
+                            "--log-level", "info"],
+                           cwd=str(ROOT / "backend"), env={**os.environ}, stdout=api_log, stderr=subprocess.STDOUT)
     try:
         wait_health(base)
         env = {**os.environ, "E2E_BASE": base, "E2E_PHONE": PHONE, "E2E_PASSWORD": PASSWORD}
