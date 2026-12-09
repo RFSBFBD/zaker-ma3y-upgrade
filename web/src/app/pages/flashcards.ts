@@ -42,7 +42,7 @@ import { T } from '../i18n';
     <label for="gl">{{ 'المحاضرة' | t:'Lecture' }}</label>
     <select id="gl" [(ngModel)]="genLecture">@for (l of lectures(); track l.id) { <option [ngValue]="l.id">{{ l.title }}</option> }</select>
     <label for="gc">{{ 'المفهوم' | t:'Concept' }}</label><input id="gc" dir="auto" maxlength="120" [(ngModel)]="genConcept">
-    <button class="btn teal" id="genbtn" style="margin-top:.6rem" [disabled]="busy()" [attr.aria-busy]="busy() ? 'true' : null" (click)="generate()">{{ busy() ? ('بنجهّز البطاقات…' | t:'Preparing the cards…') : ('اعمل بطاقات (لحد 3)' | t:'Generate (up to 3)') }}</button>
+    <button class="btn teal" id="genbtn" style="margin-top:.6rem" [disabled]="busy()" [attr.aria-busy]="busy() ? 'true' : null" (click)="generate()">{{ busy() ? ('بنجهّز البطاقات…' | t:'Preparing the cards…') : ('اعمل بطاقات' | t:'Generate cards') }}</button>
     @if (genErr()) { <p id="generr" role="alert" style="color:var(--bad,#a40)">{{ genErr() }}</p> }
     @if (genMsg()) { <p id="genmsg" role="status">{{ genMsg() }}</p> }
   </section>

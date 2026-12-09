@@ -66,6 +66,18 @@ def test_endpoint_saves_cards_for_the_owner_only(db, monkeypatch):
     assert ac.post(f"/api/lectures/{lec.id}/flashcards/generate", json={"concept": "الزورب", "request_id": "b"}, headers=ah).status_code == 422
 
 
+def test_auto_cards_with_an_empty_concept_never_quote_an_empty_word(db, monkeypatch):
+    """Leaving the concept empty is a request for the whole lecture, so there are no words to quote back: the sentence
+    used to be formatted with an empty string and reached the student as «» (found in the live run on b2ec033)."""
+    u = make_user(db, phone="01270000004"); lec = ready_lecture(db, u)
+    monkeypatch.setattr("app.api.student.get_provider", lambda: FakeProvider(json.dumps(GOOD, ensure_ascii=False)))
+    c, h = login("01270000004")
+    r = c.post(f"/api/lectures/{lec.id}/flashcards/generate", json={"concept": "", "request_id": "auto1"}, headers=h)
+    body = r.json()
+    assert r.status_code == 200 and body["saved"] >= 1, body
+    assert body["note"] and "«»" not in body["note"], body["note"]
+
+
 def test_abstained_answers_always_carry_a_cites_list(db, monkeypatch):
     """Found in the real-AI Chrome run: an abstained answer came back with cites=null and the page failed to render the
     'ask from general knowledge' button. The API must return [] for it, both live and when the chat is reloaded."""
