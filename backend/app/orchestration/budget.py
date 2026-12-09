@@ -65,8 +65,31 @@ def _note_rejection(db: Session, user: User, reason: str) -> None:
         pass
 
 
-def _day_start(now: datetime) -> datetime:
-    return now.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+CAIRO = "Africa/Cairo"
+
+
+def _cairo():
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(CAIRO)
+    except Exception:  # an image without tzdata: Egypt is UTC+2, and UTC+3 while summer time is on
+        return timezone(timedelta(hours=2))
+
+
+def next_day_start(now: datetime) -> datetime:
+    """When the student's day (and his quota) comes back: the next midnight in Cairo."""
+    local = now.astimezone(_cairo())
+    return (local.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).astimezone(timezone.utc)
+
+
+def day_start(now: datetime) -> datetime:
+    """Midnight in Cairo, not in UTC.
+
+    The student's day has to roll over at his own midnight. A UTC boundary renews his quota at 2 or 3 AM
+    his time, which reads as a quota that came back at a random hour.
+    """
+    local = now.astimezone(_cairo())
+    return local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
 
 
 def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, idem_key: str,
@@ -96,7 +119,7 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
             q_cap = get_num(db, "trial_chat_questions")   # 0 = no cap
             if q_cap and used + 1 > q_cap:
                 return Reservation(False, reason="question_cap")
-    since = _day_start(now)
+    since = day_start(now)
     # ONE cap for the day across every kind (chat, quiz, cards, the notes review when it lands), so no new
     # feature can quietly add calls the admin did not budget for.
     calls_cap = int(get_num(db, "ai_daily_calls_per_student"))   # 0 = off
@@ -169,7 +192,7 @@ def record_cache_hit(db: Session, user: User, kind: str, run_id: int | None) -> 
 def usage_today(db: Session, user: User, now: datetime | None = None) -> dict:
     """What the student may see about his own AI use today: used vs limit, when it resets, and how many answers the shared cache gave him free."""
     now = now or datetime.now(timezone.utc)
-    since = _day_start(now)
+    since = day_start(now)
     lim = user.ai_limits or {}
     live = LedgerEntry.status != "released"
     mine = (LedgerEntry.user_id == user.id, LedgerEntry.created_at >= since, live)
@@ -184,7 +207,7 @@ def usage_today(db: Session, user: User, now: datetime | None = None) -> dict:
         q = db.scalar(select(func.count()).select_from(LedgerEntry).where(LedgerEntry.user_id == user.id, LedgerEntry.kind == "question", live)) or 0
         cap = int(get_num(db, "trial_chat_questions"))   # 0 = no cap: nothing to count down, so do not show a zero
         trial_left = max(0, cap - q) if cap else None
-    reset = since.replace(tzinfo=timezone.utc) + __import__("datetime").timedelta(days=1)
+    reset = next_day_start(now)
     return {"requests_used": used_req, "requests_limit": max_req or None, "tokens_used": int(used_tok), "tokens_limit": max_tok or None,
             "blocked": bool(lim.get("blocked")) and access.state != "admin", "trial_questions_left": trial_left, "answers_from_cache_today": free,
             "resets_at": reset.isoformat(timespec="minutes"), "ai_enabled": get_setting(db, "ai_enabled") == "1"}

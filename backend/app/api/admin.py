@@ -13,6 +13,7 @@ from ..jobs.queue import enqueue
 from ..lectures import storage
 from ..models import AgentRun, AgentStep, AuditLog, LedgerEntry, Lecture, User
 from ..orchestration import registry
+from ..orchestration.budget import day_start
 from ..orchestration.provider import get_provider
 from .deps import admin_user, get_db
 
@@ -37,11 +38,12 @@ def _audit(db: Session, admin: User, action: str, detail: dict) -> None:
 
 @router.get("/overview")
 def overview(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
-    today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    today = day_start(datetime.now(timezone.utc))       # the same day boundary the student caps use
     spent = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(LedgerEntry.created_at >= today, LedgerEntry.status != "released")) or 0
     p = registry.resolve(db, "qa", get_provider)
     s = get_settings()
     rejected = list(db.scalars(select(AuditLog).where(AuditLog.action == "ai_cap_rejected", AuditLog.created_at >= today)))
+    auto_locked = list(db.scalars(select(AuditLog).where(AuditLog.action == "account_auto_locked", AuditLog.created_at >= today)))
     by_reason: dict[str, int] = {}
     for row in rejected:
         r = str((row.detail or {}).get("reason") or "other")
@@ -52,6 +54,9 @@ def overview(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -
                "privacy_note": "الطبقة المجانية ممكن جوجل تستخدم المحتوى لتحسين منتجاتها. متستخدمش بيانات طلبة حقيقية عليها." if p and s.ai_tier == "free" else None},
         "users": db.scalar(select(func.count()).select_from(User)) or 0,
         "ai_cap_rejections_today": {"total": len(rejected), "by_reason": by_reason},
+        # Accounts the abuse rule locked by itself today. One id per row: a lock never touches more than one account.
+        "auto_locks_today": {"total": len(auto_locked),
+                             "user_ids": [int((r.detail or {}).get("user_id") or 0) for r in auto_locked]},
         "settings": all_settings(db),
         "setting_defaults": DEFAULT_SETTINGS,
     }

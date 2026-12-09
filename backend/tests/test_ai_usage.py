@@ -19,7 +19,11 @@ def test_student_sees_own_usage_limit_cache_savings_and_reset_time(db):
     r = sc.get("/api/ai-usage"); assert r.status_code == 200
     j = r.json()
     assert j["requests_used"] == 2 and j["requests_limit"] == 5 and j["tokens_limit"] == 1000 and j["answers_from_cache_today"] == 1       # his own numbers only
-    assert j["blocked"] is False and "T00:00" in j["resets_at"]
+    assert j["blocked"] is False
+    # the quota comes back at the student's own midnight in Cairo, not at 00:00 UTC (2-3 AM for him)
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    assert datetime.fromisoformat(j["resets_at"]).astimezone(ZoneInfo("Africa/Cairo")).strftime("%H:%M") == "00:00"
     assert oc.get("/api/ai-usage").json()["requests_used"] == 1 and oc.get("/api/ai-usage").json()["requests_limit"] != 5     # not his numbers
     ac.put(f"/api/admin/ai/students/{u.id}/limits", json={"blocked": True}, headers=ah)
     assert sc.get("/api/ai-usage").json()["blocked"] is True
