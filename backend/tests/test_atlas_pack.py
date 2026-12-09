@@ -23,6 +23,9 @@ ORGANS = json.loads((ROOT / "organ_assets.json").read_text("utf-8"))
 def test_pack_loads_the_shipped_seed(db):
     make_user(db, phone="01099990001", role="admin")
     stats = atlas_pack.load(db)
+    # The pack must commit everything it writes: a rollback here would otherwise drop the full-body copy, which is
+    # exactly the bug the backup drill found (the copy was flushed and then lost when the process exited).
+    db.rollback()
 
     assert stats["systems"] == len(SEED["systems"]) == 17
     assert stats["structures"] == len(SEED["structures"]) == 1367
