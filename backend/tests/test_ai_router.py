@@ -74,12 +74,19 @@ def _logs(db):
 
 
 def test_heavy_work_is_escalated_to_the_paid_tier_and_light_work_stays_on_the_primary(db, monkeypatch):
+    """The escalation itself: light work follows the primary, heavy work goes to the paid tier.
+
+    The scope is opened to "all" here on purpose: this test is about escalation, and under the default policy (student
+    content never on a training tier) the free key would not serve a summary at all — that rule has its own tests in
+    test_free_tier_policy.py."""
     seen: list[str] = []
     monkeypatch.setattr(registry, "client_factory", _world({}, seen))
     ac, ah, ids, uid = _setup(db, monkeypatch, "01277771001", [
         ("free-k", "cloudflare", {"account_id": "acct1", "model": "cm"}),
         ("paid-k", "openai_compat", {"base_url": "https://paid.example", "model": "m"}),
     ])
+    set_setting(db, "ai_free_scope", "all")
+    db.commit()
     p = registry.resolve(db, "summary", user_id=uid)
     assert isinstance(p, router_mod.Router)
     p.generate("s", "سؤال قصير")                       # light: the admin's primary (the free key) leads

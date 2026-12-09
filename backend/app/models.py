@@ -360,6 +360,10 @@ class AiProviderRow(Base):
     daily_requests: Mapped[int] = mapped_column(Integer, default=0)    # the provider's own free-tier daily limit as the admin knows it; 0 = unknown
     daily_tokens: Mapped[int] = mapped_column(Integer, default=0)
     cooldown_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)   # set after a quota/auth failure: skipped until then
+    # Does this provider train on what we send it? NULL = derive it (a free tier we do not run is treated as training, a
+    # model on our own machine is not). The admin's own mark wins, so a provider whose terms differ can be corrected
+    # without a code change. A provider marked True never receives real student content.
+    trains_on_data: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     created_at: Mapped[datetime] = _ts()
 
 

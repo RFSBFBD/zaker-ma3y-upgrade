@@ -31,6 +31,7 @@ class ProviderBody(BaseModel):
     weight: int = Field(default=100, ge=1, le=1000)        # keys at the same priority split the traffic by this weight
     daily_requests: int = Field(default=0, ge=0, le=10000000)   # the provider's own daily limit as the admin knows it (0 = unknown): drives the early warning
     daily_tokens: int = Field(default=0, ge=0, le=10000000000)
+    trains_on_data: bool | None = None    # None = derive from the kind: a free tier we do not run is treated as training
 
 
 class RoleBody(BaseModel):
@@ -45,6 +46,8 @@ class RouteBody(BaseModel):
 def _view(p: AiProviderRow) -> dict:
     return {"id": p.id, "name": p.name, "kind": p.kind, "base_url": p.base_url, "model": p.model, "account_id": p.account_id,
             "enabled": p.enabled, "role": p.role, "priority": p.priority, "weight": p.weight, "daily_requests": p.daily_requests, "daily_tokens": p.daily_tokens,
+            "trains_on_data": p.trains_on_data,
+            "trains_on_data_effective": tiers.trains_on_data(p),
             "key": ("••••" + p.key_last4) if p.key_enc else ""}   # the key itself is never returned
 
 
@@ -132,7 +135,7 @@ def _auto_preset(db: Session, admin: User) -> None:
             return   # the admin changed a route by hand: leave the routing alone
     elif any(cur.get(t) for t in TASKS):
         return       # routes exist that this preset never wrote
-    _write_preset(db, admin, tiers.recommended(rows), True)
+    _write_preset(db, admin, tiers.recommended(rows, tiers.free_scope(db)), True)
 
 
 @router.get("/preset")
@@ -145,7 +148,7 @@ def preset_apply(db: Session = Depends(get_db), admin: User = Depends(admin_user
     rows = _enabled(db)
     if not rows:
         raise HTTPException(422, "no_provider")
-    _write_preset(db, admin, tiers.recommended(rows), False)
+    _write_preset(db, admin, tiers.recommended(rows, tiers.free_scope(db)), False)
     return _preset_view(db)
 
 
@@ -157,7 +160,8 @@ def add(body: ProviderBody, db: Session = Depends(get_db), admin: User = Depends
     if db.scalar(select(AiProviderRow.id).where(AiProviderRow.name == body.name)):
         raise HTTPException(409, "name_taken")
     p = AiProviderRow(name=body.name, kind=body.kind, base_url=body.base_url, model=body.model, account_id=body.account_id, enabled=body.enabled,
-                      priority=body.priority, weight=body.weight, daily_requests=body.daily_requests, daily_tokens=body.daily_tokens)
+                      priority=body.priority, weight=body.weight, daily_requests=body.daily_requests, daily_tokens=body.daily_tokens,
+                      trains_on_data=body.trains_on_data)
     if body.api_key:
         try:
             p.key_enc, p.key_last4, p.key_set_at = secrets.encrypt(body.api_key), body.api_key[-4:], datetime.now(timezone.utc)
@@ -183,6 +187,8 @@ def edit(pid: int, body: ProviderBody, db: Session = Depends(get_db), admin: Use
             raise HTTPException(503, "secret_key_not_configured")
     p.name, p.kind, p.base_url, p.model, p.account_id, p.enabled = body.name, body.kind, body.base_url, body.model, body.account_id, body.enabled
     p.priority, p.weight, p.daily_requests, p.daily_tokens = body.priority, body.weight, body.daily_requests, body.daily_tokens
+    if "trains_on_data" in getattr(body, "model_fields_set", getattr(body, "__fields_set__", set())):
+        p.trains_on_data = body.trains_on_data   # only when the client said it, so an old form cannot clear the mark
     if rotated:
         p.cooldown_until = None   # a new key: try it again right away
     if not p.enabled and p.role != "none":
@@ -210,6 +216,23 @@ def set_role(pid: int, body: RoleBody, db: Session = Depends(get_db), admin: Use
         db.execute(update(AiProviderRow).where(AiProviderRow.role == "primary", AiProviderRow.id != pid).values(role="none"))   # one primary; any number of fallbacks, tried by priority
     p.role = body.role
     _audit(db, admin, "ai_provider_role", {"id": p.id, "role": body.role})
+    _auto_preset(db, admin)
+    return _view(p)
+
+
+class TrainsBody(BaseModel):
+    trains_on_data: bool | None = None
+
+
+@router.put("/providers/{pid}/trains_on_data")
+def set_trains_on_data(pid: int, body: TrainsBody, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    """Mark a provider as training on what it is sent (or not). None puts it back to the derived default.
+
+    This is the switch the owner's rule hangs on: a provider marked True never receives real student content, whatever
+    its tier or role."""
+    p = _get(db, pid)
+    p.trains_on_data = body.trains_on_data
+    _audit(db, admin, "ai_provider_trains_on_data", {"id": p.id, "trains_on_data": body.trains_on_data})
     _auto_preset(db, admin)
     return _view(p)
 

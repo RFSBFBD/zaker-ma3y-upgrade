@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api/admin/ai/router")
 
 # Every knob the router reads. Kept in one tuple so the settings endpoint cannot invent a key.
 KNOBS = ("ai_router_enabled", "ai_router_race_ms", "ai_router_retry_transient", "ai_router_max_parallel",
-         "ai_router_light_chars", "ai_router_heavy_chars", "ai_router_max_inflight_per_key")
+         "ai_router_light_chars", "ai_router_heavy_chars", "ai_router_max_inflight_per_key", "ai_free_scope")
 
 
 def _day_start() -> datetime:
@@ -36,7 +36,9 @@ def _settings_view(db: Session) -> dict:
             "max_parallel": int(get_num(db, "ai_router_max_parallel")),
             "max_inflight_per_key": int(get_num(db, "ai_router_max_inflight_per_key")),
             "light_chars": int(get_num(db, "ai_router_light_chars")),
-            "heavy_chars": int(get_num(db, "ai_router_heavy_chars"))}
+            "heavy_chars": int(get_num(db, "ai_router_heavy_chars")),
+            # who may see a free tier: off | general_only | all (the owner's rule is general_only)
+            "free_scope": tiers.free_scope(db), "free_scopes": list(tiers.SCOPES)}
 
 
 def _per_key(db: Session) -> dict[str, dict]:
@@ -129,6 +131,7 @@ class SettingsBody(BaseModel):
     retry_transient: int | None = Field(default=None, ge=0, le=3)
     max_parallel: int | None = Field(default=None, ge=1, le=16)
     max_inflight_per_key: int | None = Field(default=None, ge=0, le=64)
+    free_scope: str | None = None
     light_chars: int | None = Field(default=None, ge=0, le=100000)
     heavy_chars: int | None = Field(default=None, ge=0, le=200000)
 
@@ -145,6 +148,10 @@ def save_settings(body: SettingsBody, db: Session = Depends(get_db), admin: User
         v = getattr(body, field)
         if v is not None:
             values[key] = str(v)
+    if body.free_scope is not None:
+        if body.free_scope not in tiers.SCOPES:
+            raise HTTPException(422, "bad_free_scope")
+        values["ai_free_scope"] = body.free_scope
     if not values:
         raise HTTPException(422, "nothing_to_change")
     if "ai_router_light_chars" in values and "ai_router_heavy_chars" in values and int(values["ai_router_light_chars"]) > int(values["ai_router_heavy_chars"]):

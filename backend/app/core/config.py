@@ -54,6 +54,11 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "max_llm_calls_per_run": "3",
     "max_steps_per_run": "12",
     "ai_enabled": "1",
+    # Who may see a free tier: "all" = everywhere (the owner's decision, 2026-12-09: «الموديل خليه يعمل كل حاجة»),
+    # "general_only" = only work that carries no real student content, "off" = never. The guarantee that makes "all" safe
+    # is the provider we pick (its written terms say it does not train on the data), not this switch; the switch is there
+    # for the admin to tighten the rule without a deploy.
+    "ai_free_scope": "all",
     "ai_preset_auto": "1",        # apply the recommended split by itself as soon as a second provider exists
     "ai_preset_state": "",        # the routes the preset last wrote (JSON); empty = never applied
     "ai_router_enabled": "1",     # 1 = the router picks the key (lane + difficulty + health); 0 = the plain priority chain
