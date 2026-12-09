@@ -254,6 +254,9 @@ interface Faq { q: string; a: string }
 
         <div class="flegal">
           <p class="fnote">ذاكر معي أداة مذاكرة بالذكاء الاصطناعي، وليست بديلًا عن المراجع الطبية المعتمدة.</p>
+          <p class="fnote fcredit">المحتوى التشريحي: <a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html"
+            target="_blank" rel="noopener" dir="ltr">BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0</a> ·
+            <a href="https://dbarchive.biosciencedbc.jp/update_histories/180" target="_blank" rel="noopener">الإشعار</a></p>
           <p class="fcopy">© {{ year }} ذاكر معي · Zaker Ma'aya</p>
         </div>
       </div>

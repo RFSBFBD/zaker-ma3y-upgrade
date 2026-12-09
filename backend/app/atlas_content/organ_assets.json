@@ -1,0 +1,222 @@
+[
+ {
+  "slug": "heart",
+  "fma": "FMA7088",
+  "bytes": 342048
+ },
+ {
+  "slug": "heart-right-atrium",
+  "fma": "FMA7096",
+  "bytes": 328324
+ },
+ {
+  "slug": "heart-left-atrium",
+  "fma": "FMA7097",
+  "bytes": 322932
+ },
+ {
+  "slug": "heart-right-ventricle",
+  "fma": "FMA7098",
+  "bytes": 102312
+ },
+ {
+  "slug": "heart-left-ventricle",
+  "fma": "FMA7101",
+  "bytes": 62028
+ },
+ {
+  "slug": "right-lung",
+  "fma": "FMA7309",
+  "bytes": 377188
+ },
+ {
+  "slug": "left-lung",
+  "fma": "FMA7310",
+  "bytes": 362124
+ },
+ {
+  "slug": "trachea",
+  "fma": "FMA7394",
+  "bytes": 134188
+ },
+ {
+  "slug": "right-main-bronchus",
+  "fma": "FMA7395",
+  "bytes": 126644
+ },
+ {
+  "slug": "liver",
+  "fma": "FMA7197",
+  "bytes": 381580
+ },
+ {
+  "slug": "stomach",
+  "fma": "FMA7148",
+  "bytes": 48544
+ },
+ {
+  "slug": "pancreas",
+  "fma": "FMA7198",
+  "bytes": 436388
+ },
+ {
+  "slug": "small-intestine",
+  "fma": "FMA7200",
+  "bytes": 326516
+ },
+ {
+  "slug": "large-intestine",
+  "fma": "FMA7201",
+  "bytes": 579772
+ },
+ {
+  "slug": "rectum",
+  "fma": "FMA14544",
+  "bytes": 58024
+ },
+ {
+  "slug": "esophagus",
+  "fma": "FMA7131",
+  "bytes": 17212
+ },
+ {
+  "slug": "tongue",
+  "fma": "FMA54640",
+  "bytes": 15240
+ },
+ {
+  "slug": "right-kidney",
+  "fma": "FMA7204",
+  "bytes": 61524
+ },
+ {
+  "slug": "left-kidney",
+  "fma": "FMA7205",
+  "bytes": 78936
+ },
+ {
+  "slug": "urinary-bladder",
+  "fma": "FMA15900",
+  "bytes": 7508
+ },
+ {
+  "slug": "right-ureter",
+  "fma": "FMA15571",
+  "bytes": 56032
+ },
+ {
+  "slug": "brain",
+  "fma": "FMA50801",
+  "bytes": 369392
+ },
+ {
+  "slug": "cerebellum",
+  "fma": "FMA67944",
+  "bytes": 317608
+ },
+ {
+  "slug": "brainstem",
+  "fma": "FMA79876",
+  "bytes": 325024
+ },
+ {
+  "slug": "right-cerebral-hemisphere",
+  "fma": "FMA67292",
+  "bytes": 339212
+ },
+ {
+  "slug": "spinal-cord",
+  "fma": "FMA7647",
+  "bytes": 21928
+ },
+ {
+  "slug": "skull",
+  "fma": "FMA46565",
+  "bytes": 362168
+ },
+ {
+  "slug": "mandible",
+  "fma": "FMA52748",
+  "bytes": 147812
+ },
+ {
+  "slug": "sternum",
+  "fma": "FMA7485",
+  "bytes": 256300
+ },
+ {
+  "slug": "thoracic-vertebral-column",
+  "fma": "FMA9140",
+  "bytes": 492988
+ },
+ {
+  "slug": "right-femur",
+  "fma": "FMA24474",
+  "bytes": 82540
+ },
+ {
+  "slug": "right-humerus",
+  "fma": "FMA23130",
+  "bytes": 109180
+ },
+ {
+  "slug": "right-hip-bone",
+  "fma": "FMA16586",
+  "bytes": 65636
+ },
+ {
+  "slug": "right-scapula",
+  "fma": "FMA13395",
+  "bytes": 313496
+ },
+ {
+  "slug": "right-clavicle",
+  "fma": "FMA13322",
+  "bytes": 31320
+ },
+ {
+  "slug": "right-tibia",
+  "fma": "FMA24477",
+  "bytes": 45208
+ },
+ {
+  "slug": "right-eyeball",
+  "fma": "FMA12514",
+  "bytes": 384912
+ },
+ {
+  "slug": "skin",
+  "fma": "FMA7163",
+  "bytes": 318824
+ },
+ {
+  "slug": "diaphragm",
+  "fma": "FMA13295",
+  "bytes": 323180
+ },
+ {
+  "slug": "aorta",
+  "fma": "FMA3734",
+  "bytes": 275140
+ },
+ {
+  "slug": "inferior-vena-cava",
+  "fma": "FMA10951",
+  "bytes": 87524
+ },
+ {
+  "slug": "superior-vena-cava",
+  "fma": "FMA4720",
+  "bytes": 17328
+ },
+ {
+  "slug": "prostate",
+  "fma": "FMA9600",
+  "bytes": 12776
+ },
+ {
+  "slug": "pituitary-gland",
+  "fma": "FMA13889",
+  "bytes": 32264
+ }
+]

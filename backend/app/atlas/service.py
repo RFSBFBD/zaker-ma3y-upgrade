@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Asset, AtlasMeshMap, AtlasOrganism, AtlasStructure, AtlasSystem
 
-KEY_MAX = 80
+KEY_MAX = 300
 
 
 def _key(value: str) -> str:

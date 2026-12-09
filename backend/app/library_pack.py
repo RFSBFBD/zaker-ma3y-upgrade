@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import select
@@ -69,8 +70,52 @@ def load_pack(db: Session, root: Path = ROOT) -> dict:
     return out
 
 
+def publish_shipped(db: Session, root: Path = ROOT) -> dict:
+    """Publish the items this pack ships, and only while their licence and credit line are still the pack's own.
+
+    The pack reviewed its own files when it loaded them, so a shipped item needs no second human pass. An admin who
+    changed an item's licence or credit line in the console made a human decision this command must not overwrite:
+    that item stays draft and the log says why. Items the pack did not ship are never touched.
+    """
+    man = json.loads((root / "manifest.json").read_text("utf-8"))
+    out: dict = {"published": [], "left": []}
+    for e in man["items"]:
+        it = db.scalar(select(LibraryItem).where(LibraryItem.pack_key == e["key"]))
+        if it is None:
+            out["left"].append((e["key"], "not loaded by this pack"))
+            continue
+        if it.status == "published":
+            out["left"].append((e["key"], "already published"))
+            continue
+        if it.license != e["license"]:
+            out["left"].append((e["key"], f"licence differs from the pack ({it.license} != {e['license']})"))
+            continue
+        if (it.attribution or "").strip() != (e.get("attribution") or "").strip():
+            out["left"].append((e["key"], "credit line differs from the pack"))
+            continue
+        it.status, it.reviewed_by, it.reviewed_at = "published", None, datetime.now(timezone.utc)
+        out["published"].append(e["key"])
+    db.commit()
+    return out
+
+
+def _report(out: dict) -> None:
+    print(f"[library] published {len(out['published'])}: {', '.join(out['published']) or 'none'}")
+    for key, why in out["left"]:
+        print(f"[library] left as draft: {key} - {why}")
+
+
 if __name__ == "__main__":
+    import argparse
+
     from .core import db as dbm
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--publish", action="store_true",
+                    help="also publish the items this pack ships, when their licence and credit line are unchanged")
+    args = ap.parse_args()
     dbm.init_engine()
     s = dbm.new_session()
     print(load_pack(s))
+    if args.publish:
+        _report(publish_shipped(s))

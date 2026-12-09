@@ -1,4 +1,4 @@
-# The atlas: domain model and the structure anchor
+# The atlas: domain model, the structure anchor, and the content we ship
 
 A 3D file is not an atlas. The file is one asset; the atlas is the set of names, systems and relationships a
 student can point at, and it has to outlive any particular model.
@@ -40,46 +40,55 @@ Rendering resolves in the other direction: `GET /api/atlas/anchor?structure=&ass
 represent a structure in this asset. An empty mesh list is a real answer (the structure exists, this model does not
 show it), and the editor then keeps the raw mesh name.
 
-Both directions are read-only for students. Creating atlas content lives behind `admin_user` in
-`app/api/atlas_admin.py`, because real anatomical content needs a licence, an attribution and a specialist review
-before a student sees it:
+Both directions are read-only for students. Creating atlas content is not an endpoint: the content is imported from
+a licensed source by an operator, and a specialist reviews it before it is published.
 
-- `POST /api/admin/atlas/import` takes an organism, its systems and the nested structure tree, upserts by key, and
-  refuses a bad key with a code instead of repairing it. Running the same file twice changes nothing.
-- `POST /api/admin/atlas/map` ties mesh names to structure keys. When the model's bytes are here it reads the GLB's
-  own JSON chunk and returns a mesh name the file does not report as `unknown` instead of storing it, so a mapping
-  cannot drift away from the file it describes.
-- `GET /api/admin/atlas/coverage` reports, per organism, its systems, structures and mapped assets, and per published
-  model whether it is mapped at all. A gap is a number, not a surprise.
-- `python -m app.atlas_import file.json` does the same from a shell, for a data drop that arrives as a file.
+## The content source: BodyParts3D 4.0
 
-## A student's copy inherits the mapping
+The atlas is filled from BodyParts3D 4.0, the part-of tree release of the Database Center for Life Science
+(DBCLS), Japan.
 
-Mapping is written on an asset, and a student's model is a copy of the library's bytes. So when a model is copied
-into a student's assets, the maps of any asset holding the same sha256 are copied with it (`copy_maps_by_sha`), and
-an existing copy picks them up the next time it is used. One admin mapping therefore covers every student, before or
-after it was written, without a second mapping table.
+- **Licence: CC BY 4.0.** Commercial use allowed, attribution required, no share-alike. The LSDB archive published
+  a notice dated 26 November 2026 moving the download data to CC BY 4.0 and stating that the older `CC BY-SA 2.1
+  Japan` header comment still present in some OBJ files is not the effective licence. The written record is in
+  `NOTICE/bodyparts3d.md`.
+- **Attribution line, shown in the product:** `BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0`.
+- Source download: `https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/partof_BP3D_4.0_obj_99.zip`
 
-## One count, two places
+### What was imported
 
-The model card badge and the atlas browser both read `coverage_snapshot`: the same pass over the same tables. The
-browser shows how many structures an organism has; a card shows how many of them that model actually carries. Those
-are different numbers by nature, but they come from one query, so they cannot contradict each other, and a card says
-so in words rather than showing a bare number.
+| | Count |
+| --- | --- |
+| Parts named by the source | 1,368 |
+| Structures imported (the `human body` root is the organism, not a structure) | 1,367 |
+| Systems / regions under the organism | 17 |
+| Structures with a mesh of their own in this release | 822 |
+| Mesh files mapped to a structure | 1,233 of 1,258 |
 
-## A model that is not mapped says so
+Names, FMA ids (`FMA7088`), and every parent/child edge come from the source files. Three subtrees were filed by
+the source under a region rather than their system and were re-parented: the heart, the veins of the body, and the
+left lung. Those three moves are the only editorial change to the tree and are listed here on purpose.
 
-The panel reads `GET /api/atlas/assets/{id}`. When nothing is mapped it says the model is not in the atlas and names
-how many structures the file itself reports, so the list of mesh names underneath is explained rather than
-contradicting the sentence above it. Nothing here invents anatomy: the fallback names are the ones inside the file.
+`tools/build_atlas.py` (generator, not shipped in the backend image) rebuilds the seed from the download;
+`backend/app/atlas/import_bodyparts3d.py` writes the seed into the four tables.
+
+### What the source does not have
+
+Reported to the owner, not hidden: the release has no muscle bodies apart from the papillary muscles (9 named
+parts), no peripheral nerves, no lymphatics, no teeth, no spleen, no uterus, ovaries or testes, no thyroid gland,
+and no lung parenchyma (the lungs are airways and vessels only). Those are gaps for a second source or for the
+owner's own drawings; they are not gaps in the atlas model.
+
+### Arabic names
+
+`name_ar` is a translation, not source data. 103 of the 1,367 structures carry a reviewed-by-us Arabic name; the
+rest fall back to the English name so nothing renders blank, and each row carries `ar_pending: true` in the seed
+so a reviewer can work through them.
 
 ## What is designed but not built
 
-The directive lists more entities than an annotation needs tonight: educational domain, 3D scene, scene layer,
+The directive lists more entities than an annotation needs: educational domain, 3D scene, scene layer,
 educational reference, annotation, specialist review, and asset licence records. Of those, the licence and
 attribution already exist where they belong, on library items (`source_url`, `author`, `license`, `attribution`),
 and a sticker copy carries the credit line with it. The rest are not tables yet, deliberately: a scene table with
 no scenes is a guess about how models will be split, and an annotation table with no annotation UI is dead weight.
-
-No anatomical content is imported, and nothing here claims a complete body or system exists. That needs licensed,
-reviewed assets first.

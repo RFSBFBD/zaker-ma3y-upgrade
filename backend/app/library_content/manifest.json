@@ -19,10 +19,10 @@
    "topic": "kidney",
    "title": "الكلية اليمنى",
    "title_en": "Right kidney",
-   "source_url": "https://github.com/Kevin-Mattheus-Moerman/BodyParts3D",
+   "source_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
    "author": "BodyParts3D, DBCLS",
    "license": "CC-BY-4.0",
-   "attribution": "BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0"
+   "attribution": "BodyParts3D, Copyright 2008 DBCLS, licensed under CC BY 4.0. Simplified, recoloured and compressed by this project."
   },
   {
    "key": "bp3d-FMA7197",
@@ -41,10 +41,10 @@
    "topic": "liver",
    "title": "الكبد",
    "title_en": "Liver",
-   "source_url": "https://github.com/Kevin-Mattheus-Moerman/BodyParts3D",
+   "source_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
    "author": "BodyParts3D, DBCLS",
    "license": "CC-BY-4.0",
-   "attribution": "BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0"
+   "attribution": "BodyParts3D, Copyright 2008 DBCLS, licensed under CC BY 4.0. Simplified, recoloured and compressed by this project."
   },
   {
    "key": "bp3d-FMA7333",
@@ -63,10 +63,10 @@
    "topic": "lung",
    "title": "الفص العلوي للرئة اليمنى",
    "title_en": "Upper lobe of the right lung",
-   "source_url": "https://github.com/Kevin-Mattheus-Moerman/BodyParts3D",
+   "source_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
    "author": "BodyParts3D, DBCLS",
    "license": "CC-BY-4.0",
-   "attribution": "BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0"
+   "attribution": "BodyParts3D, Copyright 2008 DBCLS, licensed under CC BY 4.0. Simplified, recoloured and compressed by this project."
   },
   {
    "key": "bp3d-FMA7274",
@@ -85,10 +85,10 @@
    "topic": "heart",
    "title": "جدار القلب",
    "title_en": "Wall of the heart",
-   "source_url": "https://github.com/Kevin-Mattheus-Moerman/BodyParts3D",
+   "source_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
    "author": "BodyParts3D, DBCLS",
    "license": "CC-BY-4.0",
-   "attribution": "BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0"
+   "attribution": "BodyParts3D, Copyright 2008 DBCLS, licensed under CC BY 4.0. Simplified, recoloured and compressed by this project."
   },
   {
    "key": "bp3d-FMA24474",
@@ -105,10 +105,10 @@
    "topic": "femur",
    "title": "عظمة الفخذ اليمنى",
    "title_en": "Right femur",
-   "source_url": "https://github.com/Kevin-Mattheus-Moerman/BodyParts3D",
+   "source_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
    "author": "BodyParts3D, DBCLS",
    "license": "CC-BY-4.0",
-   "attribution": "BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0"
+   "attribution": "BodyParts3D, Copyright 2008 DBCLS, licensed under CC BY 4.0. Simplified, recoloured and compressed by this project."
   },
   {
    "key": "bp3d-FMA52748",
@@ -124,10 +124,10 @@
    "topic": "head-neck",
    "title": "الفك السفلي",
    "title_en": "Mandible",
-   "source_url": "https://github.com/Kevin-Mattheus-Moerman/BodyParts3D",
+   "source_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
    "author": "BodyParts3D, DBCLS",
    "license": "CC-BY-4.0",
-   "attribution": "BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0"
+   "attribution": "BodyParts3D, Copyright 2008 DBCLS, licensed under CC BY 4.0. Simplified, recoloured and compressed by this project."
   },
   {
    "key": "bp3d-FMA55698",
@@ -142,10 +142,10 @@
    "topic": "teeth",
    "title": "الضرس العلوي الأيمن الأول",
    "title_en": "Right upper first molar tooth",
-   "source_url": "https://github.com/Kevin-Mattheus-Moerman/BodyParts3D",
+   "source_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
    "author": "BodyParts3D, DBCLS",
    "license": "CC-BY-4.0",
-   "attribution": "BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0"
+   "attribution": "BodyParts3D, Copyright 2008 DBCLS, licensed under CC BY 4.0. Simplified, recoloured and compressed by this project."
   },
   {
    "key": "nrcs-soil-profile-iowa",

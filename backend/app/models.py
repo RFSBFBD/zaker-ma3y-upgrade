@@ -722,7 +722,7 @@ class AtlasStructure(Base):
     `key` is the identity an annotation stores, because a mesh name belongs to one model file and will change."""
     __tablename__ = "atlas_structures"
     id: Mapped[int] = mapped_column(primary_key=True)
-    key: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    key: Mapped[str] = mapped_column(String(300), unique=True, index=True)
     system_id: Mapped[int] = mapped_column(ForeignKey("atlas_systems.id", ondelete="CASCADE"), index=True)
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("atlas_structures.id", ondelete="SET NULL"), nullable=True, index=True)
     name_ar: Mapped[str] = mapped_column(String(120))

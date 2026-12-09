@@ -11,10 +11,16 @@ echo "[start] alembic upgrade head"
 alembic upgrade head
 
 echo "[start] library pack"
-python -m app.library_pack
+# --publish publishes the items this pack ships, and only while their licence and credit line are the pack's own.
+# An item an admin edited in the console stays draft and the log names it.
+python -m app.library_pack --publish
 
 echo "[start] admin bootstrap"
 python -m app.bootstrap_admin || echo "[start] admin bootstrap failed; continuing"
+
+# After the admin exists: the atlas models belong to an admin, and the seed import needs a user to hang assets on.
+echo "[start] atlas pack"
+python -m app.atlas_pack || echo "[start] atlas pack failed; continuing"
 
 echo "[start] worker"
 python -m app.jobs.worker &
