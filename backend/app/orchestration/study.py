@@ -188,8 +188,26 @@ class StudyPack(BaseModel):
 
 
 def _loads(raw: str) -> object:
+    """Parse the model's JSON, tolerating the two shapes we measured from the live model (2026-12-09).
+
+    1. a fenced block: ```json {...} ```
+    2. the whole answer wrapped one level deep as {"final": "<escaped json>"} — gpt-oss does this on the reasoning
+       channel, and before this the run abstained with unsupported_or_invalid even though the inner answer was valid.
+    Anything else still raises ValueError, so the caller abstains as before: this widens what parses, never what passes
+    the grounding gates.
+    """
     t = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I)
-    return json.loads(t)
+    o = json.loads(t)
+    if isinstance(o, dict) and len(o) == 1:
+        v = next(iter(o.values()))
+        if isinstance(v, str) and '"supported"' in v:
+            try:
+                inner = json.loads(v)
+            except ValueError:
+                inner = None
+            if isinstance(inner, dict) and "answer" in inner:
+                return inner
+    return o
 
 
 def _cites(v: object, count: int) -> list[int]:
