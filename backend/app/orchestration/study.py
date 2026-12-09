@@ -135,6 +135,45 @@ def retrieve(segs: list[Segment], query: str, k: int = 5) -> list[Segment]:
     return sorted((s for _, s in top), key=lambda s: s.n)
 
 
+WHOLE_LECTURE_MAX_SEGS = 12   # a lecture this small is cheap to give whole, and measured: refusals go to zero
+NEIGHBOURS = 1                # each retrieved segment drags the one before and after it into the prompt
+CONTEXT_CHAR_CAP = 9000       # hard ceiling so a long lecture cannot turn window expansion into a bigger bill
+
+
+def expand(hits: list[Segment], segs: list[Segment], neighbours: int = NEIGHBOURS,
+           max_chars: int = CONTEXT_CHAR_CAP) -> list[Segment]:
+    """Widen the retrieved segments into the context the model actually sees.
+
+    Measured 2026-12-09 on a 1-page English lecture with an Arabic question: with only the retrieved segments (2 of 10)
+    all three models answered "not in the segments"; with the whole lecture the wrong refusals went to zero. The window
+    is therefore: the whole lecture when it is small, otherwise each hit plus its neighbours, always capped by characters
+    so a 40-page lecture does not blow up the prompt or the bill. Order is preserved (reading order, not score order).
+    """
+    if not hits or not segs:
+        return hits
+    if len(segs) <= WHOLE_LECTURE_MAX_SEGS:
+        chosen = list(segs)
+    else:
+        at = {s.n: i for i, s in enumerate(segs)}
+        keep: set[int] = set()
+        for h in hits:
+            i = at.get(h.n)
+            if i is None:
+                continue
+            for d in range(-neighbours, neighbours + 1):
+                if 0 <= i + d < len(segs):
+                    keep.add(segs[i + d].n)
+        chosen = [s for s in segs if s.n in keep]
+    out: list[Segment] = []
+    used = 0
+    for s in chosen:
+        if out and used + len(s.text) > max_chars:
+            break
+        out.append(s)
+        used += len(s.text)
+    return out
+
+
 def estimate_tokens(s: str) -> int:
     return -(-len(s) // 3)
 
