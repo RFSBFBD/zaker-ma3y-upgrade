@@ -114,7 +114,7 @@ const LABELS: Record<string, string> = {
     @for (r of runs(); track r.id) {
       <div class="item">
         <div class="nm">#{{ r.id }} · {{ r.goal }}</div>
-        <div class="small">{{ 'الحالة:' | t:'Status:' }} <b>{{ runStatus(r) }}</b>{{ r.error ? ' (' + r.error + ')' : '' }} · {{ 'نداءات:' | t:'Calls:' }} {{ r.llm_calls }} · {{ 'التكلفة:' | t:'Cost:' }} <span dir="ltr">\${{ r.cost_usd }}</span></div>
+        <div class="small">{{ 'الحالة:' | t:'Status:' }} <b>{{ runStatus(r) }}</b>{{ r.error ? ' (' + runError(r.error) + ')' : '' }} · {{ 'نداءات:' | t:'Calls:' }} {{ r.llm_calls }} · {{ 'التكلفة:' | t:'Cost:' }} <span dir="ltr">\${{ r.cost_usd }}</span></div>
         <div class="acts"><button class="btn small ghost" (click)="trace(r.id)">{{ 'الخطوات' | t:'Steps' }}</button>
           @if (r.status === 'awaiting_approval' && r.approved) { <span class="pill ok">{{ 'تمت الموافقة' | t:'Approved' }}</span> }
           @if (r.status === 'awaiting_approval' && !r.approved) { <button class="btn small coral" (click)="approve(r.id)">{{ 'موافقة' | t:'Approve' }}</button> }</div>
@@ -234,6 +234,15 @@ export class AdminPage implements OnInit {
   }
   async libAct(id: number, a: 'publish' | 'retire') { this.err.set(''); try { await this.api.admin('POST', `/library/${id}/${a}`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
   async libDel(id: number) { this.err.set(''); try { await this.api.admin('DELETE', `/library/${id}`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
+
+  runError(code: string): string {
+    // A wallet is not a fault: the admin reads «الرصيد خلص» instead of a code that looks like a network problem.
+    const en = this.prefs.lang() === 'en';
+    const m: Record<string, string> = en
+      ? { insufficient_credit: 'Out of credit' }
+      : { insufficient_credit: 'الرصيد خلص' };
+    return m[code] ?? code;
+  }
 
   runStatus(r: { status: string; approved?: boolean }): string {
     const en = this.prefs.lang() === 'en';

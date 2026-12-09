@@ -18,6 +18,15 @@ class ProviderError(Exception):
     pass
 
 
+class InsufficientCredit(ProviderError):
+    """The provider's account is out of credit (HTTP 402).
+
+    Not a transient fault and not a model fault: retrying, or trying another model on the same key, changes nothing.
+    It stops the chain at once and is reported as its own reason, so the admin sees "out of credit" instead of a fault
+    that looks like a network blip (a real OpenRouter balance hit zero on 2026-12-09 and every call surfaced as
+    provider_error after a wasted retry and a wasted model switch)."""
+
+
 @dataclass
 class GenResult:
     text: str
@@ -60,6 +69,8 @@ class GeminiProvider:
             raise TransientProviderError("transport") from e
         if r.status_code == 429 or r.status_code >= 500:
             raise TransientProviderError(f"http_{r.status_code}")
+        if r.status_code == 402:
+            raise InsufficientCredit("http_402")
         if r.status_code != 200:
             raise ProviderError(f"http_{r.status_code}")
         data = r.json()
@@ -171,6 +182,8 @@ class CloudflareProvider:
                 raise TransientProviderError("transport") from e
             if r.status_code == 429 or r.status_code >= 500:
                 raise TransientProviderError(f"http_{r.status_code}")
+            if r.status_code == 402:
+                raise InsufficientCredit("http_402")
             if r.status_code != 200:
                 raise ProviderError(f"http_{r.status_code}")
             try:
@@ -290,6 +303,8 @@ class OpenRouterProvider(OpenAICompatProvider):
                 return super().generate(system, prompt, json_mode)
             except TransientProviderError:
                 raise                        # rate limit / 5xx / transport: the same model, and the router decides
+            except InsufficientCredit:
+                raise                        # the balance, not the model: another model on this key fails the same way
             except ProviderError as e:
                 if str(e) in ("http_401", "http_403"):
                     raise                    # the key, not the model: another model would be rejected the same way
@@ -339,6 +354,8 @@ class ClaudeProvider:
             raise TransientProviderError("transport") from e
         if r.status_code == 429 or r.status_code >= 500:
             raise TransientProviderError(f"http_{r.status_code}")
+        if r.status_code == 402:
+            raise InsufficientCredit("http_402")
         if r.status_code != 200:
             raise ProviderError(f"http_{r.status_code}")
         try:

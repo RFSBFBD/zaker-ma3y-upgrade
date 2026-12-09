@@ -28,7 +28,7 @@ from ..faculties.registry import POLICY_VERSION, Profile, policy_for
 from ..models import AgentRun, AgentStep, AiCache, ChatMessage, Lecture, User
 from . import budget
 from .state_schema import validate_output
-from .provider import AiProvider, ProviderError, TransientProviderError
+from .provider import AiProvider, InsufficientCredit, ProviderError, TransientProviderError
 from .study import (MAX_WINDOWS, StudyPack, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, parse_cards, parse_external, Segment, cache_key, estimate_tokens, numbered, parse_answer, answer_object, cites_ok, parse_pack, retrieve, is_broad, BROAD_K,
                     segment_transcript, support_ratio, WEAK_BELOW)
 
@@ -127,6 +127,10 @@ class Ctx:
                     self.db.commit()
                     raise StepFailed("provider_error")
                 self.sleep(1.0)
+            except InsufficientCredit:
+                budget.release(self.db, r.id or 0)
+                self.db.commit()
+                raise StepFailed("insufficient_credit")   # a wallet, not a fault: stop now, do not retry or switch model
             except ProviderError:
                 budget.release(self.db, r.id or 0)
                 self.db.commit()
