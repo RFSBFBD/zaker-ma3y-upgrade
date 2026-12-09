@@ -9,7 +9,7 @@ export interface PresetCell { provider_id: number | null; name: string | null; t
 export interface PresetView { recommended: Record<string, PresetCell>; current: Record<string, PresetCell>; auto: boolean; providers: number }
 const TASKS: [string, string, string][] = [
   ['summary', 'تلخيص المحاضرات', 'Lecture summaries'], ['explain', 'الشرح', 'Explanations'], ['qa', 'أسئلة وأجوبة', 'Q&A'], ['quiz', 'توليد الاختبارات', 'Quiz generator'],
-  ['flashcards', 'البطاقات', 'Flashcards'], ['concept_map', 'خرائط المفاهيم', 'Concept maps'], ['video', 'تحليل الفيديو', 'Video analysis'], ['admin', 'مهام الإدارة', 'Admin tasks'],
+  ['flashcards', 'البطاقات', 'Flashcards'], ['concept_map', 'خرائط المفاهيم', 'Concept maps'], ['video', 'تحليل الفيديو', 'Video analysis'], ['convert', 'تحويل المحاضرات المرفوعة (صور وصوت)', 'Lecture conversion (photos, audio)'], ['admin', 'مهام الإدارة', 'Admin tasks'],
 ];
 
 /** Admin-only AI Management. The API key is typed here once, sent over the session to the backend, stored encrypted, and shown back only as the last 4 characters. */

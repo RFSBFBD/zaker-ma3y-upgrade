@@ -55,10 +55,20 @@ def _log_job_failure(db: Session, job) -> None:
         db.rollback()
 
 
+def _lane_for(job_type: str) -> str:
+    """The AI lane a background job belongs to. Each surface keeps its own switch: a job that converts an upload must not stop
+    because the admin switched summaries off, and the study pack is exactly the summary surface."""
+    return "summary" if job_type == "study_pack" else "convert"
+
+
 def run_once(db: Session, provider: AiProvider | None) -> bool:
     job = queue.claim(db)
     if not job:
         return False
+    # Resolved per job, not once at startup: the admin's provider, model and off-switch changes apply to the next job with
+    # no restart, and the line logged is the provider that actually served it.
+    provider = registry.resolve(db, _lane_for(job.type)) or provider
+    log.info("job %s (%s) provider: %s", job.id, job.type, provider.name if provider else "NOT CONNECTED")
     stop, thread = _start_heartbeat(job.id)
     try:
         if job.type == "convert_lecture":
@@ -98,7 +108,12 @@ def main(poll_seconds: float | None = None, cleanup_every: int = 300) -> None:  
     poll = poll_seconds if poll_seconds is not None else _env_seconds("MSP_WORKER_POLL_SECONDS", 900.0)
     logging.basicConfig(level=logging.INFO)
     provider = get_provider()
-    log.info("worker started; AI provider: %s", provider.name if provider else "NOT CONNECTED")
+    # The env provider is only the fallback: production keeps its keys in the database (registry.resolve reads them per job),
+    # so this line alone said "NOT CONNECTED" while every job was served. Report what the database says too.
+    with new_session() as probe:
+        db_provider = registry.resolve(probe, "summary")
+    log.info("worker started; env provider: %s; database provider: %s",
+             provider.name if provider else "none", db_provider.name if db_provider else "none")
     log.info("idle poll %ss; wake file %s", int(poll), wake.wake_path())
     last_cleanup = 0.0
     stop = {"now": False}
@@ -118,7 +133,7 @@ def main(poll_seconds: float | None = None, cleanup_every: int = 300) -> None:  
                 _ident.purge_expired_deleted(db)
                 db.commit()
                 last_cleanup = time.time()
-            busy = run_once(db, registry.resolve(db, "summary") or provider)   # admin changes apply to the next job, no restart
+            busy = run_once(db, provider)   # the lane and the provider are resolved per job inside run_once
         finally:
             db.close()
         if busy or stop["now"]:

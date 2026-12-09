@@ -101,6 +101,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "ai_off_concept_map": "0",
     "ai_off_video": "0",
     "ai_off_admin": "0",
+    "ai_off_convert": "0",   # lecture conversion (photo OCR, audio transcription): its own switch, so a summary switch cannot stop uploads
     "max_upload_mb": str(EDGE_MAX_UPLOAD_MB),  # the edge decides this ceiling, not taste: see EDGE_MAX_UPLOAD_MB
     "max_recording_min": "240",  # longest recording accepted (each 10 minutes is one free-tier AI request)
     "dup_similarity": "0.85",  # when the "looks like another lecture" note appears (0.3 to 1.0); it never blocks
