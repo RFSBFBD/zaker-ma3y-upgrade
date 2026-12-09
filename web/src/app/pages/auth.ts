@@ -81,19 +81,20 @@ export class LoginPage {
         <div class="field"><label for="s">{{ 'المرحلة' | t:'Stage' }}</label><select id="s" name="s" [(ngModel)]="f.stage">@for (x of stages(); track x.id) { <option [value]="x.id">{{ x.name | t:EN[x.id] }}</option> }</select></div>
       </div>
       @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
-      <button class="btn coral" [disabled]="busy()" style="width:100%">{{ busy() ? ('بنجهّز حسابك…' | t:'Setting up your account…') : ('ابدأ التجربة' | t:'Start the trial') }}</button>
+      @if (done()) { <div class="note" role="status" id="signupok">{{ done() }}</div> }
+      <button class="btn coral" [disabled]="busy() || !!done()" style="width:100%">{{ busy() ? ('بنجهّز حسابك…' | t:'Setting up your account…') : ('ابدأ التجربة' | t:'Start the trial') }}</button>
       <p class="small muted">{{ 'عندك حساب؟' | t:'Have an account?' }} <a routerLink="/دخول">{{ 'دخول' | t:'Log in' }}</a></p>
     </form>
   </div>`,
 })
 export class SignupPage implements OnInit {
   EN = EN_NAMES;
-  private api = inject(Api); private router = inject(Router);
+  private api = inject(Api);
   f: any = { name: '', phone: '', password: '', faculty_id: 'human-medicine', faculty_other: '', level: 1, stage: 'basic' };
   faculties = signal<{ id: string; name: string; free_text: boolean }[]>([]);
   stages = signal<{ id: string; name: string }[]>([]);
   levels = signal<number[]>([]);
-  busy = signal(false); err = signal('');
+  busy = signal(false); err = signal(''); done = signal('');
   isOther() { return !!this.faculties().find(x => x.id === this.f.faculty_id)?.free_text; }
   async ngOnInit() {
     const m = await this.api.meta();
@@ -102,7 +103,11 @@ export class SignupPage implements OnInit {
   }
   async go() {
     this.busy.set(true); this.err.set('');
-    try { await this.api.signup({ ...this.f, faculty_other: this.isOther() ? this.f.faculty_other : null }); this.router.navigate(['/']); }
+    try {
+      // No session comes back: the account opens after the admin confirms the number, then the student logs in.
+      const r = await this.api.signup({ ...this.f, faculty_other: this.isOther() ? this.f.faculty_other : null });
+      this.done.set(r.message || 'تم استلام طلبك. الحساب هيتفتح بعد ما الأدمن يتأكد من رقمك على واتساب، وبعدها تسجّل دخول بنفس كلمة السر.');
+    }
     catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مفيش اتصال بالسيرفر.'); }
     this.busy.set(false);
   }

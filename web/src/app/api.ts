@@ -100,7 +100,9 @@ export class Api {
     this.ready.set(true);
   }
   meta() { return this.call<{ faculties: { id: string; name: string; free_text: boolean }[]; stages: { id: string; name: string }[]; levels: number[] }>('GET', '/api/meta'); }
-  async signup(b: object) { this.me.set(await this.call<Me>('POST', '/api/auth/signup', b)); }
+  // Signup never returns a session (the answer is the same for a new and an existing number), so it must not
+  // touch `me`: the student signs in after the admin confirms the number.
+  signup(b: object) { return this.call<{ status: string; message: string }>('POST', '/api/auth/signup', b); }
   async resetPassword(b: object) { await this.call<unknown>('POST', '/api/auth/reset', b); }
   async login(b: object) { this.me.set(await this.call<Me>('POST', '/api/auth/login', b)); }
   async updateProfile(b: object) { this.me.set(await this.call<Me>('PATCH', '/api/me/profile', b)); }
