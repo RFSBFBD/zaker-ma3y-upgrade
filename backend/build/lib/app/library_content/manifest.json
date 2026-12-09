@@ -1,0 +1,168 @@
+{
+ "pack": "core-1",
+ "note": "Items load as DRAFT. A human reviewer publishes each one in the admin console. Arabic titles are unreviewed. Colours are atlas convention, not source data.",
+ "items": [
+  {
+   "key": "bp3d-FMA7204",
+   "preview": "previews/FMA7204.png",
+   "model": "models/FMA7204.glb",
+   "faculties": [
+    "human-medicine",
+    "dentistry",
+    "pharmacy",
+    "nursing",
+    "physical-therapy"
+   ],
+   "subjects": [
+    "anatomy"
+   ],
+   "topic": "kidney",
+   "title": "الكلية اليمنى",
+   "title_en": "Right kidney",
+   "source_url": "https://github.com/Kevin-Mattheus-Moerman/BodyParts3D",
+   "author": "BodyParts3D, DBCLS",
+   "license": "CC-BY-SA-2.1-JP",
+   "attribution": "BodyParts3D, Copyright 2008 Life Science Integrated Database Center, licensed under CC BY-SA 2.1 Japan. Simplified, recoloured and compressed by this project."
+  },
+  {
+   "key": "bp3d-FMA7197",
+   "preview": "previews/FMA7197.png",
+   "model": "models/FMA7197.glb",
+   "faculties": [
+    "human-medicine",
+    "dentistry",
+    "pharmacy",
+    "nursing",
+    "physical-therapy"
+   ],
+   "subjects": [
+    "anatomy"
+   ],
+   "topic": "liver",
+   "title": "الكبد",
+   "title_en": "Liver",
+   "source_url": "https://github.com/Kevin-Mattheus-Moerman/BodyParts3D",
+   "author": "BodyParts3D, DBCLS",
+   "license": "CC-BY-SA-2.1-JP",
+   "attribution": "BodyParts3D, Copyright 2008 Life Science Integrated Database Center, licensed under CC BY-SA 2.1 Japan. Simplified, recoloured and compressed by this project."
+  },
+  {
+   "key": "bp3d-FMA7333",
+   "preview": "previews/FMA7333.png",
+   "model": "models/FMA7333.glb",
+   "faculties": [
+    "human-medicine",
+    "dentistry",
+    "pharmacy",
+    "nursing",
+    "physical-therapy"
+   ],
+   "subjects": [
+    "anatomy"
+   ],
+   "topic": "lung",
+   "title": "الفص العلوي للرئة اليمنى",
+   "title_en": "Upper lobe of the right lung",
+   "source_url": "https://github.com/Kevin-Mattheus-Moerman/BodyParts3D",
+   "author": "BodyParts3D, DBCLS",
+   "license": "CC-BY-SA-2.1-JP",
+   "attribution": "BodyParts3D, Copyright 2008 Life Science Integrated Database Center, licensed under CC BY-SA 2.1 Japan. Simplified, recoloured and compressed by this project."
+  },
+  {
+   "key": "bp3d-FMA7274",
+   "preview": "previews/FMA7274.png",
+   "model": "models/FMA7274.glb",
+   "faculties": [
+    "human-medicine",
+    "dentistry",
+    "pharmacy",
+    "nursing",
+    "physical-therapy"
+   ],
+   "subjects": [
+    "anatomy"
+   ],
+   "topic": "heart",
+   "title": "جدار القلب",
+   "title_en": "Wall of the heart",
+   "source_url": "https://github.com/Kevin-Mattheus-Moerman/BodyParts3D",
+   "author": "BodyParts3D, DBCLS",
+   "license": "CC-BY-SA-2.1-JP",
+   "attribution": "BodyParts3D, Copyright 2008 Life Science Integrated Database Center, licensed under CC BY-SA 2.1 Japan. Simplified, recoloured and compressed by this project."
+  },
+  {
+   "key": "bp3d-FMA24474",
+   "preview": "previews/FMA24474.png",
+   "model": "models/FMA24474.glb",
+   "faculties": [
+    "human-medicine",
+    "physical-therapy",
+    "nursing"
+   ],
+   "subjects": [
+    "anatomy"
+   ],
+   "topic": "femur",
+   "title": "عظمة الفخذ اليمنى",
+   "title_en": "Right femur",
+   "source_url": "https://github.com/Kevin-Mattheus-Moerman/BodyParts3D",
+   "author": "BodyParts3D, DBCLS",
+   "license": "CC-BY-SA-2.1-JP",
+   "attribution": "BodyParts3D, Copyright 2008 Life Science Integrated Database Center, licensed under CC BY-SA 2.1 Japan. Simplified, recoloured and compressed by this project."
+  },
+  {
+   "key": "bp3d-FMA52748",
+   "preview": "previews/FMA52748.png",
+   "model": "models/FMA52748.glb",
+   "faculties": [
+    "dentistry",
+    "human-medicine"
+   ],
+   "subjects": [
+    "anatomy"
+   ],
+   "topic": "head-neck",
+   "title": "الفك السفلي",
+   "title_en": "Mandible",
+   "source_url": "https://github.com/Kevin-Mattheus-Moerman/BodyParts3D",
+   "author": "BodyParts3D, DBCLS",
+   "license": "CC-BY-SA-2.1-JP",
+   "attribution": "BodyParts3D, Copyright 2008 Life Science Integrated Database Center, licensed under CC BY-SA 2.1 Japan. Simplified, recoloured and compressed by this project."
+  },
+  {
+   "key": "bp3d-FMA55698",
+   "preview": "previews/FMA55698.png",
+   "model": "models/FMA55698.glb",
+   "faculties": [
+    "dentistry"
+   ],
+   "subjects": [
+    "anatomy"
+   ],
+   "topic": "teeth",
+   "title": "الضرس العلوي الأيمن الأول",
+   "title_en": "Right upper first molar tooth",
+   "source_url": "https://github.com/Kevin-Mattheus-Moerman/BodyParts3D",
+   "author": "BodyParts3D, DBCLS",
+   "license": "CC-BY-SA-2.1-JP",
+   "attribution": "BodyParts3D, Copyright 2008 Life Science Integrated Database Center, licensed under CC BY-SA 2.1 Japan. Simplified, recoloured and compressed by this project."
+  },
+  {
+   "key": "nrcs-soil-profile-iowa",
+   "preview": "previews/soil-profile-iowa.jpg",
+   "faculties": [
+    "agriculture"
+   ],
+   "subjects": [
+    "soil-science"
+   ],
+   "topic": "soil",
+   "title": "قطاع تربة في وسط ولاية أيوا",
+   "title_en": "Soil profile, central Iowa",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Soil_profile_in_Iowa.jpg",
+   "author": "Lynn Betts, USDA Natural Resources Conservation Service",
+   "license": "PD",
+   "attribution": "Photo by Lynn Betts, USDA Natural Resources Conservation Service. Public domain (US federal government work), via Wikimedia Commons."
+  }
+ ]
+}

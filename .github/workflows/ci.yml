@@ -26,6 +26,33 @@ jobs:
       - run: cd web && npm ci && npx ng test --watch=false && npx ng build
       # the /api bridge function is plain JS: no build step covers it
       - run: node --test web/tests/bridge.test.mjs
+  # Dependency vulnerability gate. Two separate virtualenvs on purpose: pip-audit and its own dependencies
+  # (CacheControl -> filelock) must not be inside the environment being audited, or the report fills up with the
+  # auditor's own packages. This audits the runtime set, which is what the image ships.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Install the runtime dependencies into a clean venv
+        run: |
+          python -m venv /tmp/app
+          /tmp/app/bin/pip install --quiet --upgrade pip setuptools wheel
+          /tmp/app/bin/pip install --quiet ./backend
+          # Drop the project itself: it is not on PyPI, and `--strict` would fail on it.
+          /tmp/app/bin/pip freeze --exclude-editable | grep -v "^med-study-platform" > /tmp/requirements-runtime.txt
+          echo "auditing $(wc -l < /tmp/requirements-runtime.txt) packages"
+      - name: pip-audit
+        run: |
+          python -m venv /tmp/audit
+          /tmp/audit/bin/pip install --quiet pip-audit
+          /tmp/audit/bin/pip-audit --requirement /tmp/requirements-runtime.txt --strict --progress-spinner off
+      - uses: actions/setup-node@v4
+        with: {node-version: "22", cache: npm, cache-dependency-path: web/package-lock.json}
+      - name: npm audit (runtime dependencies only)
+        run: cd web && npm ci --omit=dev --no-audit --fund=false && npm audit --omit=dev --audit-level=high
   containers:
     runs-on: ubuntu-latest
     timeout-minutes: 20

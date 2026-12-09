@@ -128,12 +128,27 @@ outside the account.
 | --- | --- | --- | --- |
 | S-01 | `MSP_TOMBSTONE_SECRET` not confirmed set on the live Render service | S1 | **CLOSED 2026-12-09** - verified present, and deliberately not rotated (section 6) |
 | S-06 | `MSP_PROXY_SECRET` is absent from `render.yaml` and from the documented live env, so the secret-signed bridge header may be inactive and every student could share one rate-limit key | S1 | **CLOSED 2026-12-09** - `MSP_PROXY_SECRET` (Render) and `PROXY_SECRET` (Pages) are set and the bridge was proven end to end (section 6). It stays out of `render.yaml` on purpose: the value lives in the dashboard with `sync: false` |
-| S-02 | No dependency vulnerability gate in CI (`pip-audit`, `npm audit`) | S2 | OPEN — roadmap C3 |
+| S-02 | No dependency vulnerability gate in CI (`pip-audit`, `npm audit`) | S2 | **CLOSED 2026-12-09** — `ci / audit` runs both on every push. See section 9 |
 | S-03 | No documented rotation procedure for `MSP_SECRET_KEY` (rotating it silently breaks every stored provider key) | S2 | OPEN — roadmap A5 |
 | S-07 | No external penetration test; no CSP report-only trial against the real Pages origin | S2 | NOT VERIFIED |
 | S-08 | Rate limits are Postgres rows; correct for one API process, unverified with several | S3 | OPEN — needs a decision before scaling |
 | S-09 | No security review of the WhatsApp/phone verification flow against real delivery | S2 | NOT VERIFIED (no phone, no provider) |
 | S-10 | No automated secret scan of the repository history, which became public on 2026-12-09 | S2 | OPEN |
+
+## 9. Dependency audit in CI (added 2026-12-09)
+
+The `audit` job in `.github/workflows/ci.yml` runs on every push and fails the build on a finding.
+
+- **Backend**: a clean virtualenv with `pip`/`setuptools`/`wheel` upgraded, then the runtime dependencies installed
+  from `backend/pyproject.toml` (the same set the image ships), frozen to a requirements file, and audited with
+  `pip-audit --strict`. The auditor lives in a **second** virtualenv on purpose: `pip-audit` pulls in `CacheControl`,
+  which pulls in `filelock`, and auditing an environment that contains the auditor reports the auditor's own packages.
+  The first version of this job did exactly that and produced 44 findings for `filelock` alone, none of them the app's.
+- **Front end**: `npm audit --omit=dev --audit-level=high`, which ignores dev-only tooling that never reaches a student.
+
+Result on 2026-12-09: **57 runtime packages, no known vulnerabilities; front end, zero vulnerabilities.** Two real
+findings came out of the exercise and both were tooling, not app code: the venv's bundled `setuptools` was 59.6.0 (fixed
+by upgrading it in the job) and `filelock` was the auditor's own dependency.
 
 ## 8. What a future pass must test externally
 
