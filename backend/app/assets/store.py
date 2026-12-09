@@ -126,3 +126,85 @@ def set_store(s: AssetStore | None) -> None:
 
 def key_for(owner_id: int, sha256: str, ext: str) -> str:
     return f"{owner_id:x}-{sha256}{ext}"
+
+
+class S3AssetStore(AssetStore):
+    """An S3-compatible object store (Cloudflare R2, Backblaze B2, Supabase Storage) over plain HTTP with SigV4.
+
+    No SDK: the four operations are a signed PUT, GET, HEAD and DELETE, and the signing is the only subtle part, so it
+    is here where it can be read and tested against a fake server. A 404 is a missing file; a 5xx, a timeout or a
+    refused connection is `StoreUnavailable`, never a silent empty body.
+    """
+
+    def __init__(self, *, endpoint: str, bucket: str, access_key: str, secret_key: str, region: str = "auto"):
+        self.endpoint = endpoint.rstrip("/")
+        self.bucket = bucket
+        self.access_key = access_key
+        self.secret_key = secret_key
+        self.region = region
+
+    def _sign(self, method: str, key: str, payload: bytes) -> dict[str, str]:
+        import datetime as _dt
+        import hashlib as _h
+        import hmac as _hm
+        from urllib.parse import quote
+
+        url_path = f"/{self.bucket}/{quote(key)}"
+        host = self.endpoint.split("://", 1)[-1]
+        now = _dt.datetime.now(_dt.timezone.utc)
+        amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+        date = now.strftime("%Y%m%d")
+        payload_hash = _h.sha256(payload).hexdigest()
+        canonical_headers = f"host:{host}\nx-amz-content-sha256:{payload_hash}\nx-amz-date:{amz_date}\n"
+        signed_headers = "host;x-amz-content-sha256;x-amz-date"
+        canonical_request = "\n".join([method, url_path, "", canonical_headers, signed_headers, payload_hash])
+        scope = f"{date}/{self.region}/s3/aws4_request"
+        to_sign = "\n".join(["AWS4-HMAC-SHA256", amz_date, scope,
+                             _h.sha256(canonical_request.encode()).hexdigest()])
+        k = ("AWS4" + self.secret_key).encode()
+        for part in (date, self.region, "s3", "aws4_request"):
+            k = _hm.new(k, part.encode(), _h.sha256).digest()
+        signature = _hm.new(k, to_sign.encode(), _h.sha256).hexdigest()
+        return {
+            "Authorization": f"AWS4-HMAC-SHA256 Credential={self.access_key}/{scope}, "
+                             f"SignedHeaders={signed_headers}, Signature={signature}",
+            "x-amz-content-sha256": payload_hash,
+            "x-amz-date": amz_date,
+        }
+
+    def _call(self, method: str, key: str, data: bytes | None = None):
+        import httpx
+
+        url = f"{self.endpoint}/{self.bucket}/{key}"
+        headers = self._sign(method, key, data or b"")
+        try:
+            with httpx.Client(timeout=30) as client:
+                resp = client.request(method, url, content=data, headers=headers)
+        except httpx.HTTPError as exc:  # refused, timed out, DNS: the store is not reachable, say so
+            raise StoreUnavailable(self.bucket) from exc
+        if resp.status_code == 404:
+            raise FileNotFoundError(key)
+        if resp.status_code >= 500:
+            raise StoreUnavailable(self.bucket)
+        if resp.status_code >= 400:
+            raise OSError(f"s3 {method} {key}: {resp.status_code} {resp.text[:200]}")
+        return resp
+
+    def put(self, key: str, data: bytes) -> None:
+        self._call("PUT", key, data)
+
+    def read(self, key: str) -> bytes:
+        return self._call("GET", key).content
+
+    def exists(self, key: str) -> bool:
+        try:
+            self._call("HEAD", key)
+            return True
+        except FileNotFoundError:
+            return False
+
+    def delete(self, key: str) -> None:
+        try:
+            self._call("DELETE", key)
+        except FileNotFoundError:
+            pass

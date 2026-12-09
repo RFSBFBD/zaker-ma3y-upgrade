@@ -7,6 +7,7 @@ never guesses.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -17,10 +18,10 @@ from sqlalchemy.orm import Session
 from ..lectures.storage import media_dir
 from ..models import Asset
 from . import store as asset_store
-from .store import AssetStore, FakeAssetStore, LocalAssetStore, StoreUnavailable
+from .store import AssetStore, FakeAssetStore, LocalAssetStore, S3AssetStore, StoreUnavailable
 
 __all__ = ["Backend", "QuotaExceeded", "StoreUnavailable", "backends", "place", "read", "usage_by_store",
-           "mark_down", "is_down", "reset_health"]
+           "mark_down", "is_down", "reset_health", "report", "move"]
 
 
 class QuotaExceeded(RuntimeError):
@@ -81,6 +82,12 @@ def backends() -> list[Backend]:
             root = media_dir() / "assets" if name == "local" else media_dir() / f"assets-{name}"
             # An explicitly installed store wins for `local`, so tests (and a one-off switch) keep their isolation.
             store: AssetStore = (asset_store.override() if name == "local" else None) or LocalAssetStore(root)
+        elif kind == "s3":
+            # Credentials come from the environment, never from the config list, so the list can be logged.
+            store = S3AssetStore(endpoint=row["endpoint"], bucket=row["bucket"],
+                                 access_key=os.environ.get("MSP_S3_ACCESS_KEY", ""),
+                                 secret_key=os.environ.get("MSP_S3_SECRET_KEY", ""),
+                                 region=row.get("region", "auto"))
         elif kind == "fake":
             store = _fakes.setdefault(name, FakeAssetStore())
         else:
@@ -120,3 +127,67 @@ def read(asset) -> bytes:
             raise StoreUnavailable(name)
         return backend.store.read(asset.storage_key)
     raise StoreUnavailable(name)
+
+
+ALERT_AT = 0.85
+
+
+def report(db: Session) -> dict:
+    """What each backend holds, what room it has, whether it answers, and which ones are close to full.
+
+    One query for the bytes and one for the object count, so a number shown twice cannot disagree with itself. A store
+    is alerted at 85% of its configured limit; a store with no limit is never alerted, because there is nothing to
+    compare against.
+    """
+    used = usage_by_store(db)
+    counts = db.execute(select(Asset.store, func.count(Asset.id))
+                        .where(Asset.deleted_at.is_(None)).group_by(Asset.store)).all()
+    objects = {(row[0] or "local"): int(row[1]) for row in counts}
+    stores = []
+    for backend in backends():
+        bytes_used = used.get(backend.name, 0)
+        pct = None if backend.quota_bytes <= 0 else round(100 * bytes_used / backend.quota_bytes, 1)
+        stores.append({
+            "store": backend.name,
+            "objects": objects.get(backend.name, 0),
+            "bytes": bytes_used,
+            "limit_bytes": backend.quota_bytes,
+            "free_bytes": backend.free(bytes_used),
+            "used_pct": pct,
+            "healthy": not is_down(backend.name),
+            "alert": pct is not None and pct >= ALERT_AT * 100,
+        })
+    return {"stores": stores, "alerts": [s["store"] for s in stores if s["alert"]],
+            "total_bytes": sum(used.values())}
+
+
+def move(db: Session, *, asset, to: str, dry_run: bool = False) -> dict:
+    """Copy one asset's bytes to another backend, check the checksum, record the new place, then delete the old copy.
+
+    The order matters: the row is only updated after the bytes are written, and the old copy is only deleted after the
+    commit. A crash in the middle leaves a duplicate, never a missing file.
+    """
+    target = next((b for b in backends() if b.name == to), None)
+    if target is None:
+        raise LookupError(f"unknown store: {to}")
+    if (asset.store or "local") == to:
+        return {"moved": False, "reason": "already in that store"}
+    data = read(asset)
+    if hashlib.sha256(data).hexdigest() != asset.sha256:
+        raise ValueError("checksum_mismatch")
+    free = target.free(usage_by_store(db).get(to, 0))
+    if free is not None and free < len(data):
+        raise QuotaExceeded([{"store": to, "free_bytes": free, "limit_bytes": target.quota_bytes,
+                              "needed_bytes": len(data)}])
+    if dry_run:
+        return {"moved": False, "would_move_bytes": len(data)}
+    ext = os.path.splitext(asset.storage_key)[1] or ".bin"
+    key = asset_store.key_for(asset.owner_id, asset.sha256, ext)
+    target.store.put(key, data)
+    old_name, old_key = asset.store or "local", asset.storage_key
+    asset.store, asset.storage_key = to, key
+    db.commit()
+    for backend in backends():
+        if backend.name == old_name:
+            backend.store.delete(old_key)
+    return {"moved": True, "from": old_name, "to": to, "bytes": len(data)}

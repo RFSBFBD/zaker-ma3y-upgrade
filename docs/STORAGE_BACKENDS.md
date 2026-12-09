@@ -6,8 +6,9 @@ backend that was not chosen for it, and nothing is dropped quietly.
 
 ## Configuration
 
-`MSP_ASSET_STORES` is a JSON list, highest priority first. This is the planned shape; the `s3` row lands with the
-S3 backend, and today only `local` and `fake` are accepted (an unknown kind is refused at start-up, not ignored):
+`MSP_ASSET_STORES` is a JSON list, highest priority first. Kinds: `local`, `fake` (in memory, tests) and `s3`. An
+unknown kind is refused at start-up, not ignored. S3 credentials are never in this list: they come from
+`MSP_S3_ACCESS_KEY` and `MSP_S3_SECRET_KEY`, so the list itself can be logged.
 
 ```json
 [
@@ -21,7 +22,8 @@ With no `MSP_ASSET_STORES` set there is one backend, `local`, on the media direc
 (`MSP_MEDIA_DIR`), and its limit comes from `MSP_ASSET_STORE_QUOTA_BYTES` (unset or `0` means no limit). `quota_bytes`
 is a number this app enforces; it is not the disk's free space.
 
-Kinds implemented today: `local` (atomic writes under one root) and `fake` (in memory, for tests). `s3` is next.
+The `s3` backend signs its own requests (SigV4, no SDK) and is exercised against a fake HTTP server in
+`tests/test_s3_store.py`: PUT and GET round-trip, a 404 is a missing file, a 5xx is `StoreUnavailable`.
 
 ## What a row records
 
@@ -29,10 +31,23 @@ Kinds implemented today: `local` (atomic writes under one root) and `fake` (in m
 that backend and nowhere else. If it is unreachable the API answers `503` with `{"code": "store_unavailable", "store":
 ...}` instead of serving a different file or an empty body.
 
+## Moving and watching
+
+- `python -m app.storage_move --from local --to r2 [--limit N] [--dry-run]` moves assets one by one: write to the
+  target, verify the checksum against the row, update `assets.store`, commit, then delete the old copy. A crash leaves a
+  duplicate, never a missing file. A target without room refuses and says how much it has.
+- `GET /api/admin/storage` (admin only, read-only) returns, per backend: objects, bytes, limit, free space, whether it
+  answers, and `used_pct`; plus `alerts`, every backend at or above 85% of its limit.
+
+## Free tiers, read from each provider on 9 December 2026
+
+| Provider | Free storage | Requests | Egress |
+| --- | --- | --- | --- |
+| Cloudflare R2 (developers.cloudflare.com/r2/pricing) | 10 GB-month | 1M Class A + 10M Class B / month | free (Standard class only) |
+| Backblaze B2 (backblaze.com/cloud-storage/pricing) | first 10 GB | Class A/B/C free on pay-as-you-go | free up to 3x average stored |
+| Supabase Storage (supabase.com/pricing) | 1 GB file storage on Free | unlimited API requests | 5 GB, and Free projects pause after a week idle |
+
 ## Not built yet
 
-- The `s3` backend (SigV4 signing against R2/B2/Supabase, the limits of each free tier read from its own docs).
-- `python -m app.storage_move --from <name> --to <name>`: copy, verify the checksum, update `assets.store`, delete.
-- `GET /api/admin/storage`: per-backend objects, bytes, limit, free space, and the stores that are down.
-- The admin alert at 85% of any store.
 - Replicating **published library content only** to a second backend, with a reconcile report for anything else.
+- Showing the report and its alerts in the admin console (the API exists, the screen does not).
