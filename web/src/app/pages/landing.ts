@@ -254,9 +254,11 @@ interface Faq { q: string; a: string }
 
         <div class="flegal">
           <p class="fnote">ذاكر معي أداة مذاكرة بالذكاء الاصطناعي، وليست بديلًا عن المراجع الطبية المعتمدة.</p>
-          <p class="fnote fcredit">المحتوى التشريحي: <a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html"
-            target="_blank" rel="noopener" dir="ltr">BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0</a> ·
-            <a href="https://dbarchive.biosciencedbc.jp/update_histories/180" target="_blank" rel="noopener">الإشعار</a></p>
+          <p class="fnote fcredit">المحتوى التشريحي:
+            <a class="fcred-licence" href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html"
+               target="_blank" rel="noopener">BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0</a>
+            <a class="fcred-notice" href="https://dbarchive.biosciencedbc.jp/update_histories/180"
+               target="_blank" rel="noopener">الإشعار</a></p>
           <p class="fcopy">© {{ year }} ذاكر معي · Zaker Ma'aya</p>
         </div>
       </div>
@@ -431,6 +433,13 @@ interface Faq { q: string; a: string }
     .fnote{margin:0;font-size:var(--fs-2);line-height:1.85;max-width:54ch;
       color:color-mix(in srgb,var(--band-fg) 88%,transparent)}
     .fcopy{margin:0;font-size:var(--fs-1);color:color-mix(in srgb,var(--band-fg) 70%,transparent)}
+    /* The credit is text on the band, not a band link: the band's link colour washed it out against the footer. */
+    .fcredit a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+    /* The credit is one Latin sentence: it gets its own line, isolated and unwrapped, so bidi never splits
+       "CC BY 4.0" across lines or glues the notice link to it. */
+    .fcredit .fcred-licence{display:block;direction:ltr;unicode-bidi:isolate;white-space:nowrap;
+      max-width:100%;overflow:hidden;text-overflow:ellipsis}
+    .fcredit .fcred-notice{display:inline-block;margin-top:2px}
     @media (min-width:640px){
       .fgrid{grid-template-columns:1fr 1fr;gap:1.6rem 2rem}
       .fbrand{grid-column:1 / -1}

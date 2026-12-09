@@ -82,6 +82,9 @@ def load(db: Session, root: Path = ROOT) -> dict:
     # The full body carries the same mesh names as the lite one, so the mapping written on lite holds for both.
     if assets.get(BODY) and assets.get(BODY_FULL):
         stats["body_maps_copied"] = importer.copy_maps(db, from_asset_id=assets[BODY], to_asset_id=assets[BODY_FULL])
+        # copy_maps only flushes; the importer commits its own rows, so without this commit the copy is lost when the
+        # process exits. The drill found it: the full body had an asset and no mappings at all.
+        db.commit()
     stats["assets"] = len(assets)
     stats["skipped"] = skipped
     return stats
@@ -94,7 +97,8 @@ def main() -> None:
     session = dbm.new_session()
     stats = load(session)
     print(f"[atlas] systems {stats['systems']}, structures {stats['structures']}, "
-          f"mesh rows {stats['mesh_rows']}, models {stats['assets']}")
+          f"mesh rows {stats['mesh_rows']}, models {stats['assets']}, "
+          f"full-body maps copied {stats.get('body_maps_copied', 0)}")
     for name, why in stats["skipped"]:
         print(f"[atlas] skipped {name}: {why}")
 

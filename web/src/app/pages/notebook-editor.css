@@ -173,5 +173,8 @@ button.nbx-ghost { background: transparent; }
 .nbx-leaders { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
 
 /* The licence line under the atlas: a link to the licence itself, never a bare credit. */
-.nbx-atlas-credit { margin: 2px 0 0; font-size: 11.5px; color: var(--ink-2, #5b6472); }
-.nbx-atlas-credit a { color: inherit; text-decoration: underline; }
+.nbx-atlas-credit { margin: 4px 0 0; font-size: 11.5px; color: var(--ink-2, #5b6472); line-height: 1.5; }
+/* The label and the credit each get their own line: a 45-character Latin string wrapped mid-phrase in a narrow
+   panel reads as a typo ("CC BY" / "4.0" on separate lines). */
+.nbx-atlas-credit a { display: block; direction: ltr; unicode-bidi: isolate; color: inherit;
+  text-decoration: underline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
