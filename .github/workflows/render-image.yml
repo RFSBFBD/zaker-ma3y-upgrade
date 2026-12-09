@@ -25,7 +25,7 @@ concurrency:
 jobs:
   # Nothing is published unless the suite is green on the commit being published.
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # has ffmpeg in its standard archive; ubuntu-latest has drifted to images that do not
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -33,7 +33,14 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12", cache: pip, cache-dependency-path: backend/pyproject.toml}
 
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # ffmpeg is needed by the media tests. Two runner failures came from this line: on ubuntu-26.04 the package was
+      # absent from the only apt source, and on another run apt-get update stalled for 8+ minutes. Pin the image that
+      # carries ffmpeg in its standard archive, and cap the network waits so a stuck mirror fails fast instead of hanging.
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 \
+            install -y --no-install-recommends ffmpeg
 
       - run: pip install -e "backend[dev]"
 
@@ -67,6 +74,8 @@ jobs:
           context: ./backend
           file: ./backend/Dockerfile
           push: true
+          build-args: |
+            GIT_SHA=${{ github.sha }}
           tags: |
             docker.io/${{ secrets.DOCKERHUB_USERNAME }}/nebras-api:latest
             docker.io/${{ secrets.DOCKERHUB_USERNAME }}/nebras-api:${{ github.sha }}
