@@ -197,12 +197,13 @@ export function layoutMap(data: MapInput): Layout {
               [attr.fill]="n.root ? '#10202f' : '#fffdf8'" [attr.stroke]="n.c"
               [attr.stroke-width]="open() === n.id ? 4 : 2.5"/>
         <text text-anchor="middle" dy=".35em" [attr.font-size]="font" font-weight="700" [attr.font-family]="stack"
+              style="unicode-bidi:plaintext"
               [attr.fill]="n.root ? '#fff' : '#10202f'">{{ n.label }}</text>
       </g>
     }
   </svg>
   @if (openText(); as t) {
-    <p class="full-label" role="status" aria-live="polite">{{ t }}</p>
+    <p class="full-label" dir="auto" role="status" aria-live="polite">{{ t }}</p>
   } @else {
     <p class="full-hint">{{ 'اضغط على أي اسم مقصوص يظهر كامل' | t:'Tap a shortened label to see it in full' }}</p>
   }`,
