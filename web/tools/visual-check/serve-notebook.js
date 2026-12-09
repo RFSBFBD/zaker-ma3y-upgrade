@@ -186,6 +186,7 @@ http.createServer((req, res) => {
       return json({ structure_id: mesh === 'atrium' ? 'heart.atrium' : null, mesh, name_ar: 'الأذين' });
     }
     if (p === '/api/notebooks/export' && req.method === 'GET') return json({ pdf: 'raster', selectable_text: false });
+    if (p === '/api/features') return json({ old_notes: false, notebook_pdf: 'raster' });
     if (p === '/api/__last-put') return json({ puts, version, lastPut });
     if (p.startsWith('/api/')) return json({ ok: true });
 

@@ -252,6 +252,11 @@ export class Api {
   setLabels(noteId: number, imageId: number, regions: Region[]) { return this.call<NoteCard>('PUT', `/api/notes/${noteId}/images/${imageId}/labels`, { regions }); }
 
   // ---- notebook documents (nibras.notebook/v1) ----
+  /** Which surfaces the server allows. Cached for the session: a switch is not a per-request question. */
+  private featuresCache: Promise<{ old_notes: boolean; notebook_pdf: string }> | null = null;
+  features() {
+    return (this.featuresCache ??= this.call<{ old_notes: boolean; notebook_pdf: string }>('GET', '/api/features'));
+  }
   notebooks(limit = 50, cursor?: string) {
     const p = new URLSearchParams({ limit: String(limit) });
     if (cursor) p.set('cursor', cursor);

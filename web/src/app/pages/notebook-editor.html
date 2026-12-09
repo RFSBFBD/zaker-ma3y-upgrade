@@ -353,10 +353,10 @@
             }
           </div>
           <p class="nbx-hint-line">{{ 'اسحب المجسم على الصفحة، أو دوس عليه يتحط في النص. الائتمان مكتوب على الكارت قبل ما تحطه.' | t:'Drag the model onto the page, or click to place it in the middle. The credit is on the card before you place it.' }}</p>
-          <label class="nbx-upload-line">
-            <input type="file" accept=".glb,model/gltf-binary" hidden (change)="onFile($event)" />
-            <span>{{ 'عندك ملف glb من عندك؟ ارفعه من هنا' | t:'Have your own .glb? Upload it here' }}</span>
-          </label>
+          <button type="button" class="nbx-upload-line" (click)="modelFile.click()">
+            {{ 'عندك ملف glb من عندك؟ ارفعه من هنا' | t:'Have your own .glb? Upload it here' }}
+          </button>
+          <input #modelFile type="file" accept=".glb,model/gltf-binary" hidden (change)="onFile($event)" />
         </div>
       }
       @if (stickersOpen()) {

@@ -20,7 +20,10 @@ import { Prefs, T } from './i18n';
 
         @if (api.me()) {
           <nav class="nav" [class.open]="navOpen()" (click)="navOpen.set(false)">
-            <a routerLink="/النوتبوك" routerLinkActive="on">{{ 'النوتبوك' | t:'Notebook' }}</a>
+            <a routerLink="/notebooks" routerLinkActive="on">{{ 'النوتبوك' | t:'Notebook' }}</a>
+            @if (oldNotes()) {
+              <a routerLink="/ملاحظات-قديمة" routerLinkActive="on">{{ 'ملاحظات قديمة' | t:'Old notes' }}</a>
+            }
             <a routerLink="/الخطة" routerLinkActive="on">{{ 'خطتي' | t:'Plan' }}</a>
             <a routerLink="/التقدم" routerLinkActive="on">{{ 'تقدمي' | t:'Progress' }}</a>
             <button class="logout" type="button" (click)="signOut()" data-logout>{{ 'تسجيل الخروج' | t:'Log out' }}</button>
@@ -183,7 +186,10 @@ export class App {
   private router = inject(Router);
   /** The landing page owns the whole window: no app header and no app footer on top of it. */
   bare = signal(this.isLanding());
+  /** The old notes workspace is hidden unless the server switch says otherwise. */
+  readonly oldNotes = signal(false);
   constructor() {
+    if (this.api.me()) void this.api.features().then(f => this.oldNotes.set(f.old_notes)).catch(() => {});
     this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(() => this.bare.set(this.isLanding()));
   }
   private isLanding() { const u = (this.router.url || '/').split('?')[0].split('#')[0]; return u === '/' || u === ''; }

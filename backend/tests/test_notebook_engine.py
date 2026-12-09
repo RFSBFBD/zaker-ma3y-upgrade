@@ -435,3 +435,12 @@ def test_a_point_must_have_three_numbers(db):
         "refs": [{"kind": "upload", "id": up["id"], "version": up["version"]}],
     }]
     assert create(c, h, document=d).status_code == 422
+
+def test_the_old_notes_surface_is_off_until_the_switch_says_otherwise(db, monkeypatch):
+    """The notebook replaces the old notes workspace: one switch, off by default, and the old page comes back with it."""
+    from app.api import notebooks as nbapi
+    make_user(db, phone="01270000001", role="student")
+    c, h = login("01270000001")
+    assert c.get("/api/features", headers=h).json() == {"old_notes": False, "notebook_pdf": "raster"}
+    monkeypatch.setattr(nbapi, "OLD_NOTES_UI", True)
+    assert c.get("/api/features", headers=h).json()["old_notes"] is True

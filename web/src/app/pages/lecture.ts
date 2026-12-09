@@ -224,7 +224,7 @@ import { NotesPopup } from './notes-popup';
       @if (ref(); as rf) { <section class="card" style="margin-top:1rem" id="refcard"><h3>{{ rf.title }} · {{ 'المقطع' | t:'Passage' }} {{ rf.n }}</h3>@if (rf.time) { <p class="small muted" dir="ltr">⏱ {{ rf.time }}</p> }<pre class="seg" id="passage" dir="auto">{{ rf.text }}</pre></section> }
       @else if (shown()) { <section class="card" style="margin-top:1rem"><h3>{{ 'المقطع' | t:'Passage' }} {{ shown() }} {{ 'من المحاضرة' | t:'of the lecture' }}</h3>@if (shownTime() !== null) { <p class="small muted" dir="ltr" data-time>⏱ {{ shownTime() }}</p> }<pre class="seg" id="passage" dir="auto">{{ shownText() }}</pre></section> }
     }
-    @if (l.pack) { <nb-notes-popup [lecture]="l.id" /><div style="height:4.5rem" aria-hidden="true"></div> }
+    @if (l.pack && oldNotes()) { <nb-notes-popup [lecture]="l.id" /><div style="height:4.5rem" aria-hidden="true"></div> }
     <p class="small muted" style="margin-top:1rem">{{ mbv(l.bytes) }} {{ 'من مساحتك.' | t:'of your storage.' }} <button class="btn ghost small" (click)="del()">{{ 'مسح المحاضرة' | t:'Delete lecture' }}</button></p>
   } @else { <p class="muted pulse">{{ 'بنحمّل…' | t:'Loading…' }}</p> }`,
 })
@@ -234,6 +234,7 @@ export class LecturePage implements OnInit, OnDestroy {
   d = signal<Detail | null>(null); msgs = signal<Msg[]>([]); tab = signal('sum'); asking = signal(false); err = signal(''); lastQ = signal(''); quizNote = signal(''); quizAnchor = signal(''); shown = signal(0); mode = signal<'auto' | 'sources' | 'web' | 'sourced'>('sources'); srcs = signal<number[]>([]); srcOpen = signal(false); others = signal<{ id: number; title: string }[]>([]); ref = signal<{ title: string; text: string; time: string | null; n: number } | null>(null);
   q = ''; mbv = mb; private t: any;
   tabs = [{ id: 'sum', name: 'الملخص', en: 'Summary' }, { id: 'exp', name: 'الشرح', en: 'Explanation' }, { id: 'map', name: 'خريطة المحتوى', en: 'Content map' }, { id: 'ask', name: 'اسأل وفكّر', en: 'Ask and think' }, { id: 'prog', name: 'راجع تقدمك', en: 'Review progress' }, { id: 'exams', name: 'امتحانات سابقة', en: 'Past exams' }];
+  readonly oldNotes = signal(false);
   busy() { return STATUS[this.d()?.status ?? '']?.busy ?? false; }
   runBusy = signal(false);
   /** Silence is worse than a wait: a lecture that has been queued for a minute says how long, and offers to run now. */
@@ -382,7 +383,10 @@ export class LecturePage implements OnInit, OnDestroy {
   }
   async checkNow(c: string) { this.checkConcept.set(null); this.tab.set('prog'); await this.startQuiz(c); }
   seg(n: number) { this.ref.set(null); this.shown.set(n); setTimeout(() => document.getElementById('passage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); }
-  async ngOnInit() { await this.load(); this.poll(); }
+  async ngOnInit() {
+    void this.api.features().then(f => this.oldNotes.set(f.old_notes)).catch(() => {});
+    await this.load(); this.poll();
+  }
   ngOnDestroy() { clearTimeout(this.t); }
   private poll() { this.t = setTimeout(async () => { if (this.busy()) await this.load(); this.poll(); }, 3000); }
   chats = signal<{ id: number; title: string; count: number }[]>([]); chatActive = signal(0); naming = signal<'' | 'new' | 'rename'>(''); nameVal = ''; chatErr = signal('');

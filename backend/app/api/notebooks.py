@@ -44,6 +44,9 @@ def _guard_write(db: Session, user: User) -> None:
 # a font licence, which is the owner's decision (docs/NOTEBOOK_EDITOR.md). Set MSP_NOTEBOOK_PDF_EXPORT=off to hide
 # the button entirely without touching the front end.
 PDF_EXPORT = os.getenv("MSP_NOTEBOOK_PDF_EXPORT", "raster").strip().lower()
+# The notebook replaces the old notes workspace, so the old one is out of the UI by default. The switch keeps
+# the old page reachable for a while without a second release: MSP_OLD_NOTES_UI=1 brings it back, code intact.
+OLD_NOTES_UI = os.getenv("MSP_OLD_NOTES_UI", "0").strip().lower() in {"1", "true", "yes", "on"}
 
 
 class CreateBody(BaseModel):
@@ -69,6 +72,12 @@ class RestoreBody(BaseModel):
 def _fail(e: NotebookError) -> None:
     """One refusal shape for every notebook error, with the code the client switches on."""
     raise HTTPException(e.status, {"code": e.code, "message": e.message, **e.extra})
+
+
+@router.get("/features")
+def features() -> dict:
+    """What the UI is allowed to show. One place, so a switch flips the whole surface at once."""
+    return {"old_notes": OLD_NOTES_UI, "notebook_pdf": PDF_EXPORT}
 
 
 @router.post("/notebooks", status_code=201)
