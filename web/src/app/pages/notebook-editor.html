@@ -347,7 +347,7 @@
                   <img [src]="m.thumb" [alt]="m.title" loading="lazy" draggable="false" />
                 </button>
                 <span class="nbx-mtitle">{{ m.title }}</span>
-                <span class="nbx-mbadge">{{ m.atlas.mapped ? ('أطلس · ' + m.atlas.structures + ' تركيب') : ('مش مربوط بالأطلس') }}</span>
+                <span class="nbx-mbadge">{{ m.atlas.mapped ? (m.atlas.structures + ' تركيب مربوط') : ('مش مربوط بالأطلس') }}</span>
                 <span class="nbx-credit">{{ m.attribution }}</span>
               </div>
             }
@@ -472,7 +472,7 @@
           </div>
           <h2>{{ 'التكوين' | t:'Composition' }}</h2>
           @if (assetAtlas() && !assetAtlas()!.mapped) {
-            <p class="nbx-muted">{{ 'المجسم ده لسه مش مربوط بالأطلس، فمفيش تكوين جاهز تختار منه. تقدر تدوس على المجسم تختار نقطة، والتعليق هيتمسك باسم اللي بيقوله المجسم نفسه.' | t:'This model is not mapped in the atlas yet, so there is no ready composition to pick from. You can still click the model to pick a point; the note keeps the name the model itself reports.' }}</p>
+            <p class="nbx-muted">{{ 'مش مربوط بالأطلس، بس الملف نفسه بيسمّي' | t:'Not mapped in the atlas, but the file itself names' }} {{ structures().length }} {{ 'تركيب. تقدر تدوس على المجسم تختار نقطة، والتعليق هيتمسك بالاسم اللي المجسم بيقوله.' | t:'structures. You can still click the model to pick a point; the note keeps the name the model itself reports.' }}</p>
           } @else if (!structures().length) {
             <p class="nbx-muted">{{ 'اختار المجسم على البورد عشان يظهر تكوينه.' | t:'Select the model on the board to list its composition.' }}</p>
           }

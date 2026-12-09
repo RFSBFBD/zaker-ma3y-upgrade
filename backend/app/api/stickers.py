@@ -86,7 +86,7 @@ def model_library(subject: str = Query("", max_length=30), db: Session = Depends
             counts[s] = counts.get(s, 0) + 1
     picked = [it for it in rows if not subject or subject in (it.subjects or [])]
     shas = {it.id: hashlib.sha256(it.model or b"").hexdigest() for it in picked}
-    mapped = atlas_importer.mapped_structures_by_sha(db, list(shas.values()))
+    mapped = atlas_importer.coverage_snapshot(db)["models"]
     items = []
     for it in picked:
         card = _card(it)

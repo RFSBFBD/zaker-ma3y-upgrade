@@ -20,7 +20,15 @@ router = APIRouter(prefix="/api")
 
 @router.get("/atlas/organisms")
 def organisms(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
-    return {"items": atlas.organisms(db)}
+    """Organisms with their coverage, counted by the same snapshot the model cards use."""
+    from ..atlas import importer
+    snap = importer.coverage_snapshot(db)["organisms"]
+    items = atlas.organisms(db)
+    for row in items:
+        counts = snap.get(row["key"]) or {}
+        row["systems"] = counts.get("systems", 0)
+        row["structures"] = counts.get("structures", 0)
+    return {"items": items}
 
 
 @router.get("/atlas/tree")

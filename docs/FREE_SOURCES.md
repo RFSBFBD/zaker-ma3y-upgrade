@@ -3,7 +3,7 @@
 Research read on 2026-11-26 from the pages linked below. **Not legal advice.** Rule used: the platform charges a subscription, so only licences that allow commercial use are accepted (the app's whitelist: CC0, public domain, CC BY, CC BY-SA). Anything marked NC (non-commercial) or ND (no derivatives) is excluded. Every item is checked again at upload (licence, credit line, https source) and starts as DRAFT until a human publishes it. Arabic titles and labels in the pack are unreviewed by a specialist.
 
 ## What is already in the pack
-- 7 BodyParts3D 3D parts (CC BY-SA 2.1 Japan) for human medicine, dentistry, pharmacy, nursing, physical therapy.
+- 7 BodyParts3D 3D parts (CC BY 4.0: the 26 November 2026 notice supersedes the CC BY-SA 2.1 Japan headers still in some distributed OBJ files; credit line is "BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0") for human medicine, dentistry, pharmacy, nursing, physical therapy.
 - 1 agriculture image (new): "Soil profile, central Iowa", photo by Lynn Betts, USDA NRCS, public domain as a US federal government work. Source: https://commons.wikimedia.org/wiki/File:Soil_profile_in_Iowa.jpg (licence metadata read from the Commons API: "Public domain", Copyrighted: false). One image only; it is a proof that the agriculture path works, not a content library.
 
 ## Sources by faculty

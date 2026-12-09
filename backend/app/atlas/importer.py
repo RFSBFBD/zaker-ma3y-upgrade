@@ -149,21 +149,34 @@ def canonical_asset(db: Session, *, item: LibraryItem, owner_id: int) -> Asset:
     return row
 
 
-def mapped_structures_by_sha(db: Session, shas: list[str]) -> dict[str, int]:
-    """How many structures each model's bytes carry, for a library list that has to show the atlas badge."""
-    wanted = [x for x in dict.fromkeys(shas) if x]
-    if not wanted:
-        return {}
-    asset_rows = db.execute(select(Asset.sha256, Asset.id).where(Asset.sha256.in_(wanted),
-                                                                Asset.deleted_at.is_(None))).all()
-    by_sha: dict[str, list[int]] = {}
-    for sha, aid in asset_rows:
-        by_sha.setdefault(sha, []).append(aid)
-    out: dict[str, int] = {}
-    for sha, ids in by_sha.items():
-        out[sha] = int(db.scalar(select(func.count(func.distinct(AtlasMeshMap.structure_id)))
-                                 .where(AtlasMeshMap.asset_id.in_(ids))) or 0)
-    return out
+def coverage_snapshot(db: Session) -> dict[str, Any]:
+    """The one query both the model cards and the atlas browser read, so their numbers cannot disagree.
+
+    Two answers, one pass over the same tables: how many structures each organism has, and how many of them each
+    model's bytes actually carry. A model badge is a subset of its organism's count, never a separate arithmetic.
+    """
+    organism_rows = db.execute(
+        select(AtlasOrganism.key, func.count(AtlasStructure.id))
+        .select_from(AtlasSystem)
+        .join(AtlasOrganism, AtlasOrganism.id == AtlasSystem.organism_id)
+        .join(AtlasStructure, AtlasStructure.system_id == AtlasSystem.id)
+        .group_by(AtlasOrganism.key)).all()
+    systems_rows = db.execute(
+        select(AtlasOrganism.key, func.count(AtlasSystem.id))
+        .select_from(AtlasSystem)
+        .join(AtlasOrganism, AtlasOrganism.id == AtlasSystem.organism_id)
+        .group_by(AtlasOrganism.key)).all()
+    model_rows = db.execute(
+        select(Asset.sha256, func.count(func.distinct(AtlasMeshMap.structure_id)))
+        .select_from(AtlasMeshMap)
+        .join(Asset, Asset.id == AtlasMeshMap.asset_id)
+        .where(Asset.deleted_at.is_(None))
+        .group_by(Asset.sha256)).all()
+    organisms = {key: {"structures": int(n or 0), "systems": 0} for key, n in organism_rows}
+    for key, n in systems_rows:
+        organisms.setdefault(key, {"structures": 0, "systems": 0})["systems"] = int(n or 0)
+    return {"organisms": organisms,
+            "models": {sha: int(n or 0) for sha, n in model_rows}}
 
 
 # ------------------------------------------------------------------ coverage

@@ -7,7 +7,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new',
     args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage();
-  await p.setViewport({ width: 1280, height: 900 });
+  await p.setViewport({ width: 1280, height: 720 });
   await p.goto('http://localhost:4322/notebook/1', { waitUntil: 'networkidle2' });
   await p.waitForSelector('svg.nbx-stage');
   await sleep(400);

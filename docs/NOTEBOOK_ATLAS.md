@@ -40,9 +40,38 @@ Rendering resolves in the other direction: `GET /api/atlas/anchor?structure=&ass
 represent a structure in this asset. An empty mesh list is a real answer (the structure exists, this model does not
 show it), and the editor then keeps the raw mesh name.
 
-Both directions are read-only for students. Creating atlas content is not an endpoint: real anatomical models need
-a licence, an attribution and a specialist review before they exist in the product, and that is a decision, not a
-route.
+Both directions are read-only for students. Creating atlas content lives behind `admin_user` in
+`app/api/atlas_admin.py`, because real anatomical content needs a licence, an attribution and a specialist review
+before a student sees it:
+
+- `POST /api/admin/atlas/import` takes an organism, its systems and the nested structure tree, upserts by key, and
+  refuses a bad key with a code instead of repairing it. Running the same file twice changes nothing.
+- `POST /api/admin/atlas/map` ties mesh names to structure keys. When the model's bytes are here it reads the GLB's
+  own JSON chunk and returns a mesh name the file does not report as `unknown` instead of storing it, so a mapping
+  cannot drift away from the file it describes.
+- `GET /api/admin/atlas/coverage` reports, per organism, its systems, structures and mapped assets, and per published
+  model whether it is mapped at all. A gap is a number, not a surprise.
+- `python -m app.atlas_import file.json` does the same from a shell, for a data drop that arrives as a file.
+
+## A student's copy inherits the mapping
+
+Mapping is written on an asset, and a student's model is a copy of the library's bytes. So when a model is copied
+into a student's assets, the maps of any asset holding the same sha256 are copied with it (`copy_maps_by_sha`), and
+an existing copy picks them up the next time it is used. One admin mapping therefore covers every student, before or
+after it was written, without a second mapping table.
+
+## One count, two places
+
+The model card badge and the atlas browser both read `coverage_snapshot`: the same pass over the same tables. The
+browser shows how many structures an organism has; a card shows how many of them that model actually carries. Those
+are different numbers by nature, but they come from one query, so they cannot contradict each other, and a card says
+so in words rather than showing a bare number.
+
+## A model that is not mapped says so
+
+The panel reads `GET /api/atlas/assets/{id}`. When nothing is mapped it says the model is not in the atlas and names
+how many structures the file itself reports, so the list of mesh names underneath is explained rather than
+contradicting the sentence above it. Nothing here invents anatomy: the fallback names are the ones inside the file.
 
 ## What is designed but not built
 

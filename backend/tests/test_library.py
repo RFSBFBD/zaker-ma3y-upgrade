@@ -20,8 +20,8 @@ def login(phone):
 
 
 FORM = dict(faculties="pharmacy", subjects="anatomy", topic="كلى", title="كلية يمنى", title_en="Right kidney", source_url="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html",
-            author="Life Science Integrated Database Center", license="CC-BY-SA-2.1-JP",
-            attribution="BodyParts3D, Copyright 2008 Life Science Integrated Database Center licensed by CC Display-Inheritance 2.1 Japan")
+            author="Life Science Integrated Database Center", license="CC-BY-4.0",
+            attribution="BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0")
 
 
 def add(ac, h, model=True, **over):
@@ -146,7 +146,11 @@ def test_builtin_pack_loads_as_draft_and_is_idempotent(db):
     from app.models import LibraryItem
     items = db.query(LibraryItem).filter(LibraryItem.pack_key.isnot(None)).all()
     assert len(items) == n and all(i.status == "draft" and i.attribution for i in items)
-    assert all(i.license == "CC-BY-SA-2.1-JP" and i.model and i.model[:4] == b"glTF" for i in items if i.pack_key.startswith("bp3d-"))
+    # BodyParts3D is CC BY 4.0: the notice of 26 Nov 2026 supersedes the CC BY-SA 2.1 Japan headers still in some
+    # distributed OBJ files, and the credit line is the one the notice asks for.
+    bp3d = [i for i in items if i.pack_key.startswith("bp3d-")]
+    assert bp3d and all(i.license == "CC-BY-4.0" and i.model and i.model[:4] == b"glTF" for i in bp3d)
+    assert all(i.attribution.startswith("BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0") for i in bp3d)
     soil = next(i for i in items if i.pack_key == "nrcs-soil-profile-iowa")          # first agriculture item: image only, public domain, credited
     assert soil.kind == "image" and soil.model is None and soil.license == "PD" and soil.faculties == ["agriculture"] and "Lynn Betts" in soil.attribution
     assert sum(len(i.model or b"") + len(i.preview) for i in items) < 1_000_000

@@ -130,12 +130,12 @@ http.createServer((req, res) => {
       const sub = u.searchParams.get('subject') || '';
       const items = [
         { library_id: 2, title: 'قلب ثلاثي الأبعاد', title_en: 'Heart 3D', topic: 'قلب', kind: 'model3d', interactive: true,
-          categories: ['anatomy'], attribution: 'BodyParts3D, CC BY-SA 2.1 Japan', thumb: '/api/library/2/preview',
-          source_url: 'https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html', license: 'CC-BY-SA-2.1-JP',
-          atlas: { mapped: true, structures: 3 } },
+          categories: ['anatomy'], attribution: 'BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0', thumb: '/api/library/2/preview',
+          source_url: 'https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html', license: 'CC-BY-4.0',
+          atlas: { mapped: true, structures: 2 } },
         { library_id: 3, title: 'كبد ثلاثي الأبعاد', title_en: 'Liver 3D', topic: 'كبد', kind: 'model3d', interactive: true,
-          categories: ['anatomy'], attribution: 'BodyParts3D, CC BY-SA 2.1 Japan', thumb: '/api/library/3/preview',
-          source_url: 'https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html', license: 'CC-BY-SA-2.1-JP',
+          categories: ['anatomy'], attribution: 'BodyParts3D, Copyright 2008 DBCLS, CC BY 4.0', thumb: '/api/library/3/preview',
+          source_url: 'https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html', license: 'CC-BY-4.0',
           atlas: { mapped: false, structures: 0 } },
       ];
       return json({ categories: [{ key: 'anatomy', count: 2 }],
