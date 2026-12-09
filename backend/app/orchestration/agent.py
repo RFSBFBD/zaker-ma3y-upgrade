@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from ..core import untrusted
 from ..core.settings_store import get_num
 from ..faculties.registry import POLICY_VERSION, Profile, policy_for
-from ..models import AgentRun, AgentStep, AiCache, ChatMessage, Lecture, User
+from ..models import AgentRun, AgentStep, AiCache, AuditLog, ChatMessage, Lecture, User
 from . import budget
 from .state_schema import validate_output
 from .provider import AiProvider, InsufficientCredit, ProviderError, TransientProviderError
@@ -400,6 +400,7 @@ def t_generate_answer(c: Ctx) -> dict[str, Any]:
         # Retry when the reply has no answer object, or when it claims support but cites only numbers the model was never
         # given (a real call cited [2] when only [1] was retrieved, and the citation filter emptied it into an abstain).
         if o is None or (o.get("supported") is True and not cites_ok(o, ctx_segs)):
+            c.state["answer_retries"] = int(c.state.get("answer_retries", 0)) + 1
             r = c.provider.generate(system, retry_prompt, json_mode=True)  # type: ignore[union-attr]
         return r
 
@@ -728,9 +729,42 @@ def plan_for(goal: str) -> list[str]:
 
 
 # ------------------------------------------------------------------ runner
-def _finish(db: Session, run: AgentRun, status: str, error: str | None = None) -> AgentRun:
+ANSWER_GOALS = ("answer", "answer_sourced", "web")
+# Codes that mean the platform failed, not that the answer pipeline said no: a wallet, a network, a missing key. They are
+# counted apart, because they are not a quality signal (the owner's number is success / (runs - infrastructure failures)).
+INFRA_CODES = frozenset({"provider_error", "insufficient_credit", "ai_not_connected", "llm_call_limit", "duplicate_in_flight"})
+
+
+def _note_answer_outcome(db: Session, run: AgentRun, status: str, error: str | None, retries: int = 0) -> None:
+    """One row per answered question, written at the only place every run passes through.
+
+    The admin screen computes the success rate from these rows and nothing else, so the number the owner is shown and the
+    number a measurement produces cannot drift apart: ok = answered, abstain = refused with a reason, infra = the platform
+    failed, failed = the pipeline broke. A metric must never break an answer, so nothing here is allowed to raise.
+    """
+    if run.goal not in ANSWER_GOALS:
+        return
+    if status == "done":
+        outcome, reason = "ok", ""
+    elif status == "abstained":
+        outcome, reason = "abstain", (error or "")
+    elif status == "failed":
+        outcome, reason = ("infra" if (error or "") in INFRA_CODES else "failed"), (error or "")
+    else:
+        return
+    try:
+        db.add(AuditLog(actor_id=run.user_id, action="answer_outcome",
+                        detail={"outcome": outcome, "reason": reason, "retries": int(retries or 0),
+                                "goal": run.goal, "run_id": run.id}))
+        db.flush()
+    except Exception:  # noqa: BLE001 - a metric must never break an answer
+        pass
+
+
+def _finish(db: Session, run: AgentRun, status: str, error: str | None = None, retries: int = 0) -> AgentRun:
     run.status, run.error = status, error
     run.finished_at = datetime.now(timezone.utc) if status != "awaiting_approval" else None
+    _note_answer_outcome(db, run, status, error, retries)
     db.commit()
     return run
 
@@ -813,7 +847,7 @@ def run_goal(db: Session, provider: AiProvider | None, user: User, goal: str, id
                     lecture.pack, lecture.pack_bytes = None, 0
             return _finish(db, run, "failed", e.code)
         db.commit()
-    return _finish(db, run, "done")
+    return _finish(db, run, "done", retries=state.get("answer_retries", 0))
 
 
 def _save_step(db: Session, run: AgentRun, idx: int, tool_name: str, status: str, out: dict[str, Any], cost: float,
@@ -845,7 +879,7 @@ def _finish_abstain(db: Session, run: AgentRun, user: User, lecture: Lecture | N
         text = WEB_ABSTAIN if run.goal == "web" else (NO_SUPPORT_TEXT if run.goal == "answer_sourced" else ABSTAIN_TEXT)
         db.add(ChatMessage(lecture_id=lecture.id, user_id=user.id, role="user", content=state.get("question", "")))
         db.add(ChatMessage(lecture_id=lecture.id, user_id=user.id, role="assistant", content=text, abstained=True, source="web" if run.goal == "web" else "lecture"))
-    return _finish(db, run, "abstained", a.reason)
+    return _finish(db, run, "abstained", a.reason, retries=state.get("answer_retries", 0))
 
 
 from . import sourced  # noqa: E402,F401  (registers the medical-knowledge tools used by the answer_sourced plan)

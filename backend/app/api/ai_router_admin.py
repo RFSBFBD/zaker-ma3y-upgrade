@@ -154,6 +154,35 @@ def save_settings(body: SettingsBody, db: Session = Depends(get_db), admin: User
     return _settings_view(db)
 
 
+@router.get("/answers")
+def answers(days: int = Query(default=1, ge=1, le=30), db: Session = Depends(get_db),
+            admin: User = Depends(admin_user)) -> dict:
+    """How the answer pipeline actually did, from the rows the pipeline itself writes.
+
+    ``quality`` is success / (runs - infrastructure failures): of the questions the pipeline really judged, how many it
+    answered. ``student_view`` is success / all runs: what a student saw. Both are returned with their unit, because a
+    single number hides which one it is.
+    """
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    rows = db.scalars(select(AuditLog).where(AuditLog.action == "answer_outcome", AuditLog.created_at >= since)).all()
+    counts = {"ok": 0, "abstain": 0, "infra": 0, "failed": 0}
+    reasons: dict[str, int] = {}
+    retries = 0
+    for r in rows:
+        d = r.detail or {}
+        outcome = d.get("outcome", "failed")
+        counts[outcome] = counts.get(outcome, 0) + 1
+        retries += int(d.get("retries", 0) or 0)
+        if outcome in ("abstain", "failed", "infra") and d.get("reason"):
+            reasons[d["reason"]] = reasons.get(d["reason"], 0) + 1
+    total = sum(counts.values())
+    judged = total - counts["infra"]
+    return {"days": days, "runs": total, **counts, "retried": retries,
+            "quality_rate_pct": round(100 * counts["ok"] / judged, 1) if judged else None,
+            "student_view_rate_pct": round(100 * counts["ok"] / total, 1) if total else None,
+            "reasons": dict(sorted(reasons.items(), key=lambda kv: -kv[1])[:12])}
+
+
 @router.get("/plan")
 def plan(task: str = Query(default="qa"), difficulty: str | None = Query(default=None),
          db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
