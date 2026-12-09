@@ -67,6 +67,9 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "ai_router_retry_transient": "1",   # a dropped connection or a 5xx is retried once on the same key before moving on
     "ai_router_max_parallel": "4",      # independent work (the parts of one lecture) runs at most this many at a time
     "ai_router_max_inflight_per_key": "4",  # a key already carrying this many calls goes behind every key that is not (0 = no cap)
+    "ai_distribution": "0",       # 0 = the ordered chain (primary first). 1 = smooth weighted round-robin over every
+                                  # routeable key, in proportion to weight x quality. Closed until the owner turns it on.
+    "monthly_global_budget_usd": "0",  # 0 = no paid spending at all for the month; missing or unreadable = 0.
     "ai_router_light_chars": "2500",    # a prompt up to this size is light work: the free/local tier leads
     "ai_router_heavy_chars": "12000",   # a prompt from this size is heavy work: the paid tier leads
     # OpenRouter: one key from the environment (OPENROUTER_API_KEY) and many vendors behind it. The list below is the

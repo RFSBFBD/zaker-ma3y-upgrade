@@ -33,6 +33,11 @@ def db(pg_url):
     B.metadata.drop_all(engine)
     B.metadata.create_all(engine)
     s = dbm.new_session()
+    # The monthly money ceiling ships closed (0 = no paid spending). Tests that exercise paid routing open it here, the
+    # same way an admin would; test_budget_guards pins the closed default on its own.
+    from app.core.settings_store import set_setting
+    set_setting(s, "monthly_global_budget_usd", "100")
+    s.commit()
     yield s
     s.close()
 

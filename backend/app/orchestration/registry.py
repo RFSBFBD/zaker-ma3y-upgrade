@@ -71,6 +71,20 @@ def _day_start() -> datetime:
     return datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def _spent_today(db: Session, row_id: int | None) -> float:
+    """What this row actually spent today, from ai_call_log (one row per attempt, so races and retries are counted)."""
+    if not row_id:
+        return 0.0
+    from sqlalchemy import func, select
+    from ..models import AiCallLog
+    from .router import _day_start
+    try:
+        return float(db.scalar(select(func.coalesce(func.sum(AiCallLog.cost_usd), 0)).where(
+            AiCallLog.provider_id == row_id, AiCallLog.created_at >= _day_start())) or 0.0)
+    except Exception:  # noqa: BLE001 - a reporting figure must never break routing
+        return 0.0
+
+
 def today_usage(db: Session, label: str) -> tuple[int, int]:
     from sqlalchemy import func
     from ..models import AiCallLog
@@ -311,7 +325,10 @@ def resolve(db: Session, task: str, env=None, user_id: int | None = None, diffic
         cands.append(router.Candidate(provider=p, label=getattr(p, "label", p.name), tier=tiers.tier_of(r),
                                       weight=r.weight or 100, priority=r.priority or 100, row_id=r.id, model=p.model,
                                       daily_requests=r.daily_requests or 0, daily_tokens=r.daily_tokens or 0,
-                                      used_requests=n, used_tokens=tok, skipped=cooling))
+                                      used_requests=n, used_tokens=tok, skipped=cooling,
+                                      quality=float(getattr(r, "quality", 1.0) if getattr(r, "quality", None) is not None else 1.0),
+                                      daily_usd=float(getattr(r, "daily_usd", 0.0) or 0.0),
+                                      spent_usd=_spent_today(db, r.id)))
     # OpenRouter from the environment joins the chain next to the admin's own keys: the router can lead with it,
     # escalate heavy work to it, or fail over to it when a free-tier key runs out. Cloudflare keeps working unchanged.
     if not any(getattr(p, "name", "") == "openrouter" for p in built):
@@ -333,5 +350,6 @@ def resolve(db: Session, task: str, env=None, user_id: int | None = None, diffic
                              light_chars=int(get_num(db, "ai_router_light_chars")),
                              heavy_chars=int(get_num(db, "ai_router_heavy_chars")),
                              max_inflight_per_key=int(get_num(db, "ai_router_max_inflight_per_key")),
+                             distribute=get_setting(db, "ai_distribution") == "1",
                              priors=health.db_snapshot(db))
     return FallbackProvider(built[0], built[1] if len(built) > 1 else None, task, built[2:], skip)

@@ -165,3 +165,21 @@ Four changes after an audit of every path that can spend:
 Known gap, not fixed: the race (`ai_router_race_ms`) and the transient retry can make two calls for one question. Both
 are real calls, but the ledger records the one that served, so the *reported* cost of a paid key can be lower than what
 the vendor billed. It is under-reporting, not extra spending. Left as is on 2026-12-09.
+
+## Distribution: no primary, no fallback (2026-12-09, off by default)
+
+`ai_distribution=1` replaces the ordered chain with a smooth weighted round-robin over every routeable key. Closed by
+default; the admin opens it.
+
+- **Share** = `weight x quality x live health`, where `weight` is the admin's, `quality` is the measured coefficient from
+  the five acceptance cases, and the health score (already in `health.Board`) lets a key that keeps failing lose share
+  on its own. Smooth WRR is deterministic on purpose: a test counts the exact split (5/3/2, 8/4), which a random pick
+  could not prove.
+- **Never routed to**: `quality = 0` (leaks an answer, invents a number, answers in the wrong language), a paid key with
+  no ceiling of its own (`daily_usd = 0`), a key that spent today's `daily_usd`, a key over its request/token cap, a key
+  in cooldown.
+- **Money**: per-row `daily_usd` (migration 0041) + `daily_global_budget_usd` + the new `monthly_global_budget_usd`
+  (ships at `0` = no paid spending at all). All three are checked before the network call.
+- **Live adaptation**: `quality` is a prior, not a verdict. The health score moves the share on production traffic.
+- Not in this change: the admin page, and recording a wrong-language answer as a health failure (that hook goes in the
+  answer step, next).

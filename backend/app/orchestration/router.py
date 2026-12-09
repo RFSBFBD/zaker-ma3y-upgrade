@@ -69,6 +69,47 @@ def _count(key: str) -> None:
         _races[key] = _races.get(key, 0) + 1
 
 
+_WRR: dict[str, float] = {}
+_wrr_lock = threading.Lock()
+
+
+def reset_wrr() -> None:
+    """Forget the distribution state (tests, and a full settings change)."""
+    with _wrr_lock:
+        _WRR.clear()
+
+
+def _routeable(c: Candidate) -> bool:
+    """May this key take a request at all? A zero-quality key never may, and neither may a paid key with no ceiling."""
+    if c.skipped or c.quality <= 0:
+        return False
+    if not c.free and c.daily_usd <= 0:
+        return False                      # paid with no ceiling: never spend money nobody capped
+    if c.daily_usd and c.spent_usd >= c.daily_usd:
+        return False
+    return c.remaining() > 0.1
+
+
+def pick_weighted(eligible: list[Candidate]) -> Candidate:
+    """Smooth weighted round-robin: deterministic, and over any run of picks each key gets its share in proportion to
+    weight x quality. Deterministic on purpose - a test can count the exact split, and a random pick cannot be proven."""
+    with _wrr_lock:
+        # weight x quality is the admin's and the measurement's say; the live health score lets a key that keeps failing
+        # on production traffic lose share on its own, without anyone editing a number.
+        def _share(c: Candidate) -> int:
+            w = float(c.weight or 100)
+            # board.score already folds the weight in; divide it back out so weight is counted once
+            live = min(1.5, max(0.25, float(c.score or 1.0) / (w / 100.0)))
+            return max(1, int(round(c.weight * max(0.0, c.quality) * live)))
+        shares = {c.label: _share(c) for c in eligible}
+        total = sum(shares.values())
+        for c in eligible:
+            _WRR[c.label] = _WRR.get(c.label, 0.0) + shares[c.label]
+        pick = max(eligible, key=lambda c: (_WRR[c.label], -c.priority, -(c.row_id or 0)))
+        _WRR[pick.label] = _WRR.get(pick.label, 0.0) - total
+        return pick
+
+
 @dataclass
 class Candidate:
     """One configured key, as the router sees it: the provider object plus the facts routing needs."""
@@ -83,6 +124,9 @@ class Candidate:
     daily_tokens: int = 0
     used_requests: int = 0
     used_tokens: int = 0
+    quality: float = 1.0         # measured on the five acceptance cases; 0 = never routed to (leaks, invents, breaks language)
+    daily_usd: float = 0.0       # this row's own money ceiling for the day; 0 = no paid spending on this row at all
+    spent_usd: float = 0.0       # what this row actually spent today, from ai_call_log
     skipped: bool = False        # cooling down, or over a daily limit the admin set
     score: float = 0.0
     inflight: int = 0            # requests this key is carrying right now (live, from the health board)
@@ -109,7 +153,8 @@ class Candidate:
 
 
 def order(candidates: list[Candidate], difficulty: str, board: health.Board | None = None, pinned: bool = True,
-          escalate: bool = True, inflight_cap: int = 0, priors: dict[str, dict] | None = None) -> list[Candidate]:
+          escalate: bool = True, inflight_cap: int = 0, priors: dict[str, dict] | None = None,
+          distribute: bool = False) -> list[Candidate]:
     """Who leads, and who comes next.
 
     A route the admin pinned by hand is a decision, not a hint: that key leads, and the router's job is to make the
@@ -125,7 +170,13 @@ def order(candidates: list[Candidate], difficulty: str, board: health.Board | No
                               prior=priors.get(c.label))
         c.inflight = int(board.snapshot(c.label).get("inflight", 0) or 0)
         c.over_cap = bool(inflight_cap and c.inflight >= inflight_cap)
-    if pinned:
+    if distribute:
+        # No hierarchy: every routeable key shares the traffic in proportion to weight x quality. The rest of the chain
+        # stays ordered by health, so a failure still moves to the next most likely key.
+        pool = [c for c in candidates if _routeable(c)] or [c for c in candidates if not c.skipped and c.quality > 0]
+        leader = pick_weighted(pool) if pool else candidates[0]
+        ordered = [leader] + sorted([c for c in candidates if c is not leader], key=lambda c: (-c.score, c.priority, c.row_id or 0))
+    elif pinned:
         ordered = candidates[:1] + sorted(candidates[1:], key=lambda c: (-c.score, c.priority, c.row_id or 0))
     else:
         # No route pinned by hand: the admin's primary leads, but a heavy request is escalated to the paid tier when the
@@ -238,7 +289,7 @@ class Router:
     def __init__(self, task: str, candidates: list[Candidate], *, skip: set[str] | None = None, difficulty: str | None = None,
                  user_id: int | None = None, race_ms: int = 0, retry_transient: int = 1, max_parallel: int = 4,
                  light_chars: int = 2500, heavy_chars: int = 12000, pinned: bool = True, board: health.Board | None = None,
-                 max_inflight_per_key: int = 0, priors: dict[str, dict] | None = None):
+                 max_inflight_per_key: int = 0, priors: dict[str, dict] | None = None, distribute: bool = False):
         self.task = task
         self.lane = lanes.lane_of(task)
         self.difficulty = difficulty or lanes.STANDARD
@@ -256,8 +307,9 @@ class Router:
             if skip and c.label in skip:
                 c.skipped = True
         self.pinned = pinned
+        self.distribute = bool(distribute)
         self.candidates = order(candidates, self.difficulty, self.board, pinned, inflight_cap=self.inflight_cap,
-                                priors=self.priors)
+                                priors=self.priors, distribute=self.distribute)
         first = self.candidates[0] if self.candidates else None
         self.primary = first.provider if first else None
         self.name = getattr(self.primary, "name", "") if first else ""

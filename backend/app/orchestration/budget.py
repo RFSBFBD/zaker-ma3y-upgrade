@@ -116,6 +116,18 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
     if est_cost > 0 and glob + est_cost > g_cap + 1e-9:
         _note_rejection(db, user, "daily_global")
         return Reservation(False, reason="daily_global")
+    if est_cost > 0:
+        # A daily ceiling does not bound a month: 30 days under the daily cap is still a bill nobody approved.
+        try:
+            m_cap = get_num(db, "monthly_global_budget_usd")
+        except Exception:  # noqa: BLE001
+            m_cap = 0.0
+        month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        spent_month = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(
+            LedgerEntry.created_at >= month_start, live)) or 0
+        if spent_month + est_cost > m_cap + 1e-9:
+            _note_rejection(db, user, "monthly_global")
+            return Reservation(False, reason="monthly_global")
     g_req = int(get_num(db, "ai_daily_requests_global"))
     if g_req and (db.scalar(select(func.count()).select_from(LedgerEntry).where(LedgerEntry.created_at >= since, live, LedgerEntry.cache_hit.is_(False))) or 0) + 1 > g_req:
         return Reservation(False, reason="daily_global_requests")
