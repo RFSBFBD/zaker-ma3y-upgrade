@@ -43,6 +43,31 @@ this pass** (no Docker in the environment).
 3. Creates the bootstrap admin from `MSP_ADMIN_PHONE` / `MSP_ADMIN_PASSWORD` if it does not exist.
 4. Starts the worker in the background and uvicorn in the foreground, so the container dies with the API.
 
+## Deploy gate (added 2026-12-09)
+
+A push to `main` used to deploy whatever compiled. Both deploy workflows now verify first:
+
+| Workflow | Gate job | Deploy job runs only if |
+| --- | --- | --- |
+| `.github/workflows/pages.yml` | `verify`: `npm ci`, `ng test --watch=false`, `ng build`, `node --test web/tests/bridge.test.mjs` | `verify` is green |
+| `.github/workflows/render-image.yml` | `verify`: `pip install -e "backend[dev]"` then the full `pytest` suite on a real PostgreSQL | `verify` is green |
+
+Both deploy jobs also carry `environment: production`, so a GitHub Environment with required reviewers turns them into a
+human approval step without touching the workflow again.
+
+**What is still needed, and needs repository admin (محمد):**
+
+1. Settings -> Branches -> branch protection rule for `main`: require a pull request with 1 approval, require status
+   checks `ci`, `pages / verify`, `api-image / verify`, and disallow bypassing.
+2. Settings -> Environments -> new environment `production` -> required reviewers -> add محمد. This is what makes a
+   deploy wait for a human.
+3. Recommended: turn off `autoDeploy` on the Render service (`render.yaml` currently sets `autoDeploy: true`), so a new
+   image on Docker Hub is not live until someone presses deploy.
+
+None of the three can be done from the repository contents: a workflow file cannot grant itself a permission. Until they
+are done, the in-repo gate still stops a broken build from deploying, but a push to `main` by anyone with write access
+still deploys without review.
+
 ## ⚠ A merge to `main` is a production deploy
 
 `pages.yml` and `render-image.yml` both trigger on a push to `main`. There is no approval gate and no staging

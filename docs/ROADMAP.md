@@ -19,6 +19,8 @@ database operation, no real student data, and every claim of "done" carries a co
 | A4 | Write `docs/PRODUCTION_READINESS.md` with backup, restore, RPO/RTO and a restore drill script that can be run against a scratch database | S1 | — | `docs/`, `scripts/restore_drill.sh` (new) | **PARTIALLY IMPLEMENTED** — doc and drill script done, and the drill **passed** against a real PostgreSQL 16 (dump -> scratch DB -> restore -> 13 row counts matched -> cleanup). Still open: a scheduled off-host dump, retention, and a monthly rehearsal |
 | A5 | Document the secret rotation procedure for `MSP_SECRET_KEY` (it encrypts stored provider keys) and add a CI check that no secret-looking value is committed | S2 | — | docs, `.github/workflows/ci.yml` | TODO |
 
+| A6 | Stop a merge to `main` from deploying unverified code | S1 | — | `.github/workflows/pages.yml`, `.github/workflows/render-image.yml`, `docs/DEPLOYMENT_GUIDE.md` | **PARTIALLY IMPLEMENTED** — both deploy workflows now have a `verify` job (front-end tests + build + bridge test; full backend suite) that the deploy job `needs`, and both deploy jobs carry `environment: production`. **BLOCKED on repository admin**: branch protection on `main` requiring `ci` / `pages / verify` / `api-image / verify`, and a `production` environment with required reviewers. A workflow file cannot grant itself that permission |
+
 ## Milestone B — Frontend correctness (P1)
 
 | ID | Task | Severity | Depends on | Files | Status |

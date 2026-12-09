@@ -64,6 +64,29 @@ The database is Neon on the Free plan and محمد is not paying for anything ex
 | RPO (data you can lose) | up to the Neon history window, unverified | 24 hours |
 | RTO (time to be back) | unknown; never rehearsed | about 1 hour, rehearsed once |
 
+**How big the backup actually gets (measured, 2026-12-09).** A dump of the empty schema is **123,157 bytes**. A lecture
+with a 40,000-character Arabic transcript (80 KB in UTF-8), a 15 KB study pack and 40 segments of 384-float embeddings
+(61 KB) adds **106,382 bytes** to a compressed custom-format dump (0.68 of the raw bytes). So:
+
+| Scale | Lectures a month (4 per student) | Growth in the database | Growth in each dump | 11 kept dumps (7 daily + 4 weekly) |
+| --- | --- | --- | --- | --- |
+| 25 students | 100 | ~10 MB | ~10 MB | ~110 MB |
+| 100 students | 400 | ~42 MB | ~42 MB | ~460 MB |
+| 400 students | 1,600 | ~170 MB | ~170 MB | ~1.9 GB |
+
+Neon Free allows 1 GB, so at 100 students the database is comfortable for a year; the **kept dumps are what fills a
+bucket**, not the database. This is the number to decide with.
+
+**The off-host destination for those dumps is BLOCKED on a decision, with its size known:** ~42 MB a month at 100
+students, ~460 MB retained under the retention above. No destination is configured today, which means a dump would live
+on the machine that made it and would be lost with it. Options, in order of preference:
+
+1. **Cloudflare R2** (the project already has a Cloudflare account): 10 GB free, no egress fee. Fits years at this size.
+2. A second GitHub Actions artifact store is **not** suitable: artifacts expire and are not a backup.
+3. Any S3-compatible bucket محمد already pays for.
+
+Nothing is configured. What is needed is a destination and a credential, not engineering.
+
 **The minimum work that makes those numbers real (roadmap A4):**
 
 1. A daily `pg_dump` run from a scheduled job (GitHub Actions on a cron is free for a public repository), writing the

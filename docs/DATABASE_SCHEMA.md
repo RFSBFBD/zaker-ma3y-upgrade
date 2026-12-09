@@ -36,7 +36,7 @@ Schema revision is reported by `GET /api/ready` (`{"ready":true,"schema":"0038"}
 | Table | Holds | Notes |
 | --- | --- | --- |
 | `subjects` | a student's subjects | trial limits the count |
-| `lectures` | one lecture: extracted text, pack, sizes, status, error | `md_bytes + pack_bytes` is the quota |
+| `lectures` | one lecture: `transcript` (the extracted Markdown), `pack` (JSONB study pack), `seg_vecs` (float32 segment embeddings for hybrid retrieval), sizes, status, error | `md_bytes + pack_bytes` is the quota; `seg_vecs` is the largest single column per lecture (~61 KB for 40 segments x 384 floats) and appears in every dump |
 | `uploads` | an upload attempt: hash, size, mime, temp path, status, retention | content-addressed dedupe per account; `temp_path` is cleared when the original is deleted |
 | `chat_threads`, `chat_messages` | the student's conversation about a lecture | deleted with the lecture |
 | `notes`, `note_images`, `exam_refs` | the notebook, its images and past-exam references | note images count toward quota |
@@ -67,6 +67,12 @@ Schema revision is reported by `GET /api/ready` (`{"ready":true,"schema":"0038"}
 | `settings` | runtime settings | edited in the admin console |
 | `quota_requests` | a student asking for more space | admin decision recorded |
 | `notifications`, `push_subs` | web-push subscriptions and sent notices | |
+
+## Sizing, measured
+
+`pg_dump --format=custom` of the empty schema: **123,157 bytes**. One lecture with a 40,000-character Arabic transcript
+plus a 15 KB pack plus 61 KB of embeddings adds **106,382 bytes** to that dump (0.68 of the raw bytes). Use this when
+sizing a backup bucket: see `docs/PRODUCTION_READINESS.md`.
 
 ## Relationships that matter
 
