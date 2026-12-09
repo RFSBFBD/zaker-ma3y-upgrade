@@ -30,6 +30,17 @@ export const onRequest = async (context) => {
   const clientIp = context.request.headers.get('cf-connecting-ip') || '';
   headers.delete('x-forwarded-for');
   if (clientIp) headers.set('x-forwarded-for', clientIp);
+  // The identity headers below are ours alone: anything the browser sent under those names is dropped.
+  headers.delete('x-client-ip');
+  headers.delete('x-proxy-secret');
+  // Cloudflare rewrites cf-connecting-ip on the way out (it becomes this worker's egress address), so the
+  // student's address travels in our own header, authenticated by a secret only this bridge and the API know.
+  // Without PROXY_SECRET the bridge sends neither, and the API keeps its previous behaviour.
+  const proxySecret = context.env.PROXY_SECRET || '';
+  if (clientIp && proxySecret) {
+    headers.set('x-client-ip', clientIp);
+    headers.set('x-proxy-secret', proxySecret);
+  }
 
   const method = context.request.method;
   const hasBody = method !== 'GET' && method !== 'HEAD';

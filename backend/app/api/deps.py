@@ -44,6 +44,20 @@ def _peer_is_proxy(host: str) -> bool:
     return False
 
 
+def _proxy_secret_ok(request: Request) -> bool:
+    """True when the caller proved it is our Pages bridge: a shared secret in constant time."""
+    secret = get_settings().proxy_secret or ""
+    sent = request.headers.get("x-proxy-secret") or ""
+    return bool(secret) and hmac.compare_digest(sent, secret)
+
+
+def _clean_ip(value: str) -> str | None:
+    try:
+        return str(ipaddress.ip_address((value or "").strip().split("%")[0]))
+    except ValueError:
+        return None
+
+
 def client_ip(request: Request) -> str:
     """The real client address.
 
@@ -55,6 +69,14 @@ def client_ip(request: Request) -> str:
     own rate-limit key by sending a forged CF-Connecting-IP. Otherwise the socket peer is the answer.
     """
     peer = request.client.host if request.client else ""
+    # The bridge names the student's address in x-client-ip and proves itself with a shared secret. This is
+    # the only path that survives Cloudflare rewriting cf-connecting-ip to the worker's own egress address:
+    # without it every student of the Pages site would share one rate-limit key. A direct caller cannot use
+    # it, because it cannot produce the secret.
+    if _proxy_secret_ok(request):
+        claimed = _clean_ip(request.headers.get("x-client-ip") or "")
+        if claimed:
+            return claimed[:64]
     if get_settings().trust_proxy and peer and _peer_is_proxy(peer):
         cf = (request.headers.get("cf-connecting-ip") or "").strip()
         if cf:
