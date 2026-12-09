@@ -456,6 +456,14 @@ ANCHOR_NOTE = {
     "lecture": "مفيش موضوع مخصوص لـ«{asked}» في المحاضرة دي، فالسؤال والبطاقات على المحاضرة عمومًا.",
 }
 
+# A student who leaves the concept empty is asking for cards on the whole lecture, so there are no words to quote back.
+# Formatting ANCHOR_NOTE with an empty concept produced «» and read like a bug, so the auto path gets its own sentences.
+ANCHOR_NOTE_AUTO = {
+    "group": "البطاقات على الموضوع كله: «{anchor}».",
+    "nearest": "مفيش مفهوم محدد، فالبطاقات على أقرب موضوع في المحاضرة: «{anchor}».",
+    "lecture": "مفيش مفهوم محدد، فالبطاقات على المحاضرة كلها.",
+}
+
 
 def _anchor(db: Session, run, asked: str) -> dict:
     """What the question is really about, plus the sentence that tells the student (None when it is the concept itself)."""
@@ -463,8 +471,11 @@ def _anchor(db: Session, run, asked: str) -> dict:
     st = db.scalar(select(AgentStep).where(AgentStep.run_id == run.id, AgentStep.tool.in_(("retrieve_concept", "retrieve_coverage"))))
     o = (st.output or {}) if st else {}
     anchor, kind = o.get("anchor"), o.get("anchor_kind")
-    note = ANCHOR_NOTE.get(kind or "")
-    return {"anchor": anchor, "anchor_kind": kind, "note": note.format(asked=asked, anchor=anchor) if note and anchor else None}
+    note = (ANCHOR_NOTE if (asked or "").strip() else ANCHOR_NOTE_AUTO).get(kind or "")
+    if note and anchor:
+        return {"anchor": anchor, "anchor_kind": kind,
+                "note": note.format(asked=asked, anchor=anchor) if "{asked}" in note else note.format(anchor=anchor)}
+    return {"anchor": anchor, "anchor_kind": kind, "note": None}
 
 
 def _public(q) -> dict:
