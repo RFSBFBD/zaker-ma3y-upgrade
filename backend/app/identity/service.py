@@ -265,6 +265,21 @@ def delete_account(db: Session, user: User) -> None:
     db.flush()
 
 
+def delete_account_by_admin(db: Session, user: User, admin_id: int) -> None:
+    """An admin removing an account from the panel (an orphan test account, a duplicate). Same grace period as the
+    student's own delete — disabled now, restorable for DELETED_RETENTION_DAYS, erased after that — so an admin cannot
+    destroy data with one click by accident, and the audit line names the admin who did it."""
+    from ..models import AuditLog
+    if user.deleted_at is not None:
+        raise SignupError("already_deleted")
+    user.deleted_at = datetime.now(timezone.utc)
+    for row in list(db.scalars(select(SessionRow).where(SessionRow.user_id == user.id))):
+        db.delete(row)
+    db.add(AuditLog(actor_id=admin_id, action="account_deleted_by_admin",
+                    detail={"user_id": user.id, "retention_days": DELETED_RETENTION_DAYS}))
+    db.flush()
+
+
 def restore_account(db: Session, user: User, admin_id: int) -> None:
     from ..models import AuditLog
     if user.deleted_at is None or user.role == "deleted":
