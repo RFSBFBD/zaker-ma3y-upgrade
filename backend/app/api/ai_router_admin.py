@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api/admin/ai/router")
 
 # Every knob the router reads. Kept in one tuple so the settings endpoint cannot invent a key.
 KNOBS = ("ai_router_enabled", "ai_router_race_ms", "ai_router_retry_transient", "ai_router_max_parallel",
-         "ai_router_light_chars", "ai_router_heavy_chars")
+         "ai_router_light_chars", "ai_router_heavy_chars", "ai_router_max_inflight_per_key")
 
 
 def _day_start() -> datetime:
@@ -34,6 +34,7 @@ def _settings_view(db: Session) -> dict:
     return {"enabled": get_setting(db, "ai_router_enabled") == "1", "race_ms": int(get_num(db, "ai_router_race_ms")),
             "retry_transient": int(get_num(db, "ai_router_retry_transient")),
             "max_parallel": int(get_num(db, "ai_router_max_parallel")),
+            "max_inflight_per_key": int(get_num(db, "ai_router_max_inflight_per_key")),
             "light_chars": int(get_num(db, "ai_router_light_chars")),
             "heavy_chars": int(get_num(db, "ai_router_heavy_chars"))}
 
@@ -125,6 +126,7 @@ class SettingsBody(BaseModel):
     race_ms: int | None = Field(default=None, ge=0, le=120000)
     retry_transient: int | None = Field(default=None, ge=0, le=3)
     max_parallel: int | None = Field(default=None, ge=1, le=16)
+    max_inflight_per_key: int | None = Field(default=None, ge=0, le=64)
     light_chars: int | None = Field(default=None, ge=0, le=100000)
     heavy_chars: int | None = Field(default=None, ge=0, le=200000)
 
@@ -137,7 +139,7 @@ def save_settings(body: SettingsBody, db: Session = Depends(get_db), admin: User
         values["ai_router_enabled"] = "1" if body.enabled else "0"
     for field, key in (("race_ms", "ai_router_race_ms"), ("retry_transient", "ai_router_retry_transient"),
                        ("max_parallel", "ai_router_max_parallel"), ("light_chars", "ai_router_light_chars"),
-                       ("heavy_chars", "ai_router_heavy_chars")):
+                       ("heavy_chars", "ai_router_heavy_chars"), ("max_inflight_per_key", "ai_router_max_inflight_per_key")):
         v = getattr(body, field)
         if v is not None:
             values[key] = str(v)

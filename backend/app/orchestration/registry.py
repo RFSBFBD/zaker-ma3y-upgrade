@@ -296,5 +296,6 @@ def resolve(db: Session, task: str, env=None, user_id: int | None = None, diffic
                              retry_transient=int(get_num(db, "ai_router_retry_transient")),
                              max_parallel=int(get_num(db, "ai_router_max_parallel")),
                              light_chars=int(get_num(db, "ai_router_light_chars")),
-                             heavy_chars=int(get_num(db, "ai_router_heavy_chars")))
+                             heavy_chars=int(get_num(db, "ai_router_heavy_chars")),
+                             max_inflight_per_key=int(get_num(db, "ai_router_max_inflight_per_key")))
     return FallbackProvider(built[0], built[1] if len(built) > 1 else None, task, built[2:], skip)

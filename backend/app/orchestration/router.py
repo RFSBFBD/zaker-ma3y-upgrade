@@ -85,6 +85,8 @@ class Candidate:
     used_tokens: int = 0
     skipped: bool = False        # cooling down, or over a daily limit the admin set
     score: float = 0.0
+    inflight: int = 0            # requests this key is carrying right now (live, from the health board)
+    over_cap: bool = False       # carrying its cap of concurrent requests: it goes behind every key that is not
 
     def remaining(self) -> float:
         """The share of this key's daily allowance that is still unused (1.0 when the admin set no limit)."""
@@ -97,7 +99,7 @@ class Candidate:
 
 
 def order(candidates: list[Candidate], difficulty: str, board: health.Board | None = None, pinned: bool = True,
-          escalate: bool = True) -> list[Candidate]:
+          escalate: bool = True, inflight_cap: int = 0) -> list[Candidate]:
     """Who leads, and who comes next.
 
     A route the admin pinned by hand is a decision, not a hint: that key leads, and the router's job is to make the
@@ -109,6 +111,8 @@ def order(candidates: list[Candidate], difficulty: str, board: health.Board | No
     want_tier = lanes.tier_preference(difficulty)
     for c in candidates:
         c.score = board.score(c.label, c.weight, c.remaining(), tier_fit=bool(want_tier) and c.tier == want_tier)
+        c.inflight = int(board.snapshot(c.label).get("inflight", 0) or 0)
+        c.over_cap = bool(inflight_cap and c.inflight >= inflight_cap)
     if pinned:
         ordered = candidates[:1] + sorted(candidates[1:], key=lambda c: (-c.score, c.priority, c.row_id or 0))
     else:
@@ -122,6 +126,12 @@ def order(candidates: list[Candidate], difficulty: str, board: health.Board | No
             if paid:
                 leader = max(paid, key=lambda c: (c.score, -c.priority, -(c.row_id or 0)))
         ordered = [leader] + sorted([c for c in candidates if c is not leader], key=lambda c: (-c.score, c.priority, c.row_id or 0))
+    # A key already carrying its cap of concurrent requests goes behind every key that is not. The leader keeps its
+    # place (a pinned route is the admin's decision, and with one key there is nowhere else to go), so the cap orders
+    # the fallbacks instead of dropping requests.
+    if inflight_cap:
+        head, rest = ordered[:1], ordered[1:]
+        ordered = head + [c for c in rest if not c.over_cap] + [c for c in rest if c.over_cap]
     # A key that is cooling down or out of quota is not removed: when everything else fails it is still better to
     # try it than to tell the student nothing. It just goes last.
     return [c for c in ordered if not c.skipped] + [c for c in ordered if c.skipped]
@@ -208,7 +218,8 @@ class Router:
 
     def __init__(self, task: str, candidates: list[Candidate], *, skip: set[str] | None = None, difficulty: str | None = None,
                  user_id: int | None = None, race_ms: int = 0, retry_transient: int = 1, max_parallel: int = 4,
-                 light_chars: int = 2500, heavy_chars: int = 12000, pinned: bool = True, board: health.Board | None = None):
+                 light_chars: int = 2500, heavy_chars: int = 12000, pinned: bool = True, board: health.Board | None = None,
+                 max_inflight_per_key: int = 0):
         self.task = task
         self.lane = lanes.lane_of(task)
         self.difficulty = difficulty or lanes.STANDARD
@@ -220,11 +231,12 @@ class Router:
         self.heavy_chars = max(0, int(heavy_chars or 0))
         self.board = board or health.BOARD
         self.timeout = lanes.timeout_seconds(task)   # one hung key must not hold a waiting student for two minutes
+        self.inflight_cap = max(0, int(max_inflight_per_key or 0))
         for c in candidates:
             if skip and c.label in skip:
                 c.skipped = True
         self.pinned = pinned
-        self.candidates = order(candidates, self.difficulty, self.board, pinned)
+        self.candidates = order(candidates, self.difficulty, self.board, pinned, inflight_cap=self.inflight_cap)
         first = self.candidates[0] if self.candidates else None
         self.primary = first.provider if first else None
         self.name = getattr(self.primary, "name", "") if first else ""
@@ -238,7 +250,7 @@ class Router:
         d = lanes.difficulty_of(self.task, prompt, light_chars, heavy_chars, override)
         if d != self.difficulty:
             self.difficulty = d
-            self.candidates = order(self.candidates, d, self.board, self.pinned)
+            self.candidates = order(self.candidates, d, self.board, self.pinned, inflight_cap=self.inflight_cap)
         return self
 
     def may_race(self) -> bool:
@@ -248,7 +260,8 @@ class Router:
 
     def plan(self) -> list[dict]:
         """What the admin sees: the order this request would use, and why."""
-        return [{"provider": c.label, "tier": c.tier, "score": round(c.score, 3), "skipped": c.skipped} for c in self.candidates]
+        return [{"provider": c.label, "tier": c.tier, "score": round(c.score, 3), "skipped": c.skipped,
+                 "inflight": c.inflight, "over_cap": c.over_cap} for c in self.candidates]
 
     # ---- execution ------------------------------------------------------------------------------------------
     def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
