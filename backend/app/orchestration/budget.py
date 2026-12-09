@@ -107,8 +107,13 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
             _note_rejection(db, user, "daily_calls")
             return Reservation(False, reason="daily_calls")
     glob = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(LedgerEntry.created_at >= since, live)) or 0
-    g_cap = get_num(db, "daily_global_budget_usd")   # 0 = no cap
-    if g_cap and glob + est_cost > g_cap:
+    # 0 = no paid spending at all, not "no cap": a call that costs nothing (the free tier) still passes, a call that
+    # would cost money does not. A missing or unreadable setting reads as 0 - the narrowest reading, never the widest.
+    try:
+        g_cap = get_num(db, "daily_global_budget_usd")
+    except Exception:  # noqa: BLE001
+        g_cap = 0.0
+    if est_cost > 0 and glob + est_cost > g_cap + 1e-9:
         _note_rejection(db, user, "daily_global")
         return Reservation(False, reason="daily_global")
     g_req = int(get_num(db, "ai_daily_requests_global"))
@@ -127,8 +132,11 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
             return Reservation(False, reason="daily_tokens")
         mine = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(
             LedgerEntry.user_id == user.id, LedgerEntry.created_at >= since, live)) or 0
-        u_cap = get_num(db, "user_daily_budget_usd")   # 0 = no cap
-        if u_cap and mine + est_cost > u_cap:
+        try:
+            u_cap = get_num(db, "user_daily_budget_usd")   # 0 = no paid spending for this student; missing = 0
+        except Exception:  # noqa: BLE001
+            u_cap = 0.0
+        if est_cost > 0 and mine + est_cost > u_cap + 1e-9:
             _note_rejection(db, user, "daily_user")
             return Reservation(False, reason="daily_user")
         hour_cap = int(get_num(db, "ai_hourly_requests_per_student"))   # 0 = no cap

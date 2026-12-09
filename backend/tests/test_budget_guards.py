@@ -42,3 +42,21 @@ def test_a_refused_money_cap_is_recorded_for_the_admin(db):
         assert any((r.detail or {}).get("reason") == "daily_user" for r in rows)
     finally:
         s.close()
+
+
+def test_the_default_provider_is_the_free_tier():
+    from app.core.config import Settings
+    assert Settings.model_fields["ai_provider"].default == "cloudflare"
+
+
+def test_a_zero_cap_refuses_a_paid_estimate_and_lets_a_free_one_through(db):
+    from app.core.settings_store import set_setting
+    from app.orchestration import budget
+    u = make_user(db)
+    set_setting(db, "daily_global_budget_usd", "0")
+    set_setting(db, "user_daily_budget_usd", "10")
+    db.commit()
+    paid = budget.reserve(db, u, "question", 1, 0.001, "zero-cap-paid-unit")
+    assert not paid.ok and paid.reason == "daily_global"
+    free = budget.reserve(db, u, "question", 1, 0.0, "zero-cap-free-unit")
+    assert free.ok, "a call that costs no money must pass a 0 cap"

@@ -21,7 +21,7 @@ def test_per_recording_and_total_trial_caps(db):
 
 def test_idempotent_reservation_does_not_double_charge(db):
     u = make_user(db)
-    set_setting(db, "user_daily_budget_usd", "0")   # this test is about the idempotency key, not the money cap
+    set_setting(db, "user_daily_budget_usd", "10")   # this test is about the idempotency key, not the money cap
     db.commit()
     a = budget.reserve(db, u, "process", 0, 0.5, "same")
     b = budget.reserve(db, u, "process", 0, 0.5, "same")

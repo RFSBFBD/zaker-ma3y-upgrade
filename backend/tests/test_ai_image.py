@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 from app.api import library as lib
 from app.core import aiimage, secrets
-from app.models import AiProviderRow, LibraryItem
+from app.models import AiProviderRow, LedgerEntry, LibraryItem
 from conftest import make_user
 from test_library import login
 
@@ -45,6 +45,8 @@ def test_admin_draws_a_labelled_draft_with_a_daily_cap_and_students_cannot(db, m
         assert r.status_code == 201, r.text
         j = r.json()
         assert j["status"] == "draft" and j["ai_generated"] and j["license_name"] == "AI-generated, not medically accurate" and "not medically accurate" in j["attribution"]
+        led = db.scalars(select(LedgerEntry).where(LedgerEntry.kind == "image")).all()
+        assert led and all(e.cost_usd == 0.0 for e in led), "an image is booked like any other model call"
         assert c.post("/api/admin/library/ai-image", json=body, headers=h).status_code == 201
         assert c.post("/api/admin/library/ai-image", json=body, headers=h).status_code == 429            # daily cap
         assert c.post("/api/admin/library/ai-image", json={**body, "prompt": "x"}, headers=h).status_code == 422

@@ -28,7 +28,8 @@ class Settings(BaseSettings):
     # Provider key. Absent => the app reports "AI not connected" and never fabricates output.
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.1-flash-lite"
-    ai_provider: str = "gemini"            # "gemini" or "cloudflare"; nothing is called without a key
+    ai_provider: str = "cloudflare"        # "cloudflare" (free tier) or "gemini"; anything else is an explicit admin choice,
+                                           # never a default. Nothing is called without a key.
     cloudflare_api_token: str | None = None
     cloudflare_account_id: str | None = None
     cloudflare_model: str = "@cf/openai/gpt-oss-120b"
@@ -48,8 +49,8 @@ DEFAULT_SETTINGS: dict[str, str] = {
     # student are safety ceilings. They stop a loop or a runaway retry from draining the account (that happened on
     # 2026-12-09: the balance hit zero and every call surfaced as provider_error), and no real student reaches them.
     # 0 still means "no cap" for anyone who sets it back.
-    "daily_global_budget_usd": "2.0",
-    "user_daily_budget_usd": "0.10",
+    "daily_global_budget_usd": "2.0",          # 0 = no paid spending at all (free calls still pass). Missing or unreadable = 0.
+    "user_daily_budget_usd": "0.10",          # 0 = no paid spending for that student. Missing or unreadable = 0.
     "approval_cost_threshold_usd": "0.25",
     "max_llm_calls_per_run": "3",
     "max_steps_per_run": "12",

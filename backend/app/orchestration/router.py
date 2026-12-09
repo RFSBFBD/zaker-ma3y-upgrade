@@ -304,6 +304,9 @@ class Router:
                 return cand.provider.estimate_cost(tokens_in, tokens_out, audio)
             except Exception:  # noqa: BLE001
                 return 0.0
+        first = self.candidates[0] if self.candidates else None
+        if first is not None and first.free:
+            return 0.0   # nothing is spent on the free tier: a "0 = no paid spending" cap must not block it
         provider = self.primary
         try:
             return provider.estimate_cost(tokens_in, tokens_out, audio) if provider else 0.0

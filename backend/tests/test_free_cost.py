@@ -69,3 +69,18 @@ def test_a_paid_key_still_records_what_it_cost(db):
     assert run.cost_usd > 0.0
     log = db.execute(select(AiCallLog).where(AiCallLog.provider == "fake-tier2").order_by(AiCallLog.id.desc())).scalars().first()
     assert log is not None and log.cost_usd > 0.0
+
+
+def test_a_zero_cap_means_no_paid_spending_not_no_cap(db):
+    """0 used to read as "no cap", which is the widest reading of the safest-looking number. It is now the narrowest:
+    no paid call passes, and a call that costs nothing still does."""
+    from app.core.settings_store import set_setting
+    set_setting(db, "daily_global_budget_usd", "0")
+    set_setting(db, "user_daily_budget_usd", "0")
+    db.commit()
+    free_run, free_fake = _run(db, 1, "01280000083", "zero-cap-free")
+    assert free_run.status == "done", free_run.error          # free tier: nothing is spent, so a 0 cap cannot block it
+    assert free_fake.calls >= 1 and free_run.cost_usd == 0.0
+    paid_run, _ = _run(db, 2, "01280000084", "zero-cap-paid")
+    assert paid_run.status != "done", "a paid key must not answer while the money cap is 0"
+    assert paid_run.cost_usd == 0.0

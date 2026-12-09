@@ -8,3 +8,5 @@ __pycache__/
 data/
 .env
 *.egg-info/
+
+backend/tests/real_probe_*.py

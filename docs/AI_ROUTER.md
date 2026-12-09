@@ -147,3 +147,21 @@ database: switching this on is an environment change.
 (a paid key in `OPENROUTER_API_KEY`, or a `:free` model that stops being free), so both paths that could reach it -
 `registry.build_openrouter` and the env-key fallback in `get_provider()` - refuse unless an admin writes `1`.
 A missing setting or a failed read counts as closed. Turning it on is a deliberate admin write, not a default.
+
+## Money paths closed by default (2026-12-09)
+
+Four changes after an audit of every path that can spend:
+
+1. **`ai_provider` defaults to `cloudflare`** (the free tier). Any other provider is an explicit admin choice.
+2. **A money cap of `0` means "no paid spending", not "no cap".** A call whose estimate is zero (the free tier) still
+   passes; a call that would cost money does not. `Router.estimate_cost` returns 0 when the leading candidate is free,
+   so the free tier is never blocked by a 0 cap. Defaults stay `daily_global_budget_usd=2.0`,
+   `user_daily_budget_usd=0.10`; a missing or unreadable setting reads as `0` (the narrowest reading).
+3. **Illustrations are booked like any model call**: `/api/admin/library/ai-image` reserves a ledger entry before the
+   network call, releases it on failure and settles at zero money on success. They draw on the same Workers AI free
+   allowance as the students' questions, so they now show up in the day's usage instead of quietly eating it.
+4. **`ai_openrouter_enabled` defaults to `0`** - see the section above.
+
+Known gap, not fixed: the race (`ai_router_race_ms`) and the transient retry can make two calls for one question. Both
+are real calls, but the ledger records the one that served, so the *reported* cost of a paid key can be lower than what
+the vendor billed. It is under-reporting, not extra spending. Left as is on 2026-12-09.
