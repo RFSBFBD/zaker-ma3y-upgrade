@@ -164,3 +164,86 @@ A refused call is not a ledger row (the run rolls back), so the refusal is writt
 
 Tests: `tests/test_ai_daily_cap.py` (one counter across two different kinds, off by default, admins
 exempt, the admin counter).
+
+## 7. Who counts as the client address (2026-12-09)
+
+Measured on production, not assumed:
+
+- Render's socket peer is its own internal proxy (`10.25.115.217`, `10.25.238.241` in the app log),
+  for requests coming through Cloudflare and for direct requests to the public Render URL alike. A
+  Cloudflare-only `MSP_TRUSTED_PROXY_CIDRS` would therefore make the peer check false for every
+  request and `client_ip` would return that proxy address. `private` and `loopback` stay in the list.
+- On the live site the student's address never reaches the app: the Pages bridge sets
+  `x-forwarded-for` correctly, but Cloudflare rewrites `cf-connecting-ip` at Render's edge to the
+  worker's own egress address (`2a06:98c0:3600::103`). Two login attempts through
+  `nebras-9d6.pages.dev` both wrote `loginip:2a06:98c0:3600::103`, while a direct request to the
+  Render URL with a forged `X-Forwarded-For: 203.0.113.7` wrote `loginip:<the caller's real
+  address>`. So until this change every student of the site shared one IP key: `loginip` (30/600 s)
+  and `signup` (10/h) were one bucket for the whole platform, and one busy student could close the
+  login door on everybody.
+- A client-supplied `CF-Connecting-IP` is refused by Cloudflare at the edge (403), so that route was
+  already closed.
+
+The fix: the bridge proves it is the bridge and names the address itself.
+
+- API: new optional `MSP_PROXY_SECRET`. When it is set and `x-proxy-secret` matches
+  (constant-time compare), `x-client-ip` is the client address. When it is unset, or the header is
+  missing or wrong, the code takes exactly the path it took before (peer check, then
+  `cf-connecting-ip`, then the last `X-Forwarded-For` hop). A direct caller cannot use the header
+  because it cannot produce the secret.
+- Pages: `web/functions/api/[[path]].js` drops any browser-supplied `x-client-ip` / `x-proxy-secret`
+  and, when `PROXY_SECRET` is set, sends both from Cloudflare's own view of the student.
+- Deploy order does not matter. Secret on Render only: the bridge sends nothing, the old path runs.
+  Secret in Pages only: the API ignores the headers. Both together is when it starts working.
+- Rollback: remove `PROXY_SECRET` from Pages (or `MSP_PROXY_SECRET` from Render). The old behaviour
+  returns on the next request; no data is touched.
+- Verification after deploy: a login attempt through the live site must write
+  `loginip:<the student's real address>`; two different students must produce two different keys;
+  and a direct request to the Render URL with a forged `X-Forwarded-For` must still land on the
+  caller's own address.
+
+Tests: `tests/test_proxy_identity.py` (7 cases: the secret path, the unchanged fallbacks, a wrong
+secret, a broken claim, IPv6 normalisation, and a direct caller that cannot choose its key).
+
+## 8. Limits on the account, a lock on one account (2026-12-09)
+
+- `app/core/abuse.py` adds `limit_or_429(db, user, action, max, window)`: the sliding window is keyed
+  on the account id, so two students behind one address each keep their own budget. Used by upload
+  (20/h), ask (30/min, five call sites), quiz (20/min) and cards (20/min) in `app/api/student.py`.
+- A refused request is also a strike (`strike:{user_id}`, 5 tolerated per hour). The sixth locks that
+  one account: one row (`users.status = "locked"`) for one id, an `audit_log` row
+  `account_auto_locked`, and nothing else in the table is touched. Admins and deleted accounts are
+  never locked by this path, and an account that is already locked is left alone.
+- `/api/admin/overview` now returns `auto_locks_today: {total, user_ids}`, so the admin sees what the
+  rule did without reading the table.
+- The locked student sees the reason and the WhatsApp number to reach on every further attempt
+  (422 `{code: "locked", message}`), the same shape the app already used for a locked account, so no
+  client change is needed.
+- The lock only works when there is a number to send the student to. With `whatsapp_number` empty, an
+  account locked by this rule would be a dead end, so the strikes are still recorded, the admins get a
+  notification and an `audit_log` row `account_lock_pending`, and the account keeps working. The moment
+  the number is set, the next strike locks as usual. In production `whatsapp_number` is currently empty,
+  so the automatic lock is effectively off until the admin sets it.
+- Deliberately not struck: failed logins. Anyone who knows a student's number could then lock that
+  student out. Brute force stays capped by `login:{phone}` (8/600 s) and `loginip` (30/600 s), and
+  the account-keyed limits above are what the lock acts on.
+- Tests: `tests/test_account_lock.py` (6: only the offender is locked and the neighbour keeps
+  working, the key is the account not the address, five strikes then the sixth locks, no double lock,
+  an admin is never locked, the admin overview lists the one id).
+
+### 6.1 Defaults and the day boundary (2026-12-09)
+
+- `ai_daily_calls_per_student` now defaults to **40** instead of `0` (= off). Forty calls is a full day
+  of studying, and it stops one account from draining the credit. It is still a normal admin setting,
+  changeable per platform and overridable per student.
+- The day is **Cairo's**, not UTC's. `budget.day_start` and `budget.next_day_start` convert to
+  `Africa/Cairo` before cutting the day, so a student's quota comes back at his own midnight instead of
+  2 or 3 AM. `tzdata` is now a dependency so the slim image can resolve the zone; without it the code
+  falls back to UTC+2 rather than crashing.
+- Every daily window shares that boundary: the per-student call cap, the per-student request and token
+  caps, the global budget, the global request cap, and the admin's `today` counters in
+  `/api/admin/overview` (so the admin's numbers and the student's quota roll over together). The
+  `resets_at` the student sees is the next Cairo midnight.
+- Retries still consume the cap: a retried call really does cost money.
+- Tests: `tests/test_ai_daily_cap.py` (the 40 default, the Cairo boundary, a fresh day after Cairo
+  midnight) and `tests/test_ai_usage.py` (`resets_at` lands on 00:00 Cairo).

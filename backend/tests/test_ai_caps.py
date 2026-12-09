@@ -4,10 +4,20 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
+import pytest
+
+from app.core.settings_store import set_setting
 from app.models import AuditLog, LedgerEntry
 from app.orchestration import budget
 from conftest import make_user
 from test_library import login
+
+
+@pytest.fixture(autouse=True)
+def _daily_cap_off(db):
+    """The hourly rule is what these tests exercise; the daily cap (40 a day by default) would answer first."""
+    set_setting(db, "ai_daily_calls_per_student", "0")
+    db.commit()
 
 
 def _entries(db, user, n, minutes_ago: int = 0, kind: str = "question", source: str = "user") -> None:

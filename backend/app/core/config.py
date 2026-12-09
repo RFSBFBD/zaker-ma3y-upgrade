@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     ai_tier: str = "free"  # "free" | "paid": the free tier may be used by Google to improve products.
 
 
+# The largest request body Cloudflare will proxy. Production serves /api through a Cloudflare Pages Function
+# (web/functions/api/[[path]].js), so anything above this is refused at the edge with a Cloudflare error page
+# before it ever reaches FastAPI: the student sees a generic failure and no application error. Every upload
+# ceiling the app offers must stay at or below this number.
+EDGE_MAX_UPLOAD_MB = 100
+
+
 # Runtime-editable values (admin console). These are SUGGESTED defaults taken from the research File.
 DEFAULT_SETTINGS: dict[str, str] = {
     "trial_days": "3",
@@ -84,7 +91,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "ai_hourly_requests_per_student": "60",   # 0 = off. Per-account abuse cap: model calls in any rolling hour
     "ai_alert_share_pct": "80",                # alert the admin once an account reaches this share of the hourly cap
     "ai_alert_burst_per_min": "20",            # alert the admin when one account makes this many calls in a single minute
-    "ai_daily_calls_per_student": "0",         # 0 = off. ONE cap on every model call of the day, all kinds together
+    "ai_daily_calls_per_student": "40",        # ONE cap on every model call of the Cairo day, all kinds together. 0 = off
     "ai_daily_tokens_per_student": "0",
     "ai_off_summary": "0",
     "ai_off_explain": "0",
@@ -94,7 +101,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "ai_off_concept_map": "0",
     "ai_off_video": "0",
     "ai_off_admin": "0",
-    "max_upload_mb": "200",
+    "max_upload_mb": str(EDGE_MAX_UPLOAD_MB),  # the edge decides this ceiling, not taste: see EDGE_MAX_UPLOAD_MB
     "max_recording_min": "240",  # longest recording accepted (each 10 minutes is one free-tier AI request)
     "dup_similarity": "0.85",  # when the "looks like another lecture" note appears (0.3 to 1.0); it never blocks
     "default_quota_mb": "50",

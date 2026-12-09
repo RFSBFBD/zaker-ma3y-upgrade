@@ -6,10 +6,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..access.service import get_access
-from ..core.security import rate_limit
 from ..core.settings_store import get_num
 from ..lectures import service, storage
 from ..core.errorlog import FRIENDLY, SYSTEM_CODES, log_error
+from ..core import abuse
 from ..orchestration import budget as budget_caps
 from ..models import ChatMessage, Job, Lecture, Subject, Upload, User
 from ..orchestration import budget
@@ -172,9 +172,7 @@ def lectures(db: Session = Depends(get_db), user: User = Depends(current_user)) 
 @router.post("/lectures", status_code=201)
 async def upload(request: Request, subject_id: int = Form(...), title: str = Form(""), accept_loss: bool = Form(False),
                  file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
-    if not rate_limit(db, f"upload:{user.id}", 20, 3600):
-        db.commit()
-        raise HTTPException(429, "rate_limited")
+    abuse.limit_or_429(db, user, "upload", 20, 3600)
     # A file whose extension is not on the list is refused before anything is stored or recorded: sniffing alone classified
     # an .exe as "text" (no null bytes in the first 4 KB), so it was accepted and then failed later with a confusing reason.
     name = (file.filename or "").strip()
@@ -197,9 +195,7 @@ async def upload(request: Request, subject_id: int = Form(...), title: str = For
 @router.post("/lectures/images", status_code=201)
 async def upload_images(subject_id: int = Form(...), title: str = Form(""), accept_loss: bool = Form(False),
                         files: list[UploadFile] = File(...), db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
-    if not rate_limit(db, f"upload:{user.id}", 20, 3600):
-        db.commit()
-        raise HTTPException(429, "rate_limited")
+    abuse.limit_or_429(db, user, "upload", 20, 3600)
     if len(files) > service.MAX_IMAGES:
         raise HTTPException(422, {"code": "too_many_images", "message": ERROR_AR["too_many_images"]})
     limit = int(get_num(db, "max_upload_mb") * storage.MB)
@@ -255,9 +251,7 @@ def ask_external(lecture_id: int, body: AskBody, db: Session = Depends(get_db), 
     """Opt-in: the student asks for a general-knowledge answer after the lecture could not support one. Always labelled as external,
     never cited, never mixed with lecture answers. Costs one AI question."""
     from ..orchestration.agent import EXTERNAL_LABEL
-    if not rate_limit(db, f"ask:{user.id}", 30, 60):
-        db.commit()
-        raise HTTPException(429, "rate_limited")
+    abuse.limit_or_429(db, user, "ask", 30, 60)
     q = body.question.strip()
     if not 2 <= len(q) <= 600:
         raise HTTPException(422, "bad_question")
@@ -276,9 +270,7 @@ def ask_external(lecture_id: int, body: AskBody, db: Session = Depends(get_db), 
 
 @router.post("/lectures/{lecture_id}/ask")
 def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
-    if not rate_limit(db, f"ask:{user.id}", 30, 60):
-        db.commit()
-        raise HTTPException(429, "rate_limited")
+    abuse.limit_or_429(db, user, "ask", 30, 60)
     q = body.question.strip()
     if not 2 <= len(q) <= 600:
         raise HTTPException(422, "question_length")
@@ -466,9 +458,7 @@ def _public(q) -> dict:
 @router.post("/lectures/{lecture_id}/quiz")
 def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     from ..models import QuizItem
-    if not rate_limit(db, f"quiz:{user.id}", 20, 60):
-        db.commit()
-        raise HTTPException(429, "rate_limited")
+    abuse.limit_or_429(db, user, "quiz", 20, 60)
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
@@ -515,9 +505,7 @@ class CardsGenBody(BaseModel):
 @router.post("/lectures/{lecture_id}/flashcards/generate")
 def make_cards(lecture_id: int, body: CardsGenBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     """AI cards for one concept of a ready lecture. Counts as one AI question (trial cap, budget, limits). Abstains rather than invent."""
-    if not rate_limit(db, f"cards:{user.id}", 20, 60):
-        db.commit()
-        raise HTTPException(429, "rate_limited")
+    abuse.limit_or_429(db, user, "cards", 20, 60)
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
@@ -564,9 +552,7 @@ def clarify(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), u
     from the client. Effects: the closest concept is marked not-understood (self-rating), a simpler grounded
     re-explanation is asked through the normal answer path (cited, abstains if unsupported), and the client
     is told which concept to run the check question on."""
-    if not rate_limit(db, f"ask:{user.id}", 30, 60):
-        db.commit()
-        raise HTTPException(429, "rate_limited")
+    abuse.limit_or_429(db, user, "ask", 30, 60)
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status != "ready" or not lec.pack:
         raise HTTPException(404, "not_found")
@@ -601,9 +587,7 @@ def summary(lecture_id: int, body: SummaryBody, db: Session = Depends(get_db), u
     from ..learning.modes import DEPTHS, SUMMARY_MODES
     if body.mode not in SUMMARY_MODES or body.depth not in DEPTHS or (body.lang and not lang_mod.clean(body.lang)):
         raise HTTPException(422, "bad_summary_options")
-    if not rate_limit(db, f"ask:{user.id}", 30, 60):
-        db.commit()
-        raise HTTPException(429, "rate_limited")
+    abuse.limit_or_429(db, user, "ask", 30, 60)
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
@@ -639,9 +623,7 @@ def explain_section(lecture_id: int, body: ClarifyBody, db: Session = Depends(ge
     from ..learning import lang as lang_mod
     if not lang_mod.clean(body.lang):
         raise HTTPException(422, "unknown_language")
-    if not rate_limit(db, f"ask:{user.id}", 30, 60):
-        db.commit()
-        raise HTTPException(429, "rate_limited")
+    abuse.limit_or_429(db, user, "ask", 30, 60)
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status != "ready" or not lec.pack:
         raise HTTPException(404, "not_found")

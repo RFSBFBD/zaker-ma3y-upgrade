@@ -61,3 +61,37 @@ def test_admin_overview_shows_the_rejected_counter(db):
     ov = c.get("/api/admin/overview").json()
     assert ov["ai_cap_rejections_today"]["total"] >= 1
     assert ov["ai_cap_rejections_today"]["by_reason"].get("daily_calls", 0) >= 1
+
+
+def test_forty_calls_a_day_is_the_default(db):
+    """The cap ships on, not off: 40 calls a day is a full day of studying and stops one account draining the credit."""
+    from app.core.config import DEFAULT_SETTINGS
+    from app.core.settings_store import get_setting
+    assert DEFAULT_SETTINGS["ai_daily_calls_per_student"] == "40"
+    assert get_setting(db, "ai_daily_calls_per_student") == "40"
+
+
+def test_the_day_starts_at_cairo_midnight(db):
+    from datetime import datetime, timezone
+    from app.orchestration.budget import day_start, next_day_start
+    # 23:30 in Cairo still belongs to the day that began at 22:00 UTC (Cairo is UTC+2 in December)
+    assert day_start(datetime(2026, 12, 10, 21, 30, tzinfo=timezone.utc)) == datetime(2026, 12, 9, 22, 0, tzinfo=timezone.utc)
+    assert next_day_start(datetime(2026, 12, 10, 21, 30, tzinfo=timezone.utc)) == datetime(2026, 12, 10, 22, 0, tzinfo=timezone.utc)
+    # an hour later the student's day has rolled over
+    assert day_start(datetime(2026, 12, 10, 22, 30, tzinfo=timezone.utc)) == datetime(2026, 12, 10, 22, 0, tzinfo=timezone.utc)
+
+
+def test_a_call_after_cairo_midnight_starts_a_fresh_day(db):
+    from datetime import datetime, timezone
+    from app.models import LedgerEntry
+    set_setting(db, "ai_daily_calls_per_student", "2")
+    db.commit()
+    u = make_user(db)
+    for _ in range(2):        # two calls yesterday evening in Cairo, before 22:00 UTC
+        db.add(LedgerEntry(user_id=u.id, kind="question", status="done", cost_usd=0.0,
+                           created_at=datetime(2026, 12, 9, 20, 0, tzinfo=timezone.utc)))
+    db.commit()
+    late = budget.reserve(db, u, "question", 1, 0.0, "late", now=datetime(2026, 12, 9, 21, 0, tzinfo=timezone.utc))
+    assert not late.ok and late.reason == "daily_calls"
+    fresh = budget.reserve(db, u, "question", 1, 0.0, "fresh", now=datetime(2026, 12, 9, 22, 30, tzinfo=timezone.utc))
+    assert fresh.ok

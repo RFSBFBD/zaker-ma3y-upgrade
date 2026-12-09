@@ -160,3 +160,40 @@ def test_a_citation_marker_is_not_a_numeric_claim():
 def test_an_invented_number_is_still_flagged():
     src = "Heparin acts through antithrombin and works within minutes."
     assert xcheck.unanchored("الجرعة 5 مجم كل ساعة [1]", src, terms=False) == ["5"]
+
+
+MIXED_BODY = ("Warfarin inhibits vitamin K epoxide reductase, which reduces the synthesis of clotting factors II, VII, IX and X. "
+              "The target INR for most patients on warfarin is 2.5. Heparin acts through antithrombin and has a rapid effect, "
+              "so it is used when a fast effect is needed. Protamine sulfate reverses heparin. Monitoring: INR for warfarin and aPTT "
+              "for unfractionated heparin, and the platelet count is checked after heparin is started.")
+# The body paragraph is longer than the segment target, so the Arabic page header stays a segment of its own, as it did
+# in the production PDF behind run 156.
+MIXED = "## صفحة 1\n\n" + MIXED_BODY
+MIXED_Q = "What is the target INR for most patients on warfarin?"
+
+
+def run_mixed(db, replies, q=MIXED_Q, key="mix"):
+    u = make_user(db, phone=f"0109990{abs(hash(key)) % 10000:04d}"); lec = mk_lecture(db, u, MIXED)
+    p = FakeProvider(replies)
+    r = run_goal(db, p, u, "answer", key, lec.id, {"question": q, "intent": "explain", "lang": "en"})
+    return r, p
+
+
+def test_cited_header_segment_does_not_make_a_correct_answer_cross(db):
+    """A PDF page header is often Arabic ("## صفحة 1") while the body is English. Citing that header made the answer look
+    cross-language, and the judge was handed the header alone: a correct English answer abstained with
+    cross_language_not_verified. The judge must see the segments the model was given, header included."""
+    r, p = run_mixed(db, [ans("The target INR for most patients on warfarin is 2.5.", cites=(1,)), JUDGE_OK], key="m1")
+    assert r.status == "done" and p.calls == 2
+    assert "<answer id=" in p.prompts[1] and "Warfarin inhibits" in p.prompts[1]
+
+
+def test_mixed_script_document_still_abstains_when_the_judge_rejects(db):
+    r, p = run_mixed(db, [ans("The target INR for most patients on warfarin is 2.5.", cites=(1,)),
+                          json.dumps({"supported": False, "contradicted": True})], key="m2")
+    assert r.status == "abstained" and r.error == "cross_language_contradicted" and p.calls == 2  # the judge contradicted it
+
+
+def test_mixed_script_document_still_refuses_an_invented_number(db):
+    r, p = run_mixed(db, [ans("The target INR for most patients on warfarin is 3.5.", cites=(1,)), JUDGE_OK], key="m3")
+    assert r.status == "abstained" and r.error == "unanchored_claim" and p.calls == 1

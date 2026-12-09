@@ -19,6 +19,9 @@ services:
     dockerContext: ./backend
     dockerCommand: sh render-start.sh
     healthCheckPath: /api/health
+    # Kept on by decision (2026-12-09): the image is only built after the full backend suite passes in `api-image`,
+    # and `main` is gated by the deploy workflows, so an automatic deploy cannot ship an untested commit. A manual
+    # step here would add work for the owner without removing a real risk. See docs/DEPLOYMENT_GUIDE.md, "Deploy gate".
     autoDeploy: true
     envVars:
       - key: MSP_DATABASE_URL

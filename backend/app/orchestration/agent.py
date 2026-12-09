@@ -29,7 +29,7 @@ from ..models import AgentRun, AgentStep, AiCache, AuditLog, ChatMessage, Lectur
 from . import budget
 from .state_schema import validate_output
 from .provider import AiProvider, InsufficientCredit, ProviderError, QuotaExhausted, TransientProviderError
-from .study import (MAX_WINDOWS, StudyPack, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, parse_cards, parse_external, Segment, cache_key, estimate_tokens, numbered, parse_answer, answer_object, cites_ok, parse_pack, retrieve, is_broad, BROAD_K,
+from .study import (MAX_WINDOWS, expand, StudyPack, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, parse_cards, parse_external, Segment, cache_key, estimate_tokens, numbered, parse_answer, answer_object, cites_ok, parse_pack, retrieve, is_broad, BROAD_K,
                     segment_transcript, support_ratio, WEAK_BELOW)
 
 ABSTAIN_TEXT = "مش لاقي الإجابة دي في المحاضرة دي، فمش هخمّن. جرّب تسأل بصيغة تانية أو راجع مصدرك."
@@ -370,7 +370,7 @@ def t_retrieve(c: Ctx) -> dict[str, Any]:
                 hits = retrieve(c.segs, " ".join(terms), 5)
     if not hits:
         raise Abstain("nothing_retrieved")
-    return {"hits": [h.n for h in hits]}
+    return {"hits": [h.n for h in expand(hits, c.segs)]}
 
 
 @tool("generate_answer", "One model call that must answer only from the retrieved segments", kind="llm")
@@ -457,7 +457,15 @@ def t_verify_answer(c: Ctx) -> dict[str, Any]:
         return {"cross": True}
     ratio = support_ratio(ans["answer"], cited)
     if ratio < 0.05:
-        raise Abstain("no_lexical_support")
+        # A long correct answer that cites one short segment scores near zero on that segment alone. Before abstaining,
+        # measure against everything the model was given, and refuse outright if the answer carries a number the context
+        # does not have: a wider denominator must not let an invented figure through.
+        context = [by_n[n] for n in c.state.get("hits", []) if n in by_n] or cited
+        if xcheck.unanchored(ans["answer"], "\n".join(x.text for x in context), terms=False):
+            raise Abstain("unanchored_claim")
+        ratio = support_ratio(ans["answer"], context)
+        if ratio < 0.05:
+            raise Abstain("no_lexical_support")
     return {"support": round(ratio, 3)}
 
 @tool("verify_cross_language", "Judge call for answers whose language differs from the cited source; fails closed", kind="llm")
@@ -469,7 +477,12 @@ def t_verify_cross(c: Ctx) -> dict[str, Any]:
     from ..learning import xcheck
     ans = c.state["answer"]
     by_n = {s.n: s for s in c.segs}
-    body = numbered([by_n[n] for n in ans["cites"] if n in by_n])
+    # Judge against everything the model was given, not only the cited segments. A PDF page header is often Arabic
+    # ("## صفحة 1") while its body is English, so a citation that lands on the header makes the pair look cross-language
+    # and hands the judge a header with no claim in it: a correct English answer was abstained on that way. The number
+    # anchor in verify_answer already checks this same wider set, so the judge sees no segment the gate has not seen.
+    nums = list(dict.fromkeys([*c.state.get("hits", []), *ans["cites"]]))
+    body = numbered([by_n[n] for n in nums if n in by_n])
     prompt = xcheck.judge_prompt(ans["answer"], body)
     system, _ = policy_for(c.profile)
     est = c.provider.estimate_cost(estimate_tokens(body) + estimate_tokens(ans["answer"]) + PROMPT_OVERHEAD, 60)
