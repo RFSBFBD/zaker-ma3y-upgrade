@@ -219,6 +219,11 @@ secret, a broken claim, IPv6 normalisation, and a direct caller that cannot choo
 - The locked student sees the reason and the WhatsApp number to reach on every further attempt
   (422 `{code: "locked", message}`), the same shape the app already used for a locked account, so no
   client change is needed.
+- The lock only works when there is a number to send the student to. With `whatsapp_number` empty, an
+  account locked by this rule would be a dead end, so the strikes are still recorded, the admins get a
+  notification and an `audit_log` row `account_lock_pending`, and the account keeps working. The moment
+  the number is set, the next strike locks as usual. In production `whatsapp_number` is currently empty,
+  so the automatic lock is effectively off until the admin sets it.
 - Deliberately not struck: failed logins. Anyone who knows a student's number could then lock that
   student out. Brute force stays capped by `login:{phone}` (8/600 s) and `loginip` (30/600 s), and
   the account-keyed limits above are what the lock acts on.

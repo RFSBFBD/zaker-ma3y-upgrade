@@ -63,6 +63,8 @@ def test_the_limit_key_is_the_account_not_the_address(db):
 
 
 def test_five_strikes_are_tolerated_and_the_sixth_locks(db):
+    set_setting(db, "whatsapp_number", WHATSAPP)
+    db.commit()
     u = make_user(db, phone="01055555555")
     for _ in range(abuse.STRIKE_LIMIT):
         assert abuse.strike(db, u.id, "ask") is False
@@ -74,6 +76,8 @@ def test_five_strikes_are_tolerated_and_the_sixth_locks(db):
 
 
 def test_a_locked_account_is_not_locked_twice(db):
+    set_setting(db, "whatsapp_number", WHATSAPP)
+    db.commit()
     u = make_user(db, phone="01066666666")
     for _ in range(abuse.STRIKE_LIMIT + 1):
         abuse.strike(db, u.id, "ask")
@@ -84,6 +88,8 @@ def test_a_locked_account_is_not_locked_twice(db):
 
 
 def test_an_admin_is_never_locked_by_the_abuse_rule(db):
+    set_setting(db, "whatsapp_number", WHATSAPP)
+    db.commit()
     a = make_user(db, phone="01077777777", role="admin")
     for _ in range(abuse.STRIKE_LIMIT + 2):
         assert abuse.strike(db, a.id, "ask") is False
@@ -103,3 +109,33 @@ def test_admin_overview_lists_the_accounts_it_locked(db):
     body = c.get("/api/admin/overview", headers=h).json()
     assert body["auto_locks_today"]["total"] == 1
     assert body["auto_locks_today"]["user_ids"] == [u.id]
+
+
+def test_without_a_whatsapp_number_the_account_is_not_locked(db):
+    """A lock with no number to call is a dead end, so the strikes are recorded and the admin is told instead."""
+    from app.models import Notification
+    admin = make_user(db, phone="01111111111", role="admin")
+    u = make_user(db, phone="01122222222")
+    for _ in range(abuse.STRIKE_LIMIT + 3):
+        assert abuse.strike(db, u.id, "ask") is False
+        db.commit()
+    db.expire_all()
+    assert db.get(User, u.id).status != "locked"
+    assert db.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.action == "account_auto_locked")) == 0
+    pending = list(db.scalars(select(AuditLog).where(AuditLog.action == "account_lock_pending")))
+    assert len(pending) == 1 and pending[0].detail["user_id"] == u.id
+    notes = list(db.scalars(select(Notification).where(Notification.user_id == admin.id)))
+    assert len(notes) == 1 and str(u.id) in notes[0].text
+
+
+def test_the_lock_starts_working_once_the_number_is_set(db):
+    u = make_user(db, phone="01133333333")
+    for _ in range(abuse.STRIKE_LIMIT + 1):
+        abuse.strike(db, u.id, "ask")
+        db.commit()
+    assert db.get(User, u.id).status != "locked"          # no number yet: no lock
+    set_setting(db, "whatsapp_number", WHATSAPP)
+    db.commit()
+    assert abuse.strike(db, u.id, "ask") is True          # the next strike locks it now that a number exists
+    db.commit()
+    assert db.get(User, u.id).status == "locked"
