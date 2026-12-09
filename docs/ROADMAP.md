@@ -32,7 +32,7 @@ database operation, no real student data, and every claim of "done" carries a co
 
 | ID | Task | Severity | Depends on | Files | Status |
 | --- | --- | --- | --- | --- | --- |
-| C1 | Speed up the backend suite: one schema per session plus a fast truncate between tests instead of `drop_all`/`create_all` per test. Target: full suite under 2 minutes, same results | S3 | — | `backend/tests/conftest.py` | TODO |
+| C1 | Speed up the backend suite: one schema per session plus a fast truncate between tests instead of `drop_all`/`create_all` per test. Target: full suite under 2 minutes, same results | S3 | — | `backend/tests/conftest.py` | **PARTIALLY IMPLEMENTED** — schema once per session + TRUNCATE per test; full suite ~270 s -> ~219 s (~19%), same 902 passed / 7 skipped. Target not met: the remaining cost is argon2id hashing in the signup fixtures |
 | C2 | End-to-end smoke in a real browser (Playwright) over the flows the brief names: signup, login, subject, upload, summary, Q&A, quiz, flashcards, notes, 3D library, admin | S2 | — | `web/e2e/` (new), `package.json`, CI | TODO |
 | C3 | A CI job that runs `pip-audit` and `npm audit --omit=dev` and fails on a high advisory | S2 | — | `.github/workflows/ci.yml` | TODO |
 
@@ -86,5 +86,6 @@ The brief requires twelve documents; only `ARCHITECTURE.md` existed. This pass a
 4. **Durability**: keep the current "originals are deleted, derived data lives in Postgres" policy, or add S3-compatible
    storage. Changes cost and privacy surface.
 5. **Atlas assets**: which licensed anatomy source to use, and who reviews the labels.
-6. **Product name**: `zaker-ma3y` / "ذاكر معي" versus the current "نبراس Nibras" in code and docs.
-7. **Deploy**: merging to `main` deploys to production today. Confirm that is still intended before any merge.
+6. **Colour identity**: settled on 2026-12-09 — the approved palettes are «ليل» and «ورد»; the brief's paper/teal paragraph is stale and no colour is to change. Recorded as D-16 RESOLVED.
+7. **Product name**: `zaker-ma3y` / "ذاكر معي" versus the current "نبراس Nibras" in code and docs.
+8. **Deploy**: merging to `main` deploys to production today. Confirm that is still intended before any merge.

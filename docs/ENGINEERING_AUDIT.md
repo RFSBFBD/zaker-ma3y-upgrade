@@ -120,7 +120,7 @@ Severity: **S1** data loss or security, **S2** broken or misleading behaviour, *
 | D-12 | Test suite speed: the `db` fixture drops and recreates the whole schema for **every** test (`Base.metadata.drop_all` + `create_all`), which is most of the 6.5-minute serial run | `backend/tests/conftest.py` | **OPEN** |
 | D-13 | Migration numbering has a hole (no `0035`), and three revisions were merged in parallel (`0036`, `0037`, `0038`), so the head order depends on `down_revision` links rather than filenames. It is consistent today (the Alembic test proves it) but the next merge can collide | `backend/migrations/versions/` | **OPEN** — documented, not changed |
 | D-14 | Naming drift: the repository, the README title and the product name disagree (`zaker-ma3y-upgrade` / "نبراس Nibras" / "ذاكر معي Zaker Ma3y"), and runtime keys are all `MSP_*` | repo-wide | **OPEN** — a rename is a product decision, not an engineering one |
-| D-16 | **The default visual identity is not the one the brief specifies.** `web/src/styles.css` makes the base palette «ورد» (paper `#FBF3EC`, `--teal:#8E3A5D` plum), and `web/src/app/i18n.ts:14` hardcodes `palette = signal<Palette>('rose')`, so rose is what every student sees first. The brief requires paper `#f7f2e8`, card `#fffdf8`, border `#e3dac7`, teal `#0e7c73`, dark teal `#0a5c55`, coral `#c4411a`, amber `#f0a61f`, and forbids purple as the default identity. Only two palettes exist (`rose`, `night`); there is no teal palette to select. Verified in a headless browser: the primary button renders plum `#B23A6B`-family, not teal | `web/src/styles.css`, `web/src/app/i18n.ts`, `web/src/app/app.ts` | **OPEN — needs a decision** (see ROADMAP "Decisions") |
+| D-16 | ~~The default visual identity is not the one the brief specifies~~ — **RESOLVED, not a defect.** The base palette is «ورد» (rose/berry) and `web/src/app/i18n.ts:14` defaults to `palette = 'rose'`; a teal palette does not exist. The brief's colour list (paper `#f7f2e8`, teal `#0e7c73`, ...) describes an older or different project. محمد approved two identities on 2026-12-07: «ليل» (navy + amber) and «ورد» (berry + rose), each with a light and a dark mode, a switcher next to the day/night switch, remembered per visitor; his reaction to both palettes was approval. **Nothing is to be changed in colour.** Verified in a headless browser: the primary button renders in the rose family, as designed | `web/src/styles.css`, `web/src/app/i18n.ts` | **RESOLVED** (owner decision 2026-12-07, confirmed 2026-12-09) |
 | D-15 | Two ways to serve the frontend (nginx in Docker, Pages Function in production) with different upload limits and different header sets | `web/nginx.conf`, `web/functions/api/[[path]].js` | **ACCEPTED**, must be documented once |
 
 ---
@@ -253,6 +253,13 @@ Also live per the coordinator: atlas data, concept extraction, notes, AI router,
 Order of work, dependencies and the current state of each item: `docs/IMPLEMENTATION_STATUS.md` and `docs/ROADMAP.md`.
 
 ---
+
+### Note on the brief's colour list
+
+Section 5.2 of the master brief names a paper/teal palette (`#f7f2e8` / `#0e7c73` / `#c4411a` / `#f0a61f`) and forbids
+purple as a default identity. That text does not describe this codebase and is not the approved identity: the approved
+design is the two-palette system above. Anyone reading the brief later should treat the colour paragraph as stale rather
+than as a requirement, and ask محمد before repainting anything.
 
 ## 12. What this audit does not claim
 

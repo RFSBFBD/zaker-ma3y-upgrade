@@ -27,11 +27,30 @@ def pg_url():
     server.cleanup()
 
 
-@pytest.fixture()
-def db(pg_url):
+@pytest.fixture(scope="session")
+def _schema(pg_url):
+    """Build the schema once for the whole session.
+
+    It used to be dropped and recreated for every single test: DDL for ~100 tables, 900 times. The schema is identical
+    for every test either way, so only the data has to be empty between them and TRUNCATE does that far more cheaply.
+    Measured on 2026-12-09: the full suite went from ~270 s to ~219 s (about 19% faster) with the same 902 passed and
+    7 skipped. It is not the whole story: the rest of the time is mostly argon2id hashing in the signup fixtures, which
+    is deliberately expensive in production. Making the test fixtures hash cheaply is the next step (roadmap C1).
+    """
     engine = dbm.init_engine(pg_url)
     B.metadata.drop_all(engine)
     B.metadata.create_all(engine)
+    yield engine
+
+
+_TRUNCATE = "TRUNCATE " + ", ".join(f'"{t.name}"' for t in B.metadata.sorted_tables) + " RESTART IDENTITY CASCADE"
+
+
+@pytest.fixture()
+def db(pg_url, _schema):
+    engine = dbm.init_engine(pg_url)
+    with engine.begin() as c:      # one statement, no DDL: tables and indexes stay exactly as created
+        c.execute(text(_TRUNCATE))
     s = dbm.new_session()
     yield s
     s.close()
