@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ..core import secrets
 from ..core.config import DEFAULT_SETTINGS
 from ..models import AiProviderRow, AiRoute
-from . import router, tiers
+from . import health, router, tiers
 from .provider import (AiProvider, ClaudeProvider, CloudflareProvider, GeminiProvider, OpenAICompatProvider, OpenRouterProvider,
                        GenResult, ProviderError, TransientProviderError, get_provider, openrouter_key, openrouter_models_from_env)
 
@@ -297,5 +297,6 @@ def resolve(db: Session, task: str, env=None, user_id: int | None = None, diffic
                              max_parallel=int(get_num(db, "ai_router_max_parallel")),
                              light_chars=int(get_num(db, "ai_router_light_chars")),
                              heavy_chars=int(get_num(db, "ai_router_heavy_chars")),
-                             max_inflight_per_key=int(get_num(db, "ai_router_max_inflight_per_key")))
+                             max_inflight_per_key=int(get_num(db, "ai_router_max_inflight_per_key")),
+                             priors=health.db_snapshot(db))
     return FallbackProvider(built[0], built[1] if len(built) > 1 else None, task, built[2:], skip)

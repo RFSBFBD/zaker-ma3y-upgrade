@@ -42,6 +42,7 @@ class Board:
     def reset(self) -> None:
         with self._lock:
             self._keys.clear()
+        reset_db_cache()
 
     def _get(self, label: str) -> KeyStat:
         k = self._keys.get(label)
@@ -84,13 +85,24 @@ class Board:
                     "last_error": k.last_error, "streak": k.streak,
                     "success_rate": round(100 * k.ok / k.samples, 1) if k.samples else None}
 
-    def score(self, label: str, weight: int = 100, remaining: float = 1.0, tier_fit: bool = False) -> float:
-        """Higher is better. Never raises: an unknown label is simply an unknown key."""
+    def score(self, label: str, weight: int = 100, remaining: float = 1.0, tier_fit: bool = False,
+              prior: dict | None = None) -> float:
+        """Higher is better. Never raises: an unknown label is simply an unknown key.
+
+        ``prior`` is this key's recent record as the database sees it (db_snapshot). It is used only when this process has
+        no samples of its own: a key the worker already found dead must not look brand new to the API process."""
         try:
             with self._lock:
                 k = self._keys.get(label)
                 if k is None or k.samples == 0:
-                    base = UNKNOWN_BONUS
+                    if prior and (int(prior.get("ok", 0)) + int(prior.get("fail", 0))) >= 2:
+                        success = int(prior["ok"]) / max(1, int(prior["ok"]) + int(prior["fail"]))
+                        base = 0.25 + 0.75 * success
+                        base *= 2.0 / (2.0 + float(prior.get("avg_ms") or 0) / 1000.0)
+                        if success < 0.5:
+                            base *= FAIL_STREAK_PENALTY
+                    else:
+                        base = UNKNOWN_BONUS
                     inflight = k.inflight if k else 0
                 else:
                     success = k.ok / max(1, k.ok + k.fail)
@@ -110,3 +122,41 @@ class Board:
 
 
 BOARD = Board()
+
+# ---- the shared view: what the database says about each key's last quarter of an hour ----
+# The board above is fast but private to one process: the API and the worker each keep their own, and a second instance
+# would keep a third, so a key one of them found dead looks brand new to the others. ai_call_log is written by every
+# attempt in every process, so it is the shared truth. One aggregate query per window, cached for a minute, is cheaper
+# than Redis and needs no new infrastructure; the index is ix_ai_call_log_provider_name_created.
+DB_WINDOW_MIN = 15
+DB_TTL_S = 45.0
+_DB_SNAP: dict = {"at": 0.0, "window": 0, "data": {}}
+
+
+def reset_db_cache() -> None:
+    _DB_SNAP.update({"at": 0.0, "window": 0, "data": {}})
+
+
+def db_snapshot(db, window_min: int = DB_WINDOW_MIN, ttl: float = DB_TTL_S, now: float | None = None) -> dict[str, dict]:
+    """Per key: calls, ok, fail, average ms and success rate over the last ``window_min`` minutes, from ai_call_log.
+
+    Cached per process for ``ttl`` seconds. Never raises: when the database cannot answer, the last known view is
+    returned (an empty one at worst) and routing keeps working on the in-process board."""
+    import time as _t
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    now = _t.time() if now is None else now
+    if _DB_SNAP["data"] and int(_DB_SNAP["window"]) == window_min and now - float(_DB_SNAP["at"]) < ttl:
+        return _DB_SNAP["data"]
+    try:
+        from sqlalchemy import func, select
+        from ..models import AiCallLog
+        since = _dt.now(_tz.utc) - _td(minutes=window_min)
+        rows = db.execute(select(AiCallLog.provider, func.count(), func.count().filter(AiCallLog.ok.is_(True)),
+                                 func.coalesce(func.avg(AiCallLog.ms), 0))
+                          .where(AiCallLog.created_at >= since).group_by(AiCallLog.provider)).all()
+        data = {name: {"calls": int(n), "ok": int(ok), "fail": int(n) - int(ok), "avg_ms": int(avg or 0),
+                       "success_rate": round(100 * int(ok) / max(1, int(n)), 1)} for name, n, ok, avg in rows}
+    except Exception:  # noqa: BLE001 - health must never break a request
+        return dict(_DB_SNAP["data"] or {})
+    _DB_SNAP.update({"at": now, "window": window_min, "data": data})
+    return data

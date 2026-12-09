@@ -66,12 +66,14 @@ def _per_key(db: Session) -> dict[str, dict]:
 
 def _keys(db: Session) -> list[dict]:
     usage = _per_key(db)
+    shared = health.db_snapshot(db)     # what every process sees (ai_call_log, last 15 minutes), not just this one
     now = datetime.now(timezone.utc)
     out = []
     for p in db.scalars(select(AiProviderRow).order_by(AiProviderRow.priority, AiProviderRow.id)):
         label = p.name[:30]
         u = usage.get(label, {})
         live = health.BOARD.snapshot(label)
+        live_shared = shared.get(label, {})
         tier = tiers.tier_of(p)
         pct_r = round(100 * u.get("requests_today", 0) / p.daily_requests) if p.daily_requests else None
         pct_t = round(100 * u.get("tokens_today", 0) / p.daily_tokens) if p.daily_tokens else None
@@ -83,7 +85,7 @@ def _keys(db: Session) -> list[dict]:
                     "enabled": p.enabled, "weight": p.weight, "priority": p.priority, "status": status,
                     "cooldown_until": p.cooldown_until.isoformat() if cooling and p.cooldown_until else None,
                     "daily_requests": p.daily_requests, "daily_tokens": p.daily_tokens,
-                    "percent_used": worst, "live": live, **{k: v for k, v in u.items()}})
+                    "percent_used": worst, "live": live, "live_shared_15m": live_shared, **{k: v for k, v in u.items()}})
     return out
 
 

@@ -99,7 +99,7 @@ class Candidate:
 
 
 def order(candidates: list[Candidate], difficulty: str, board: health.Board | None = None, pinned: bool = True,
-          escalate: bool = True, inflight_cap: int = 0) -> list[Candidate]:
+          escalate: bool = True, inflight_cap: int = 0, priors: dict[str, dict] | None = None) -> list[Candidate]:
     """Who leads, and who comes next.
 
     A route the admin pinned by hand is a decision, not a hint: that key leads, and the router's job is to make the
@@ -109,8 +109,10 @@ def order(candidates: list[Candidate], difficulty: str, board: health.Board | No
     """
     board = board or health.BOARD
     want_tier = lanes.tier_preference(difficulty)
+    priors = priors or {}
     for c in candidates:
-        c.score = board.score(c.label, c.weight, c.remaining(), tier_fit=bool(want_tier) and c.tier == want_tier)
+        c.score = board.score(c.label, c.weight, c.remaining(), tier_fit=bool(want_tier) and c.tier == want_tier,
+                              prior=priors.get(c.label))
         c.inflight = int(board.snapshot(c.label).get("inflight", 0) or 0)
         c.over_cap = bool(inflight_cap and c.inflight >= inflight_cap)
     if pinned:
@@ -219,7 +221,7 @@ class Router:
     def __init__(self, task: str, candidates: list[Candidate], *, skip: set[str] | None = None, difficulty: str | None = None,
                  user_id: int | None = None, race_ms: int = 0, retry_transient: int = 1, max_parallel: int = 4,
                  light_chars: int = 2500, heavy_chars: int = 12000, pinned: bool = True, board: health.Board | None = None,
-                 max_inflight_per_key: int = 0):
+                 max_inflight_per_key: int = 0, priors: dict[str, dict] | None = None):
         self.task = task
         self.lane = lanes.lane_of(task)
         self.difficulty = difficulty or lanes.STANDARD
@@ -232,11 +234,13 @@ class Router:
         self.board = board or health.BOARD
         self.timeout = lanes.timeout_seconds(task)   # one hung key must not hold a waiting student for two minutes
         self.inflight_cap = max(0, int(max_inflight_per_key or 0))
+        self.priors = priors or {}   # the database's view of each key, for a process that has no samples of its own
         for c in candidates:
             if skip and c.label in skip:
                 c.skipped = True
         self.pinned = pinned
-        self.candidates = order(candidates, self.difficulty, self.board, pinned, inflight_cap=self.inflight_cap)
+        self.candidates = order(candidates, self.difficulty, self.board, pinned, inflight_cap=self.inflight_cap,
+                                priors=self.priors)
         first = self.candidates[0] if self.candidates else None
         self.primary = first.provider if first else None
         self.name = getattr(self.primary, "name", "") if first else ""
@@ -250,7 +254,8 @@ class Router:
         d = lanes.difficulty_of(self.task, prompt, light_chars, heavy_chars, override)
         if d != self.difficulty:
             self.difficulty = d
-            self.candidates = order(self.candidates, d, self.board, self.pinned, inflight_cap=self.inflight_cap)
+            self.candidates = order(self.candidates, d, self.board, self.pinned, inflight_cap=self.inflight_cap,
+                                    priors=self.priors)
         return self
 
     def may_race(self) -> bool:

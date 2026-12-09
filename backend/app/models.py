@@ -377,6 +377,7 @@ class AiCallLog(Base):
     a retry on the same key are both visible: the admin's numbers are the tokens that were really spent."""
     __tablename__ = "ai_call_log"
     __table_args__ = (Index("ix_ai_call_log_provider_created", "provider_id", "created_at"),
+                      Index("ix_ai_call_log_provider_name_created", "provider", "created_at"),
                       Index("ix_ai_call_log_user_created", "user_id", "created_at"))
     id: Mapped[int] = mapped_column(primary_key=True)
     task: Mapped[str] = mapped_column(String(30), default="")
