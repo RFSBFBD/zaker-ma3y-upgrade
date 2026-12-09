@@ -118,7 +118,7 @@ def test_a_key_that_fails_is_cooled_down_and_the_next_one_answers(db, monkeypatc
 
 def test_a_silent_key_is_raced_and_the_first_good_answer_is_returned(db, monkeypatch):
     seen: list[str] = []
-    monkeypatch.setattr(registry, "client_factory", _world({}, seen, delay={"slow.example": 1.5}))
+    monkeypatch.setattr(registry, "client_factory", _world({}, seen, delay={"slow.example": 5.0}))
     ac, ah, ids, uid = _setup(db, monkeypatch, "01277771003", [
         ("slow-k", "openai_compat", {"base_url": "https://slow.example", "model": "m"}),
         ("fast-k", "openai_compat", {"base_url": "https://fast.example", "model": "m"}),
@@ -131,12 +131,20 @@ def test_a_silent_key_is_raced_and_the_first_good_answer_is_returned(db, monkeyp
     r = p.generate("s", "سؤال")
     took = time.monotonic() - t0
     assert r.text == "OK" and p.used == "fast-k"
-    assert took < 1.2, took                                    # the student does not wait for the slow key
+    # The student must not wait for the slow key. The margin is deliberately huge (the race fires at 300ms, the slow key
+    # takes 5s): a loaded machine can stretch the race by a second without turning this into a flaky test, which is what
+    # a 1.2s limit against a 1.5s fake did. The structural assertions below are the real proof.
+    assert took < 4.0, took
     assert set(seen) == {"slow.example", "fast.example"}       # both keys got the same prompt
     stats = router_mod.race_stats()
     assert stats["started"] == 1 and stats["second_won"] == 1
-    time.sleep(1.4)                                            # the losing call still finishes and is still counted
+    # The losing call still finishes and is still counted: wait for its row instead of guessing a sleep. A fixed sleep
+    # tuned to the fake's delay is the other half of what made this test flaky under load.
+    deadline = time.monotonic() + 15.0
     rows = _logs(db)
+    while {r.provider for r in rows} != {"slow-k", "fast-k"} and time.monotonic() < deadline:
+        time.sleep(0.05)
+        rows = _logs(db)
     assert {r.provider for r in rows} == {"slow-k", "fast-k"} and all(r.raced for r in rows)
 
 
