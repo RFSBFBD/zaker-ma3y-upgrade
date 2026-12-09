@@ -69,7 +69,7 @@ The brief requires twelve documents; only `ARCHITECTURE.md` existed. This pass a
 | F6 | `docs/TESTING_GUIDE.md` | TODO |
 | F7 | `docs/DEPLOYMENT_GUIDE.md` | **VERIFIED** (this pass) |
 | F8 | `docs/DATABASE_SCHEMA.md` | **VERIFIED** (this pass) |
-| F9 | `docs/STORAGE_ARCHITECTURE.md` | TODO (A3) |
+| F9 | `docs/STORAGE_ARCHITECTURE.md` | **VERIFIED** (this pass; the `Storage` interface itself is still A3) |
 | F10 | `docs/AI_SYSTEM.md` | TODO (D1) |
 | F11 | `docs/UNIVERSAL_ANATOMY_ATLAS.md` | TODO (E1) |
 | F12 | `docs/PRODUCTION_READINESS.md` | TODO (A4) |
