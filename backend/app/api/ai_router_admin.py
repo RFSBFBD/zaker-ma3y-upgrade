@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api/admin/ai/router")
 
 # Every knob the router reads. Kept in one tuple so the settings endpoint cannot invent a key.
 KNOBS = ("ai_router_enabled", "ai_router_race_ms", "ai_router_retry_transient", "ai_router_max_parallel",
-         "ai_router_light_chars", "ai_router_heavy_chars")
+         "ai_router_light_chars", "ai_router_heavy_chars", "ai_router_max_inflight_per_key", "ai_free_scope")
 
 
 def _day_start() -> datetime:
@@ -34,8 +34,11 @@ def _settings_view(db: Session) -> dict:
     return {"enabled": get_setting(db, "ai_router_enabled") == "1", "race_ms": int(get_num(db, "ai_router_race_ms")),
             "retry_transient": int(get_num(db, "ai_router_retry_transient")),
             "max_parallel": int(get_num(db, "ai_router_max_parallel")),
+            "max_inflight_per_key": int(get_num(db, "ai_router_max_inflight_per_key")),
             "light_chars": int(get_num(db, "ai_router_light_chars")),
-            "heavy_chars": int(get_num(db, "ai_router_heavy_chars"))}
+            "heavy_chars": int(get_num(db, "ai_router_heavy_chars")),
+            # who may see a free tier: off | general_only | all (the owner's rule is general_only)
+            "free_scope": tiers.free_scope(db), "free_scopes": list(tiers.SCOPES)}
 
 
 def _per_key(db: Session) -> dict[str, dict]:
@@ -65,12 +68,14 @@ def _per_key(db: Session) -> dict[str, dict]:
 
 def _keys(db: Session) -> list[dict]:
     usage = _per_key(db)
+    shared = health.db_snapshot(db)     # what every process sees (ai_call_log, last 15 minutes), not just this one
     now = datetime.now(timezone.utc)
     out = []
     for p in db.scalars(select(AiProviderRow).order_by(AiProviderRow.priority, AiProviderRow.id)):
         label = p.name[:30]
         u = usage.get(label, {})
         live = health.BOARD.snapshot(label)
+        live_shared = shared.get(label, {})
         tier = tiers.tier_of(p)
         pct_r = round(100 * u.get("requests_today", 0) / p.daily_requests) if p.daily_requests else None
         pct_t = round(100 * u.get("tokens_today", 0) / p.daily_tokens) if p.daily_tokens else None
@@ -82,7 +87,7 @@ def _keys(db: Session) -> list[dict]:
                     "enabled": p.enabled, "weight": p.weight, "priority": p.priority, "status": status,
                     "cooldown_until": p.cooldown_until.isoformat() if cooling and p.cooldown_until else None,
                     "daily_requests": p.daily_requests, "daily_tokens": p.daily_tokens,
-                    "percent_used": worst, "live": live, **{k: v for k, v in u.items()}})
+                    "percent_used": worst, "live": live, "live_shared_15m": live_shared, **{k: v for k, v in u.items()}})
     return out
 
 
@@ -125,6 +130,8 @@ class SettingsBody(BaseModel):
     race_ms: int | None = Field(default=None, ge=0, le=120000)
     retry_transient: int | None = Field(default=None, ge=0, le=3)
     max_parallel: int | None = Field(default=None, ge=1, le=16)
+    max_inflight_per_key: int | None = Field(default=None, ge=0, le=64)
+    free_scope: str | None = None
     light_chars: int | None = Field(default=None, ge=0, le=100000)
     heavy_chars: int | None = Field(default=None, ge=0, le=200000)
 
@@ -137,10 +144,14 @@ def save_settings(body: SettingsBody, db: Session = Depends(get_db), admin: User
         values["ai_router_enabled"] = "1" if body.enabled else "0"
     for field, key in (("race_ms", "ai_router_race_ms"), ("retry_transient", "ai_router_retry_transient"),
                        ("max_parallel", "ai_router_max_parallel"), ("light_chars", "ai_router_light_chars"),
-                       ("heavy_chars", "ai_router_heavy_chars")):
+                       ("heavy_chars", "ai_router_heavy_chars"), ("max_inflight_per_key", "ai_router_max_inflight_per_key")):
         v = getattr(body, field)
         if v is not None:
             values[key] = str(v)
+    if body.free_scope is not None:
+        if body.free_scope not in tiers.SCOPES:
+            raise HTTPException(422, "bad_free_scope")
+        values["ai_free_scope"] = body.free_scope
     if not values:
         raise HTTPException(422, "nothing_to_change")
     if "ai_router_light_chars" in values and "ai_router_heavy_chars" in values and int(values["ai_router_light_chars"]) > int(values["ai_router_heavy_chars"]):
@@ -150,6 +161,39 @@ def save_settings(body: SettingsBody, db: Session = Depends(get_db), admin: User
     db.add(AuditLog(actor_id=admin.id, action="ai_router_settings", detail=values))
     db.commit()
     return _settings_view(db)
+
+
+@router.get("/answers")
+def answers(days: int = Query(default=1, ge=1, le=30), db: Session = Depends(get_db),
+            admin: User = Depends(admin_user)) -> dict:
+    """How the answer pipeline actually did, from the rows the pipeline itself writes.
+
+    ``quality`` is success / (runs - infrastructure failures): of the questions the pipeline really judged, how many it
+    answered. ``student_view`` is success / all runs: what a student saw. Both are returned with their unit, because a
+    single number hides which one it is.
+    """
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    rows = db.scalars(select(AuditLog).where(AuditLog.action == "answer_outcome", AuditLog.created_at >= since)).all()
+    counts = {"ok": 0, "abstain": 0, "infra": 0, "failed": 0}
+    reasons: dict[str, int] = {}
+    retries = 0
+    for r in rows:
+        d = r.detail or {}
+        outcome = d.get("outcome", "failed")
+        counts[outcome] = counts.get(outcome, 0) + 1
+        retries += int(d.get("retries", 0) or 0)
+        if outcome in ("abstain", "failed", "infra") and d.get("reason"):
+            reasons[d["reason"]] = reasons.get(d["reason"], 0) + 1
+    total = sum(counts.values())
+    judged = total - counts["infra"]
+    # Answers that a student saw although the cross-language judge could not confirm them (it did not contradict them
+    # either). Counted apart from `ok` so the owner can watch this number and go back to the strict policy on evidence.
+    unconfirmed = sum(1 for r in rows if (r.detail or {}).get("unconfirmed"))
+    return {"days": days, "runs": total, **counts, "retried": retries, "unconfirmed": unconfirmed,
+            "unconfirmed_pct": round(100 * unconfirmed / counts["ok"], 1) if counts["ok"] else None,
+            "quality_rate_pct": round(100 * counts["ok"] / judged, 1) if judged else None,
+            "student_view_rate_pct": round(100 * counts["ok"] / total, 1) if total else None,
+            "reasons": dict(sorted(reasons.items(), key=lambda kv: -kv[1])[:12])}
 
 
 @router.get("/plan")

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from ..models import ErrorLog, Notification
 
 # Codes that mean "our side or the AI service had a problem", not "the student did something wrong".
-SYSTEM_CODES = {"provider_error", "bad_model_output", "ai_not_connected", "ocr_not_supported", "llm_call_limit", "duplicate_in_flight",
+SYSTEM_CODES = {"provider_error", "ai_quota_exhausted", "bad_model_output", "ai_not_connected", "ocr_not_supported", "llm_call_limit", "duplicate_in_flight",
                 "upload_failed", "network", "server_error", "server_busy"}
 FRIENDLY = "الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع وهنبلّغك أول ما يتحل."
 

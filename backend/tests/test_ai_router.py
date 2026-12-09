@@ -57,6 +57,8 @@ def _setup(db, monkeypatch, phone, specs):
     ids = {}
     for name, kind, extra in specs:
         body = {"name": name, "kind": kind, "api_key": f"key-{name}-9999", "priority": 100, **extra}
+        if body["kind"] in ("gemini", "openai_compat", "anthropic", "openrouter") and "daily_usd" not in body:
+            body["daily_usd"] = 1.0   # a paid row needs a money ceiling before it can be saved
         r = ac.post("/api/admin/ai/providers", json=body, headers=ah)
         assert r.status_code == 201, r.text
         ids[name] = r.json()["id"]
@@ -74,12 +76,19 @@ def _logs(db):
 
 
 def test_heavy_work_is_escalated_to_the_paid_tier_and_light_work_stays_on_the_primary(db, monkeypatch):
+    """The escalation itself: light work follows the primary, heavy work goes to the paid tier.
+
+    The scope is opened to "all" here on purpose: this test is about escalation, and under the default policy (student
+    content never on a training tier) the free key would not serve a summary at all — that rule has its own tests in
+    test_free_tier_policy.py."""
     seen: list[str] = []
     monkeypatch.setattr(registry, "client_factory", _world({}, seen))
     ac, ah, ids, uid = _setup(db, monkeypatch, "01277771001", [
         ("free-k", "cloudflare", {"account_id": "acct1", "model": "cm"}),
         ("paid-k", "openai_compat", {"base_url": "https://paid.example", "model": "m"}),
     ])
+    set_setting(db, "ai_free_scope", "all")
+    db.commit()
     p = registry.resolve(db, "summary", user_id=uid)
     assert isinstance(p, router_mod.Router)
     p.generate("s", "سؤال قصير")                       # light: the admin's primary (the free key) leads
@@ -104,7 +113,8 @@ def test_a_key_that_fails_is_cooled_down_and_the_next_one_answers(db, monkeypatc
     assert p.generate("s", "نفس السؤال").text == "OK" and p.used == "good-k"
     assert seen == ["bad.example", "good.example"]        # the same prompt, the next key
     rows = _logs(db)
-    assert [(r.provider, r.ok, r.error) for r in rows] == [("bad-k", False, "TransientProviderError"), ("good-k", True, "")]
+    # a 429 is logged by its own class name now, so the admin can tell a rate limit from a dropped connection
+    assert [(r.provider, r.ok, r.error) for r in rows] == [("bad-k", False, "RateLimited"), ("good-k", True, "")]
     good = rows[1]
     assert good.lane == "answer" and good.difficulty in ("light", "standard", "heavy")
     assert (good.tokens_in, good.tokens_out, good.tokens) == (10, 5, 15)
@@ -118,7 +128,7 @@ def test_a_key_that_fails_is_cooled_down_and_the_next_one_answers(db, monkeypatc
 
 def test_a_silent_key_is_raced_and_the_first_good_answer_is_returned(db, monkeypatch):
     seen: list[str] = []
-    monkeypatch.setattr(registry, "client_factory", _world({}, seen, delay={"slow.example": 1.5}))
+    monkeypatch.setattr(registry, "client_factory", _world({}, seen, delay={"slow.example": 5.0}))
     ac, ah, ids, uid = _setup(db, monkeypatch, "01277771003", [
         ("slow-k", "openai_compat", {"base_url": "https://slow.example", "model": "m"}),
         ("fast-k", "openai_compat", {"base_url": "https://fast.example", "model": "m"}),
@@ -131,12 +141,20 @@ def test_a_silent_key_is_raced_and_the_first_good_answer_is_returned(db, monkeyp
     r = p.generate("s", "سؤال")
     took = time.monotonic() - t0
     assert r.text == "OK" and p.used == "fast-k"
-    assert took < 1.2, took                                    # the student does not wait for the slow key
+    # The student must not wait for the slow key. The margin is deliberately huge (the race fires at 300ms, the slow key
+    # takes 5s): a loaded machine can stretch the race by a second without turning this into a flaky test, which is what
+    # a 1.2s limit against a 1.5s fake did. The structural assertions below are the real proof.
+    assert took < 4.0, took
     assert set(seen) == {"slow.example", "fast.example"}       # both keys got the same prompt
     stats = router_mod.race_stats()
     assert stats["started"] == 1 and stats["second_won"] == 1
-    time.sleep(1.4)                                            # the losing call still finishes and is still counted
+    # The losing call still finishes and is still counted: wait for its row instead of guessing a sleep. A fixed sleep
+    # tuned to the fake's delay is the other half of what made this test flaky under load.
+    deadline = time.monotonic() + 15.0
     rows = _logs(db)
+    while {r.provider for r in rows} != {"slow-k", "fast-k"} and time.monotonic() < deadline:
+        time.sleep(0.05)
+        rows = _logs(db)
     assert {r.provider for r in rows} == {"slow-k", "fast-k"} and all(r.raced for r in rows)
 
 

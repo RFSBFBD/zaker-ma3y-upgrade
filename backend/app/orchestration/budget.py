@@ -7,7 +7,7 @@ twice. Failed or abstained work releases its reservation.
 from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from ..access.service import get_access
@@ -32,6 +32,8 @@ REASON_AR = {
 
 
 # Reasons that mean "too much, too fast" rather than "your request is wrong": the API answers them with 429.
+RESERVATION_TTL = timedelta(minutes=10)   # an unsettled reservation older than this is abandoned, not spending
+
 CAP_CODES = frozenset({
     "hourly_requests", "daily_requests", "daily_tokens", "daily_user",
     "daily_global", "daily_global_requests", "question_cap", "recording_cap", "per_recording_cap",
@@ -129,10 +131,32 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
         if calls_today + 1 > calls_cap:
             _note_rejection(db, user, "daily_calls")
             return Reservation(False, reason="daily_calls")
-    glob = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(LedgerEntry.created_at >= since, live)) or 0
-    g_cap = get_num(db, "daily_global_budget_usd")   # 0 = no cap
-    if g_cap and glob + est_cost > g_cap:
+    # A reservation is committed before the network call, so a process that dies mid-call leaves one behind at its
+    # estimated price. Counting those forever is how a free student's money cap filled up with money nobody spent:
+    # only settled entries, or reservations from the last few minutes, count against a money cap.
+    money_live = and_(live, or_(LedgerEntry.status == "done", LedgerEntry.created_at >= now - RESERVATION_TTL))
+    glob = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(LedgerEntry.created_at >= since, money_live)) or 0
+    # 0 = no paid spending at all, not "no cap": a call that costs nothing (the free tier) still passes, a call that
+    # would cost money does not. A missing or unreadable setting reads as 0 - the narrowest reading, never the widest.
+    try:
+        g_cap = get_num(db, "daily_global_budget_usd")
+    except Exception:  # noqa: BLE001
+        g_cap = 0.0
+    if est_cost > 0 and glob + est_cost > g_cap + 1e-9:
+        _note_rejection(db, user, "daily_global")
         return Reservation(False, reason="daily_global")
+    if est_cost > 0:
+        # A daily ceiling does not bound a month: 30 days under the daily cap is still a bill nobody approved.
+        try:
+            m_cap = get_num(db, "monthly_global_budget_usd")
+        except Exception:  # noqa: BLE001
+            m_cap = 0.0
+        month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        spent_month = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(
+            LedgerEntry.created_at >= month_start, money_live)) or 0
+        if spent_month + est_cost > m_cap + 1e-9:
+            _note_rejection(db, user, "monthly_global")
+            return Reservation(False, reason="monthly_global")
     g_req = int(get_num(db, "ai_daily_requests_global"))
     if g_req and (db.scalar(select(func.count()).select_from(LedgerEntry).where(LedgerEntry.created_at >= since, live, LedgerEntry.cache_hit.is_(False))) or 0) + 1 > g_req:
         return Reservation(False, reason="daily_global_requests")
@@ -148,9 +172,13 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
         if max_tok and (db.scalar(select(func.coalesce(func.sum(LedgerEntry.tokens_in + LedgerEntry.tokens_out), 0)).where(*base)) or 0) >= max_tok:
             return Reservation(False, reason="daily_tokens")
         mine = db.scalar(select(func.coalesce(func.sum(LedgerEntry.cost_usd), 0)).where(
-            LedgerEntry.user_id == user.id, LedgerEntry.created_at >= since, live)) or 0
-        u_cap = get_num(db, "user_daily_budget_usd")   # 0 = no cap
-        if u_cap and mine + est_cost > u_cap:
+            LedgerEntry.user_id == user.id, LedgerEntry.created_at >= since, money_live)) or 0
+        try:
+            u_cap = get_num(db, "user_daily_budget_usd")   # 0 = no paid spending for this student; missing = 0
+        except Exception:  # noqa: BLE001
+            u_cap = 0.0
+        if est_cost > 0 and mine + est_cost > u_cap + 1e-9:
+            _note_rejection(db, user, "daily_user")
             return Reservation(False, reason="daily_user")
         hour_cap = int(get_num(db, "ai_hourly_requests_per_student"))   # 0 = no cap
         if hour_cap:

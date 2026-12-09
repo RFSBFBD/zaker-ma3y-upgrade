@@ -26,6 +26,9 @@ _COMMON_EN = frozenset("""
  patients patient people person cases case usually often generally commonly mainly mostly typically approximately roughly
 """.split())
 _NUM = re.compile(r"\d+(?:[.,]\d+)?")
+# The answer's own citation markers ("[1]", "[ 2 ]") are references, not numeric claims: reading them as numbers made a
+# correct Arabic answer over an English segment abstain with unanchored_claim (real call, 2026-12-08).
+_CITE = re.compile(r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]")
 
 
 def script(text: str) -> str:
@@ -59,7 +62,7 @@ def unanchored(answer: str, source: str, terms: bool = True) -> list[str]:
     The answer flow checks numbers only (`terms=False`) and sends terms to the judge: a correct Arabic answer reuses
     Latin medical terms, and a cheap lexical check cannot fairly decide whether a term was invented or just appears in
     another retrieved segment. The judge is a separate fail-closed call, so nothing is let through unexamined."""
-    miss = sorted(_nums(answer) - _nums(source))
+    miss = sorted(_nums(_CITE.sub(" ", answer)) - _nums(source))
     if terms and script(source) == "lat":
         src = {t.lower() for t in _TERM.findall(source)}
         miss += sorted({t.lower() for t in _TERM.findall(answer)} - src - _COMMON_EN)
@@ -74,14 +77,36 @@ def judge_prompt(answer: str, segments: str) -> str:
             f"{untrusted.wrap('answer', answer, limit=3000)}\n{untrusted.wrap('lecture_segments', segments)}")
 
 
+JUDGE_SHAPE_REMINDER = ('رد بالـ JSON بس، من غير أي كلام قبله أو بعده، وبالشكل ده بالحرف: '
+                        '{"supported": true, "contradicted": false}')
+
+
+def judge_verdict(raw: str) -> dict | None:
+    """The verdict object, only when both keys carry real booleans.
+
+    The framing is repaired (a wrapper key, a stray code fence); the verdict is not: a reply with no object carrying both
+    keys, or with ``"true"`` as a string, is not a verdict and the caller fails closed."""
+    o = judge_object(raw)
+    if not isinstance(o, dict):
+        return None
+    if not isinstance(o.get("supported"), bool) or not isinstance(o.get("contradicted"), bool):
+        return None
+    return o
+
+
 def parse_judge(raw: str) -> bool:
-    """True only for exactly supported=true and contradicted=false (real booleans)."""
-    try:
-        t = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I)
-        o = json.loads(t)
-    except ValueError:
-        return False
-    return isinstance(o, dict) and o.get("supported") is True and o.get("contradicted") is False
+    """True only for exactly supported=true and contradicted=false (real booleans).
+
+    The framing is repaired (a wrapper key, a stray code fence), the verdict is not: a reply with no object carrying
+    both keys, or any other combination of values, is a no."""
+    o = judge_object(raw)
+    return o is not None and o.get("supported") is True and o.get("contradicted") is False
+
+
+def judge_object(raw: str):
+    """The verdict object the judge meant, or None when it replied without one (prose, a stray brace, nothing)."""
+    from ..core import jsonish
+    return jsonish.find(raw, ("supported", "contradicted"))
 
 
 def rewrite_prompt(question: str, sample: str) -> str:

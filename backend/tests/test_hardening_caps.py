@@ -59,7 +59,7 @@ def test_admin_provider_url_that_resolves_private_is_refused(db, monkeypatch):
     make_user(db, phone="01277770082", role="admin")
     c, h = login("01277770082")
     monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("169.254.169.254", 0))])
-    r = c.post("/api/admin/ai/providers", json={"name": "ssrf-test-1", "kind": "openai_compat", "base_url": "https://sneaky.example.com/v1", "model": "m", "key": "k" * 20}, headers=h)
+    r = c.post("/api/admin/ai/providers", json={"name": "ssrf-test-1", "kind": "openai_compat", "base_url": "https://sneaky.example.com/v1", "model": "m", "key": "k" * 20, "daily_usd": 1.0}, headers=h)
     assert r.status_code == 422 and "base_url_private_host" in r.text
     from app.orchestration.provider import OpenAICompatProvider
     with pytest.raises(ValueError):

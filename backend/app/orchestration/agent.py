@@ -25,11 +25,11 @@ from sqlalchemy.orm import Session
 from ..core import untrusted
 from ..core.settings_store import get_num
 from ..faculties.registry import POLICY_VERSION, Profile, policy_for
-from ..models import AgentRun, AgentStep, AiCache, ChatMessage, Lecture, User
+from ..models import AgentRun, AgentStep, AiCache, AuditLog, ChatMessage, Lecture, User
 from . import budget
 from .state_schema import validate_output
-from .provider import AiProvider, ProviderError, TransientProviderError
-from .study import (MAX_WINDOWS, expand, StudyPack, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, parse_cards, parse_external, Segment, cache_key, estimate_tokens, numbered, parse_answer, parse_pack, retrieve, is_broad, BROAD_K,
+from .provider import AiProvider, InsufficientCredit, ProviderError, QuotaExhausted, TransientProviderError
+from .study import (MAX_WINDOWS, expand, StudyPack, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, parse_cards, parse_external, Segment, cache_key, estimate_tokens, numbered, parse_answer, answer_object, cites_ok, parse_pack, retrieve, is_broad, BROAD_K,
                     segment_transcript, support_ratio, WEAK_BELOW)
 
 ABSTAIN_TEXT = "مش لاقي الإجابة دي في المحاضرة دي، فمش هخمّن. جرّب تسأل بصيغة تانية أو راجع مصدرك."
@@ -127,6 +127,15 @@ class Ctx:
                     self.db.commit()
                     raise StepFailed("provider_error")
                 self.sleep(1.0)
+            except InsufficientCredit:
+                budget.release(self.db, r.id or 0)
+                self.db.commit()
+                raise StepFailed("insufficient_credit")   # a wallet, not a fault: stop now, do not retry or switch model
+            except QuotaExhausted:
+                budget.release(self.db, r.id or 0)
+                self.db.commit()
+                # Not a fault and not "busy": the free allowance for today is spent, and the student is told exactly that.
+                raise StepFailed("ai_quota_exhausted")
             except ProviderError:
                 budget.release(self.db, r.id or 0)
                 self.db.commit()
@@ -379,13 +388,53 @@ def t_generate_answer(c: Ctx) -> dict[str, Any]:
     from ..learning.modes import DEPTHS, SUMMARY_MODES
     style = f"{style}\n{SUMMARY_MODES.get(c.state.get('mode', ''), '')}\n{DEPTHS.get(c.state.get('depth', ''), '')}\n{lang_instruction(c.state.get('lang'))}".strip()
     prompt = (f"{untrusted.wrap('student_question', c.state['question'][:600])}\n{style}\n\n"
-              'جاوب فقط من المقاطع دي. طلعلي JSON فقط: {"answer":"...","cites":[أرقام],"supported":true}. '
+              'جاوب فقط من المقاطع دي. طلعلي JSON فقط: {"answer":"...","cites":[أرقام],"supported":true}، وممنوع أي مفاتيح تانية جوه الـ JSON. '
               f"اكتب الإجابة كاملة جوه حقل answer كنص واحد (بما فيها أي خطوات أو نقاط)، ولا تنهيها بنقطتين من غير ما تكتب اللي بعدها. الإجابة الكاملة معناها إنك تغطي السؤال كله: لو محتاج ٣ جمل أو خطوات اكتبهم كلهم، وممنوع ترد بجملة واحدة مختصرة إلا لو السؤال فعلاً إجابته كلمة واحدة. الدقة الطبية: ممنوع تضيف أي تشريح أو وظيفة عضو أو علاقة بين أعضاء مش مذكورة حرفيًا في المقاطع؛ لو التفصيلة المهمة مش في المحاضرة قول إنها مش موجودة في المحاضرة بدل ما تخمّن. كل جملة فيها معلومة لازم يكون ليها رقم مقطع من المقاطع في cites، وممنوع تستشهد بمقطع مش فيه المعلومة. لو الإجابة مش في المقاطع خلي supported=false. ولو السؤال بيسأل عن جانب محدد (زي حالة أو شخص أو مكان أو سبب) مش مذكور في المقاطع، خلي supported=false حتى لو المقاطع بتتكلم عن الموضوع العام.\n{untrusted.wrap('lecture_segments', body)}")
-    res = c.llm("generate_answer", "question", 1, est, lambda: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
+    allowed_n = ", ".join(str(s.n) for s in ctx_segs)
+    prompt = f"{prompt}\nالأرقام المسموحة في cites هي دي بس: [{allowed_n}]، وأي رقم غيرهم مش موجود."
+    retry_prompt = (f"{prompt}\n\nمهم: الرد JSON بس بالشكل ده بالحرف "
+                    '{"answer": "الإجابة كاملة هنا", "cites": [أرقام المقاطع], "supported": true} — '
+                    "وممنوع أي مفاتيح تانية، وممنوع تكتب تحليلك أو تفكيرك جوه الـ JSON، وممنوع أي كلام قبل الـ JSON أو بعده.")
+
+    def ask():
+        """One call, plus one retry when the reply carries no answer object at all: the model wrote its reasoning into the
+        JSON and never emitted answer/supported (a real call, 2026-12-08). A supported=false verdict is an answer, so it
+        is never retried — the retry repairs the shape, it does not argue with the model's judgment."""
+        r = c.provider.generate(system, prompt, json_mode=True)  # type: ignore[union-attr]
+        o = answer_object(r.text)
+        # Retry when the reply has no answer object, or when it claims support but cites only numbers the model was never
+        # given (a real call cited [2] when only [1] was retrieved, and the citation filter emptied it into an abstain).
+        if o is None or (o.get("supported") is True and not cites_ok(o, ctx_segs)):
+            c.state["answer_retries"] = int(c.state.get("answer_retries", 0)) + 1
+            r = c.provider.generate(system, retry_prompt, json_mode=True)  # type: ignore[union-attr]
+        return r
+
+    res = c.llm("generate_answer", "question", 1, est, ask)
     ans = parse_answer(res.text, ctx_segs)
     if ans:
         _gate(ans.answer)
+        note_wrong_language(c.provider, c.state.get("question") or "", ans.answer)
     return {"answer": ans.model_dump() if ans else None}
+
+
+def note_wrong_language(provider, question: str, answer: str) -> str:
+    """A wrong-language answer is the model's failure, not the student's problem: record it on the key that served it, so
+    the health score - and with it the distribution share - drops on production traffic without anyone editing a number.
+    Returns the label that was charged, or "" when the languages match or cannot be told apart."""
+    try:
+        from ..learning import lang
+        want, got = lang.of_text(question), lang.of_text(answer)
+        if not want or not got or want == got:
+            return ""
+        cand = getattr(provider, "served", None)
+        label = getattr(cand, "label", "") or getattr(provider, "name", "")
+        if not label:
+            return ""
+        from . import health
+        health.BOARD.fail(label, "wrong_language")
+        return label
+    except Exception:  # noqa: BLE001 - a scoring note must never break an answer
+        return ""
 
 
 @tool("verify_answer", "Abstain unless the answer cites real retrieved segments and shares support with them")
@@ -437,9 +486,28 @@ def t_verify_cross(c: Ctx) -> dict[str, Any]:
     prompt = xcheck.judge_prompt(ans["answer"], body)
     system, _ = policy_for(c.profile)
     est = c.provider.estimate_cost(estimate_tokens(body) + estimate_tokens(ans["answer"]) + PROMPT_OVERHEAD, 60)
-    res = c.llm("verify_cross_language", "question", 1, est, lambda: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
-    if not xcheck.parse_judge(res.text):
-        raise Abstain("cross_language_not_verified")
+    retry_prompt = f"{prompt}\n\n{xcheck.JUDGE_SHAPE_REMINDER}"
+
+    def ask_judge():
+        """One call, plus one retry when the model answers without the verdict object (a reasoning model sometimes
+        replies in prose). Bounded at two calls, and a real "no" verdict is never retried: a no is an answer."""
+        r = c.provider.generate(system, prompt, json_mode=True)  # type: ignore[union-attr]
+        if xcheck.judge_object(r.text) is None:
+            r = c.provider.generate(system, retry_prompt, json_mode=True)  # type: ignore[union-attr]
+        return r
+
+    res = c.llm("verify_cross_language", "question", 1, est, ask_judge)
+    verdict = xcheck.judge_verdict(res.text)
+    if verdict is None:
+        raise Abstain("cross_language_not_verified")      # no verdict at all: still fail closed
+    if verdict.get("contradicted") is True:
+        raise Abstain("cross_language_contradicted")      # the source contradicts it: refuse, that is a wrong answer
+    if verdict.get("supported") is not True:
+        # "Could not confirm" is not "wrong". Measured 2026-12-09 on the free path: 3 of 20 answers that were correct and
+        # cited the right segment came back supported=false, contradicted=false, while the one answer that was actually
+        # wrong (it invented "24 hours") had already been caught by the number gate above. So the answer is kept and the
+        # run is marked, so the admin can count how many answers reach a student this way and how many turn out wrong.
+        c.run.state = {**(c.run.state or {}), "judge_unconfirmed": True}
     return {"judged": True}
 
 
@@ -709,9 +777,45 @@ def plan_for(goal: str) -> list[str]:
 
 
 # ------------------------------------------------------------------ runner
-def _finish(db: Session, run: AgentRun, status: str, error: str | None = None) -> AgentRun:
+ANSWER_GOALS = ("answer", "answer_sourced", "web")
+# Codes that mean the platform failed, not that the answer pipeline said no: a wallet, a network, a missing key. They are
+# counted apart, because they are not a quality signal (the owner's number is success / (runs - infrastructure failures)).
+INFRA_CODES = frozenset({"provider_error", "insufficient_credit", "ai_not_connected", "llm_call_limit", "duplicate_in_flight"})
+
+
+def _note_answer_outcome(db: Session, run: AgentRun, status: str, error: str | None, retries: int = 0) -> None:
+    """One row per answered question, written at the only place every run passes through.
+
+    The admin screen computes the success rate from these rows and nothing else, so the number the owner is shown and the
+    number a measurement produces cannot drift apart: ok = answered, abstain = refused with a reason, infra = the platform
+    failed, failed = the pipeline broke. A metric must never break an answer, so nothing here is allowed to raise.
+    """
+    if run.goal not in ANSWER_GOALS:
+        return
+    if status == "done":
+        outcome, reason = "ok", ""
+    elif status == "abstained":
+        outcome, reason = "abstain", (error or "")
+    elif status == "failed":
+        outcome, reason = ("infra" if (error or "") in INFRA_CODES else "failed"), (error or "")
+    else:
+        return
+    detail = {"outcome": outcome, "reason": reason, "retries": int(retries or 0), "goal": run.goal, "run_id": run.id}
+    if (getattr(run, "state", None) or {}).get("judge_unconfirmed"):
+        # The cross-language judge could not confirm this answer but did not contradict it, so it was kept. Marked apart
+        # from a clean success so the admin's numbers can say how many answers arrive this way, and how many are wrong.
+        detail["unconfirmed"] = True
+    try:
+        db.add(AuditLog(actor_id=run.user_id, action="answer_outcome", detail=detail))
+        db.flush()
+    except Exception:  # noqa: BLE001 - a metric must never break an answer
+        pass
+
+
+def _finish(db: Session, run: AgentRun, status: str, error: str | None = None, retries: int = 0) -> AgentRun:
     run.status, run.error = status, error
     run.finished_at = datetime.now(timezone.utc) if status != "awaiting_approval" else None
+    _note_answer_outcome(db, run, status, error, retries)
     db.commit()
     return run
 
@@ -735,6 +839,12 @@ def run_goal(db: Session, provider: AiProvider | None, user: User, goal: str, id
     lecture = db.get(Lecture, lecture_id) if lecture_id else None
     state: dict[str, Any] = dict(run.state.get("args", {}))
     state["attempt"] = run.state.get("attempt", 1)
+    from ..learning import lang as lang_mod
+    # The model never chooses the explanation language: pin it once per run from the student's own words (or, for a
+    # whole-lecture summary, the lecture itself), so the same Arabic question cannot answer in Arabic one time and in
+    # English the next. An explicit pick from the student still wins.
+    state["lang"] = lang_mod.resolve(state.get("lang"), state.get("question", ""),
+                                     lecture.transcript if lecture and lecture.transcript else "", state.get("intent", ""))
     ctx = Ctx(db, provider, user, run, lecture, args or {}, state, sleep=sleep)
     if lecture and lecture.transcript:
         ctx.segs = segment_transcript(lecture.transcript)
@@ -794,7 +904,7 @@ def run_goal(db: Session, provider: AiProvider | None, user: User, goal: str, id
                     lecture.pack, lecture.pack_bytes = None, 0
             return _finish(db, run, "failed", e.code)
         db.commit()
-    return _finish(db, run, "done")
+    return _finish(db, run, "done", retries=state.get("answer_retries", 0))
 
 
 def _save_step(db: Session, run: AgentRun, idx: int, tool_name: str, status: str, out: dict[str, Any], cost: float,
@@ -826,7 +936,7 @@ def _finish_abstain(db: Session, run: AgentRun, user: User, lecture: Lecture | N
         text = WEB_ABSTAIN if run.goal == "web" else (NO_SUPPORT_TEXT if run.goal == "answer_sourced" else ABSTAIN_TEXT)
         db.add(ChatMessage(lecture_id=lecture.id, user_id=user.id, role="user", content=state.get("question", "")))
         db.add(ChatMessage(lecture_id=lecture.id, user_id=user.id, role="assistant", content=text, abstained=True, source="web" if run.goal == "web" else "lecture"))
-    return _finish(db, run, "abstained", a.reason)
+    return _finish(db, run, "abstained", a.reason, retries=state.get("answer_retries", 0))
 
 
 from . import sourced  # noqa: E402,F401  (registers the medical-knowledge tools used by the answer_sourced plan)

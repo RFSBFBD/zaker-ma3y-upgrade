@@ -60,7 +60,7 @@ def test_admin_suggestions_use_counts_and_need_a_click_to_change_anything(db, mo
     from sqlalchemy import delete
     db.execute(delete(AiProviderRow)); db.execute(delete(AiCallLog)); db.commit()
     make_user(db, phone="01277770064", role="admin"); ac, ah = login("01277770064")
-    pr = AiProviderRow(name="sg-a", kind="gemini", role="primary", priority=10); db.add(pr); db.commit()
+    pr = AiProviderRow(name="sg-a", kind="gemini", role="primary", priority=10, daily_usd=1.0); db.add(pr); db.commit()
     for i in range(10):
         db.add(AiCallLog(task="qa", provider="sg-a", model="m", ok=(i >= 5), error="" if i >= 5 else "TransientProviderError"))
     db.add(ErrorLog(user_id=None, source="provider", code="sg-recurring", detail="x", count=4)); db.commit()

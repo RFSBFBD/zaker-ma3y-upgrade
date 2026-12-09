@@ -28,7 +28,8 @@ class Settings(BaseSettings):
     # Provider key. Absent => the app reports "AI not connected" and never fabricates output.
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.1-flash-lite"
-    ai_provider: str = "gemini"            # "gemini" or "cloudflare"; nothing is called without a key
+    ai_provider: str = "cloudflare"        # "cloudflare" (free tier) or "gemini"; anything else is an explicit admin choice,
+                                           # never a default. Nothing is called without a key.
     cloudflare_api_token: str | None = None
     cloudflare_account_id: str | None = None
     cloudflare_model: str = "@cf/openai/gpt-oss-120b"
@@ -51,23 +52,39 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "trial_total_recording_min": "180",
     "trial_per_recording_min": "60",
     "trial_chat_questions": "0",  # 0 = no cap
-    "daily_global_budget_usd": "0",  # 0 = no cap (open for all students for now; the admin can set a cap again)
-    "user_daily_budget_usd": "0",  # 0 = no cap
+    # A cap, not a usage target: one question costs about 0.0002 USD, so 2.00 for the whole platform and 0.10 for one
+    # student are safety ceilings. They stop a loop or a runaway retry from draining the account (that happened on
+    # 2026-12-09: the balance hit zero and every call surfaced as provider_error), and no real student reaches them.
+    # 0 still means "no cap" for anyone who sets it back.
+    "daily_global_budget_usd": "2.0",          # 0 = no paid spending at all (free calls still pass). Missing or unreadable = 0.
+    "user_daily_budget_usd": "0.10",          # 0 = no paid spending for that student. Missing or unreadable = 0.
     "approval_cost_threshold_usd": "0.25",
     "max_llm_calls_per_run": "3",
     "max_steps_per_run": "12",
     "ai_enabled": "1",
+    # Who may see a free tier: "all" = everywhere (the owner's decision, 2026-12-09: «الموديل خليه يعمل كل حاجة»),
+    # "general_only" = only work that carries no real student content, "off" = never. The guarantee that makes "all" safe
+    # is the provider we pick (its written terms say it does not train on the data), not this switch; the switch is there
+    # for the admin to tighten the rule without a deploy.
+    "ai_free_scope": "all",
     "ai_preset_auto": "1",        # apply the recommended split by itself as soon as a second provider exists
     "ai_preset_state": "",        # the routes the preset last wrote (JSON); empty = never applied
     "ai_router_enabled": "1",     # 1 = the router picks the key (lane + difficulty + health); 0 = the plain priority chain
     "ai_router_race_ms": "4000",  # a student's answer: if the leading key is silent this long, a second key starts the same call in parallel (0 = never race)
     "ai_router_retry_transient": "1",   # a dropped connection or a 5xx is retried once on the same key before moving on
     "ai_router_max_parallel": "4",      # independent work (the parts of one lecture) runs at most this many at a time
+    "ai_router_max_inflight_per_key": "4",  # a key already carrying this many calls goes behind every key that is not (0 = no cap)
+    "ai_distribution": "0",       # 0 = the ordered chain (primary first). 1 = smooth weighted round-robin over every
+                                  # routeable key, in proportion to weight x quality. Closed until the owner turns it on.
+    "monthly_global_budget_usd": "0",  # 0 = no paid spending at all for the month; missing or unreadable = 0.
     "ai_router_light_chars": "2500",    # a prompt up to this size is light work: the free/local tier leads
     "ai_router_heavy_chars": "12000",   # a prompt from this size is heavy work: the paid tier leads
     # OpenRouter: one key from the environment (OPENROUTER_API_KEY) and many vendors behind it. The list below is the
     # model order, and the first model that can serve the request wins. Changing the model is this setting, not a deploy.
-    "ai_openrouter_enabled": "1",
+    "ai_openrouter_enabled": "0",   # 0 = OpenRouter is off. It is the one provider here that can spend real credit
+                                  # (a paid key in OPENROUTER_API_KEY, or a ":free" model that stops being free), so the
+                                  # path stays closed unless an admin writes "1" deliberately. Both the registry and the
+                                  # env-key fallback in get_provider() read this setting.
     "ai_openrouter_models": "openai/gpt-oss-120b,google/gemini-2.5-flash-lite,deepseek/deepseek-v4-flash",
     "ai_daily_requests_global": "0",          # 0 = off. Hard stop for ALL students once the platform made this many model calls today (free-tier request caps)
     "ai_daily_requests_per_student": "0",

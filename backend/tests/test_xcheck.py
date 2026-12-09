@@ -73,8 +73,10 @@ def test_malformed_or_truthy_strings_from_judge_fail_closed(db):
 def test_judge_cannot_rescue_unsupported_or_uncited_answers(db):
     r, p, _ = run(db, [ans("الوارفارين بيمنع vitamin K", supported=False), JUDGE_OK], key="u1")
     assert r.status == "abstained" and p.calls == 1
+    # an answer with no usable citation now gets one retry (the model was never given the numbers it cited), and the
+    # guard still refuses when the retry does not produce a cited answer: the retry repairs the shape, not the verdict
     r, p, _ = run(db, [ans("الوارفارين بيمنع vitamin K", cites=()), JUDGE_OK], key="u2")
-    assert r.status == "abstained" and p.calls == 1
+    assert r.status == "abstained" and p.calls == 2
 
 
 def test_same_language_path_unchanged_and_no_judge_call(db):
@@ -136,10 +138,28 @@ def test_cross_answer_may_use_a_term_from_another_retrieved_segment(db):
 
 
 
-def test_judge_rejecting_the_term_still_abstains(db):
+def test_a_judge_that_cannot_confirm_keeps_the_answer_and_a_contradiction_refuses_it(db):
+    """2026-12-09: "could not confirm" was refusing 3 of 20 answers that were right and correctly cited, while the number
+    gate had already caught the one answer that was actually wrong. A contradiction still refuses."""
     r, p, _ = run(db, [ans("الوارفارين بيمنع vitamin K epoxide reductase وبيأثر على Factor Xa"),
                        json.dumps({"supported": False, "contradicted": False})], key="f6")
-    assert r.status == "abstained" and p.calls == 2
+    assert r.status == "done" and p.calls == 2
+    r, p, _ = run(db, [ans("الوارفارين بيمنع vitamin K epoxide reductase وبيأثر على Factor Xa"),
+                       json.dumps({"supported": True, "contradicted": True})], key="f7")
+    assert r.status == "abstained" and r.error == "cross_language_contradicted" and p.calls == 2
+
+
+def test_a_citation_marker_is_not_a_numeric_claim():
+    """A real call abstained with unanchored_claim on a correct Arabic answer because its own "[1]" citation marker was
+    read as the number 1, which the English segment never contains. The marker is a reference, not a claim."""
+    src = "Heparin acts through antithrombin and works within minutes, so it is used when speed is needed."
+    assert xcheck.unanchored("الهيبارين يعمل عبر الأنطيثرامبين ويشتغل خلال دقائق [1].", src, terms=False) == []
+    assert xcheck.unanchored("الهيبارين يعمل عبر الأنطيثرامبين [ 1 ].", src, terms=False) == []
+
+
+def test_an_invented_number_is_still_flagged():
+    src = "Heparin acts through antithrombin and works within minutes."
+    assert xcheck.unanchored("الجرعة 5 مجم كل ساعة [1]", src, terms=False) == ["5"]
 
 
 MIXED_BODY = ("Warfarin inhibits vitamin K epoxide reductase, which reduces the synthesis of clotting factors II, VII, IX and X. "
@@ -171,7 +191,7 @@ def test_cited_header_segment_does_not_make_a_correct_answer_cross(db):
 def test_mixed_script_document_still_abstains_when_the_judge_rejects(db):
     r, p = run_mixed(db, [ans("The target INR for most patients on warfarin is 2.5.", cites=(1,)),
                           json.dumps({"supported": False, "contradicted": True})], key="m2")
-    assert r.status == "abstained" and r.error == "cross_language_not_verified" and p.calls == 2
+    assert r.status == "abstained" and r.error == "cross_language_contradicted" and p.calls == 2  # the judge contradicted it
 
 
 def test_mixed_script_document_still_refuses_an_invented_number(db):

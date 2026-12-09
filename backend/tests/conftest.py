@@ -52,6 +52,11 @@ def db(pg_url, _schema):
     with engine.begin() as c:      # one statement, no DDL: tables and indexes stay exactly as created
         c.execute(text(_TRUNCATE))
     s = dbm.new_session()
+    # The monthly money ceiling ships closed (0 = no paid spending). Tests that exercise paid routing open it here, the
+    # same way an admin would; test_budget_guards pins the closed default on its own.
+    from app.core.settings_store import set_setting
+    set_setting(s, "monthly_global_budget_usd", "100")
+    s.commit()
     yield s
     s.close()
 
@@ -128,3 +133,16 @@ def _phone_verification_off_by_default(request):
         set_setting(db, "require_phone_verification", "0")
         db.commit()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _router_state_fresh_per_test():
+    """The weighted distribution and the provider health board live in the process, so one test's routing must not
+    steer the next one. Reset both around every test."""
+    from app.orchestration import health
+    from app.orchestration import router as router_mod
+    router_mod.reset_wrr()
+    health.BOARD.reset()
+    yield
+    router_mod.reset_wrr()
+    health.BOARD.reset()

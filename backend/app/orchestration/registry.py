@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ..core import secrets
 from ..core.config import DEFAULT_SETTINGS
 from ..models import AiProviderRow, AiRoute
-from . import router, tiers
+from . import health, lanes, router, tiers
 from .provider import (AiProvider, ClaudeProvider, CloudflareProvider, GeminiProvider, OpenAICompatProvider, OpenRouterProvider,
                        GenResult, ProviderError, TransientProviderError, get_provider, openrouter_key, openrouter_models_from_env)
 
@@ -69,6 +69,20 @@ def _label(p: AiProvider) -> str:
 
 def _day_start() -> datetime:
     return datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _spent_today(db: Session, row_id: int | None) -> float:
+    """What this row actually spent today, from ai_call_log (one row per attempt, so races and retries are counted)."""
+    if not row_id:
+        return 0.0
+    from sqlalchemy import func, select
+    from ..models import AiCallLog
+    from .router import _day_start
+    try:
+        return float(db.scalar(select(func.coalesce(func.sum(AiCallLog.cost_usd), 0)).where(
+            AiCallLog.provider_id == row_id, AiCallLog.created_at >= _day_start())) or 0.0)
+    except Exception:  # noqa: BLE001 - a reporting figure must never break routing
+        return 0.0
 
 
 def today_usage(db: Session, label: str) -> tuple[int, int]:
@@ -227,6 +241,23 @@ def build_openrouter(db: Session) -> AiProvider | None:
     return p
 
 
+_FREE_BLOCKED_NOTED: set[str] = set()
+
+
+def _note_free_blocked(task: str, labels: list[str]) -> None:
+    """Tell the admin once per task per process, not once per request: this is a configuration fault, not traffic."""
+    if task in _FREE_BLOCKED_NOTED:
+        return
+    _FREE_BLOCKED_NOTED.add(task)
+    try:
+        from .router import admin_note
+        admin_note("free_blocked", task,
+                   f"task {task} carries real student content and the only provider configured is the free tier "
+                   f"({', '.join(labels)}); the request was refused rather than sent to a provider that trains on data")
+    except Exception:  # noqa: BLE001 - a note must never break routing
+        pass
+
+
 def resolve(db: Session, task: str, env=None, user_id: int | None = None, difficulty: str | None = None) -> AiProvider | None:
     """DB-configured providers win. With none configured the old environment provider is used. None = 'AI not connected'.
     The chain is: the route's provider (if set), then the primary, then the fallbacks by priority."""
@@ -258,6 +289,24 @@ def resolve(db: Session, task: str, env=None, user_id: int | None = None, diffic
             # with weight 200 takes twice the requests of a key with weight 100.
             pool.sort(key=lambda r: (today_usage(db, r.name[:30])[0] / max(1, getattr(r, "weight", 100) or 100), r.id))
             ordered = pool + [r for r in ordered if r not in pool]
+    # The owner's rule (2026-12-09): a provider that trains on what it is sent never receives real student content. What
+    # counts is the task (lanes.carries_user_content), so a new student task is covered without touching this guard, and
+    # the scope is an admin setting. Refusing is the honest outcome: sending a lecture to a training tier to keep the
+    # service "up" would break the rule the owner set.
+    scope = tiers.free_scope(db)
+    content = lanes.carries_user_content(task)
+    # Two separate rules, both about the same promise:
+    #  1. the scope the admin chose decides how much of the free tier is used at all;
+    #  2. whatever the scope, a provider whose terms say it trains never receives real student content.
+    blocked = [r for r in ordered
+               if (tiers.tier_of(r) == 1 and (scope == tiers.SCOPE_OFF or (scope == tiers.SCOPE_GENERAL and content)))
+               or (tiers.trains_on_data(r) and content)]
+    if blocked:
+        if True:
+            ordered = [r for r in ordered if r not in blocked]
+            if not ordered:
+                _note_free_blocked(task, [r.name[:30] for r in blocked])
+                return None
     now = datetime.now(timezone.utc)
     built: list[AiProvider] = []
     skip: set[str] = set()
@@ -276,7 +325,18 @@ def resolve(db: Session, task: str, env=None, user_id: int | None = None, diffic
         cands.append(router.Candidate(provider=p, label=getattr(p, "label", p.name), tier=tiers.tier_of(r),
                                       weight=r.weight or 100, priority=r.priority or 100, row_id=r.id, model=p.model,
                                       daily_requests=r.daily_requests or 0, daily_tokens=r.daily_tokens or 0,
-                                      used_requests=n, used_tokens=tok, skipped=cooling))
+                                      used_requests=n, used_tokens=tok, skipped=cooling,
+                                      quality=float(getattr(r, "quality", 1.0) if getattr(r, "quality", None) is not None else 1.0),
+                                      daily_usd=float(getattr(r, "daily_usd", 0.0) or 0.0),
+                                      spent_usd=_spent_today(db, r.id)))
+        last = cands[-1]
+        # Say why a row is not being routed to, instead of leaving the admin with a key that silently does nothing.
+        if last.quality <= 0:
+            last.disabled_reason = "quality_zero"
+        elif not last.free and last.daily_usd <= 0:
+            last.disabled_reason = "needs_ceiling"
+        elif last.daily_usd and last.spent_usd >= last.daily_usd:
+            last.disabled_reason = "daily_ceiling_spent"
     # OpenRouter from the environment joins the chain next to the admin's own keys: the router can lead with it,
     # escalate heavy work to it, or fail over to it when a free-tier key runs out. Cloudflare keeps working unchanged.
     if not any(getattr(p, "name", "") == "openrouter" for p in built):
@@ -296,5 +356,8 @@ def resolve(db: Session, task: str, env=None, user_id: int | None = None, diffic
                              retry_transient=int(get_num(db, "ai_router_retry_transient")),
                              max_parallel=int(get_num(db, "ai_router_max_parallel")),
                              light_chars=int(get_num(db, "ai_router_light_chars")),
-                             heavy_chars=int(get_num(db, "ai_router_heavy_chars")))
+                             heavy_chars=int(get_num(db, "ai_router_heavy_chars")),
+                             max_inflight_per_key=int(get_num(db, "ai_router_max_inflight_per_key")),
+                             distribute=get_setting(db, "ai_distribution") == "1",
+                             priors=health.db_snapshot(db))
     return FallbackProvider(built[0], built[1] if len(built) > 1 else None, task, built[2:], skip)

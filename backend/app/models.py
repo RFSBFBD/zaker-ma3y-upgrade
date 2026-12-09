@@ -357,9 +357,17 @@ class AiProviderRow(Base):
     role: Mapped[str] = mapped_column(String(10), default="none")      # primary | fallback | none (several fallbacks allowed: tried by priority)
     priority: Mapped[int] = mapped_column(Integer, default=100)        # lower = tried first among fallbacks
     weight: Mapped[int] = mapped_column(Integer, default=100)          # keys at the same priority share traffic in proportion to this
+    quality: Mapped[float] = mapped_column(Float, default=1.0, server_default="1.0")   # measured on the five acceptance
+    # cases; 0 = never routed to (leaks an answer, invents a number, or answers in the wrong language)
+    daily_usd: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")   # this row's own money ceiling for
+    # the day; 0 = no paid spending on this row at all
     daily_requests: Mapped[int] = mapped_column(Integer, default=0)    # the provider's own free-tier daily limit as the admin knows it; 0 = unknown
     daily_tokens: Mapped[int] = mapped_column(Integer, default=0)
     cooldown_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)   # set after a quota/auth failure: skipped until then
+    # Does this provider train on what we send it? NULL = derive it (a free tier we do not run is treated as training, a
+    # model on our own machine is not). The admin's own mark wins, so a provider whose terms differ can be corrected
+    # without a code change. A provider marked True never receives real student content.
+    trains_on_data: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     created_at: Mapped[datetime] = _ts()
 
 
@@ -377,6 +385,7 @@ class AiCallLog(Base):
     a retry on the same key are both visible: the admin's numbers are the tokens that were really spent."""
     __tablename__ = "ai_call_log"
     __table_args__ = (Index("ix_ai_call_log_provider_created", "provider_id", "created_at"),
+                      Index("ix_ai_call_log_provider_name_created", "provider", "created_at"),
                       Index("ix_ai_call_log_user_created", "user_id", "created_at"))
     id: Mapped[int] = mapped_column(primary_key=True)
     task: Mapped[str] = mapped_column(String(30), default="")

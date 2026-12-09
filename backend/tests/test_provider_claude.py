@@ -80,7 +80,7 @@ def test_admin_can_add_a_claude_key_and_it_is_used(db, monkeypatch):
     monkeypatch.setattr(registry, "client_factory", lambda: httpx.Client(transport=httpx.MockTransport(h)))
     make_user(db, phone="01250000091", role="admin")
     ac, ah = login("01250000091")
-    res = ac.post("/api/admin/ai/providers", json={"name": "claude-1", "kind": "anthropic", "model": "claude-sonnet-4-5", "api_key": "sk-ant-1234"}, headers=ah)
+    res = ac.post("/api/admin/ai/providers", json={"name": "claude-1", "kind": "anthropic", "model": "claude-sonnet-4-5", "api_key": "sk-ant-1234", "daily_usd": 1.0}, headers=ah)
     assert res.status_code == 201
     pid = res.json()["id"]
     assert res.json()["key"] == "••••1234" and "sk-ant-1234" not in res.text   # the key is never returned after saving
@@ -98,8 +98,8 @@ def test_keys_with_the_same_priority_share_the_load(db, monkeypatch):
     monkeypatch.setattr(registry, "client_factory", lambda: httpx.Client(transport=httpx.MockTransport(ok)))
     make_user(db, phone="01250000092", role="admin")
     ac, ah = login("01250000092")
-    a = ac.post("/api/admin/ai/providers", json={"name": "cl-a", "kind": "anthropic", "api_key": "k-aaaa", "priority": 50}, headers=ah).json()["id"]
-    b = ac.post("/api/admin/ai/providers", json={"name": "cl-b", "kind": "anthropic", "api_key": "k-bbbb", "priority": 50}, headers=ah).json()["id"]
+    a = ac.post("/api/admin/ai/providers", json={"name": "cl-a", "kind": "anthropic", "api_key": "k-aaaa", "priority": 50, "daily_usd": 1.0}, headers=ah).json()["id"]
+    b = ac.post("/api/admin/ai/providers", json={"name": "cl-b", "kind": "anthropic", "api_key": "k-bbbb", "priority": 50, "daily_usd": 1.0}, headers=ah).json()["id"]
     ac.put(f"/api/admin/ai/providers/{a}/role", json={"role": "primary"}, headers=ah)
     ac.put(f"/api/admin/ai/providers/{b}/role", json={"role": "fallback"}, headers=ah)
     usage = {"cl-a": 5, "cl-b": 1}

@@ -30,6 +30,7 @@ class Lane:
     race: bool                    # may two keys run this lane in parallel?
     heavy_by_default: bool = False
     student_waits: bool = False    # someone is looking at the screen
+    user_content: bool = True      # the prompt carries the student's own lecture text or question
 
 
 LANES: dict[str, Lane] = {
@@ -37,10 +38,28 @@ LANES: dict[str, Lane] = {
     "content": Lane("content", "تلخيص وخريطة محتوى", ("summary", "concept_map"), race=False),
     "drill": Lane("drill", "اختبارات وبطاقات", ("quiz", "flashcards"), race=False),
     "video": Lane("video", "تحليل فيديو", ("video",), race=False, heavy_by_default=True),
-    "admin": Lane("admin", "مهام الإدارة", ("admin",), race=False),
+    "admin": Lane("admin", "مهام الإدارة", ("admin",), race=False, user_content=False),
 }
 
 TASK_LANE: dict[str, str] = {task: lane.code for lane in LANES.values() for task in lane.tasks}
+
+# How long one provider call may take before the router gives up on that key and moves to the next one. One flat 120 s
+# for every task meant a hung key could hold a student's question for two minutes: the answer lane has a person waiting,
+# and video analysis is the only lane that really needs minutes. The numbers are generous against measured latency
+# (a good answer call took 2-8 s), so a healthy key never trips them.
+TIMEOUTS: dict[str, float] = {"answer": 30.0, "content": 120.0, "drill": 60.0, "video": 240.0, "admin": 60.0}
+
+
+def carries_user_content(task: str | None) -> bool:
+    """Does work in this task send real student material (a lecture, a question, an uploaded file) to a model?
+
+    Everything except the platform's own admin work does. This is the test the free-tier rule uses, so a new task added
+    to a student lane is covered without touching the rule."""
+    return lane(task).user_content
+
+
+def timeout_seconds(task: str | None) -> float:
+    return TIMEOUTS.get(lane_of(task), 120.0)
 
 # Anything a caller passes that is not a known task is treated as a student answer: the safest lane to be
 # slow-and-expensive on is the one that also has the most fallbacks, and it never silently drops the race.
@@ -78,4 +97,5 @@ def tier_preference(difficulty: str) -> int:
 def lane_summary() -> list[dict]:
     """For the admin screen: the lanes as the router sees them."""
     return [{"code": ln.code, "label": ln.label, "tasks": list(ln.tasks), "race": ln.race,
-             "heavy_by_default": ln.heavy_by_default, "student_waits": ln.student_waits} for ln in LANES.values()]
+             "heavy_by_default": ln.heavy_by_default, "student_waits": ln.student_waits,
+             "timeout_s": TIMEOUTS.get(ln.code), "user_content": ln.user_content} for ln in LANES.values()]

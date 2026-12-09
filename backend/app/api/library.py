@@ -3,6 +3,7 @@ Rules: only open licences from a fixed list; source, author and credit line are 
 until an admin publishes it (the review mark); an inserted copy is the student's own stored file and counts toward their quota."""
 from __future__ import annotations
 import re
+import uuid
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel
@@ -164,10 +165,22 @@ def ai_image(body: AiImageBody, db: Session = Depends(get_db), admin: User = Dep
         st = get_settings(); acct, token = st.cloudflare_account_id or "", st.cloudflare_api_token or ""
     if not token:
         raise HTTPException(409, "no_cloudflare_key")
+    # The image comes out of the same Workers AI free allowance the students' questions use, so it is booked like any
+    # other model call: reserved before the network, released when it fails, settled at zero money after it works.
+    # Without this the illustration sat outside the ledger and quietly ate the day's question quota.
+    from ..orchestration import budget
+    key = f"img:{admin.id}:{uuid.uuid4().hex[:24]}"
+    res = budget.reserve(db, admin, "image", 1, 0.0, key, source="user")
+    if not res.ok:
+        raise HTTPException(429, res.reason or "budget")
+    db.commit()   # الحجز يتسجل قبل نداء الشبكة
     try:
         img = aiimage.shrink(aiimage.generate(prompt, acct, token, aiimage_client()))
     except aiimage.AiImageError as e:
+        budget.release(db, res.id or 0)
+        db.commit()
         raise HTTPException(502 if e.code != "quota" else 429, f"ai_image_{e.code}")
+    budget.finalize(db, res.id or 0, 0.0, "cloudflare-image", aiimage.MODEL, 0, 0)
     pmime = sniff(img)
     if not pmime:
         raise HTTPException(502, "ai_image_bad_response")

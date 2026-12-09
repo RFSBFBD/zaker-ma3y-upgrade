@@ -227,8 +227,12 @@ class StudyPack(BaseModel):
 
 
 def _loads(raw: str) -> object:
-    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I)
-    return json.loads(t)
+    """Strict about the shape a caller needs, tolerant about the framing the model wrapped it in (see core.jsonish)."""
+    from ..core import jsonish
+    o = jsonish.loads(raw)
+    if o is None:
+        raise ValueError("no_json_object")
+    return o
 
 
 def _cites(v: object, count: int) -> list[int]:
@@ -310,10 +314,21 @@ def looks_incomplete(text: str) -> bool:
     return not t or t[-1] in ":：،,؛;" or t.endswith(("...", "…"))
 
 
+def answer_object(raw: str):
+    """The answer object the model meant, or None when it replied without one (prose, an analysis-only object, a broken
+    wrapper). A real supported=false object IS returned: a "not in the lecture" verdict is an answer, not a framing fault."""
+    from ..core import jsonish
+    return jsonish.find(raw, ("answer", "supported"))
+
+
+def cites_ok(o: dict, allowed: list[Segment]) -> bool:
+    """Whether an answer object cites at least one segment the model was actually given (its own numbers, any format)."""
+    return bool(_cites(o.get("cites"), max((s.n for s in allowed), default=0)))
+
+
 def parse_answer(raw: str, allowed: list[Segment]) -> Answer | None:
-    try:
-        o = _loads(raw)
-    except ValueError:
+    o = answer_object(raw)
+    if o is None:
         return None
     if not isinstance(o, dict) or o.get("supported") is not True:
         return None

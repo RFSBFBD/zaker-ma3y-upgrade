@@ -18,6 +18,90 @@ class ProviderError(Exception):
     pass
 
 
+class RateLimited(TransientProviderError):
+    """HTTP 429, with the wait the provider itself asked for.
+
+    A flat 15-minute bench for every 429 threw away working keys: a free tier of 20 requests a minute went out of service
+    for a quarter of an hour after one busy second. ``retry_after`` is what the provider named (seconds), or None when it
+    said nothing; the router benches the key for that, clamped, instead of guessing."""
+
+    def __init__(self, message: str = "http_429", retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _retry_after(r: httpx.Response) -> float | None:
+    """Seconds the provider asked us to wait: ``Retry-After`` (seconds, or an HTTP date) or the OpenAI-style
+    ``x-ratelimit-reset-requests`` / ``x-ratelimit-reset-tokens`` ("1s", "6m0s", "1h2m3s"). None when it says nothing."""
+    raw = (r.headers.get("retry-after") or "").strip()
+    if raw:
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            pass
+        try:
+            from email.utils import parsedate_to_datetime
+            from datetime import datetime, timezone
+            when = parsedate_to_datetime(raw)
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+            return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
+        except (TypeError, ValueError):
+            pass
+    for h in ("x-ratelimit-reset-requests", "x-ratelimit-reset-tokens"):
+        raw = (r.headers.get(h) or "").strip()
+        if not raw:
+            continue
+        import re
+        total, matched = 0.0, False
+        for num, unit in re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)", raw):
+            matched = True
+            total += float(num) * {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}[unit]
+        if matched:
+            return total
+    return None
+
+
+# What a spent allowance looks like in a response body. Only the provider's own words decide between "slow down"
+# (a per-minute rate limit, which gets a RateLimited and a bench for the wait it asked for) and "the allowance for today
+# is gone" (which no retry now can fix, and which the student must hear as its own message).
+# Honest limit: Workers AI's exact body for a spent neuron allowance has not been observed live; these are the phrasings
+# its own documentation and error pages use, matched case-insensitively on the body.
+_QUOTA_WORDS = ("neuron", "free allocation", "daily limit", "daily quota", "quota exceeded", "exceeded your quota",
+                "insufficient quota", "out of quota", "no remaining quota", "quota exhausted")
+
+
+def _quota_hit(r: httpx.Response) -> bool:
+    """A 429 whose body says the allowance is spent, not "you are going too fast"."""
+    try:
+        body = (r.text or "").lower()
+    except Exception:  # noqa: BLE001 - an unreadable body is not evidence of a spent quota
+        return False
+    return any(w in body for w in _QUOTA_WORDS)
+
+
+class QuotaExhausted(ProviderError):
+    """HTTP 429 whose body says the allowance for today is spent (Workers AI's 10,000 neurons, a free daily quota).
+
+    Not transient: retrying now, or switching model on the same account, changes nothing until the provider resets.
+    Not a fault either, so it gets its own reason all the way to the student instead of the generic "busy" line.
+    It is a ProviderError, so the router moves to the next key at once without retrying this one."""
+
+
+class InsufficientCredit(ProviderError):
+    """The provider's account is out of credit (HTTP 402).
+
+    Not a transient fault and not a model fault: retrying, or trying another model on the same key, changes nothing.
+    It stops the chain at once and is reported as its own reason, so the admin sees "out of credit" instead of a fault
+    that looks like a network blip (a real OpenRouter balance hit zero on 2026-12-09 and every call surfaced as
+    provider_error after a wasted retry and a wasted model switch)."""
+
+
+def _to(timeout: float | None) -> dict:
+    """httpx reads timeout=None as "wait forever", so the argument is passed only when a timeout was asked for."""
+    return {"timeout": timeout} if timeout else {}
+
+
 @dataclass
 class GenResult:
     text: str
@@ -29,8 +113,8 @@ class AiProvider(Protocol):
     name: str
     model: str
 
-    def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult: ...
-    def transcribe(self, audio: bytes, mime: str) -> GenResult: ...
+    def generate(self, system: str, prompt: str, json_mode: bool = False, timeout: float | None = None) -> GenResult: ...
+    def transcribe(self, audio: bytes, mime: str, timeout: float | None = None) -> GenResult: ...
     def estimate_cost(self, tokens_in: int, tokens_out: int, audio: bool = False) -> float: ...
 
 
@@ -52,14 +136,20 @@ class GeminiProvider:
         p_in, p_audio, p_out = GEMINI_PRICES.get(self.model, GEMINI_PRICES["gemini-3.1-flash-lite"])
         return (tokens_in * (p_audio if audio else p_in) + tokens_out * p_out) / 1e6
 
-    def _call(self, body: dict) -> GenResult:
+    def _call(self, body: dict, timeout: float | None = None) -> GenResult:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
         try:
-            r = self._client.post(url, json=body, headers={"x-goog-api-key": self._key})
+            r = self._client.post(url, json=body, headers={"x-goog-api-key": self._key}, **_to(timeout))
         except httpx.TransportError as e:
             raise TransientProviderError("transport") from e
-        if r.status_code == 429 or r.status_code >= 500:
+        if r.status_code == 429:
+            if _quota_hit(r):
+                raise QuotaExhausted("quota_exhausted")
+            raise RateLimited("http_429", _retry_after(r))
+        if r.status_code >= 500:
             raise TransientProviderError(f"http_{r.status_code}")
+        if r.status_code == 402:
+            raise InsufficientCredit("http_402")
         if r.status_code != 200:
             raise ProviderError(f"http_{r.status_code}")
         data = r.json()
@@ -71,29 +161,29 @@ class GeminiProvider:
         return GenResult("".join(p.get("text", "") for p in parts), u.get("promptTokenCount", 0),
                          u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0))
 
-    def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
+    def generate(self, system: str, prompt: str, json_mode: bool = False, timeout: float | None = None) -> GenResult:
         body = {"systemInstruction": {"parts": [{"text": system}]},
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                 "generationConfig": {"responseMimeType": "application/json"} if json_mode else {}}
-        return self._call(body)
+        return self._call(body, timeout)
 
-    def transcribe(self, audio: bytes, mime: str) -> GenResult:
+    def transcribe(self, audio: bytes, mime: str, timeout: float | None = None) -> GenResult:
         import base64
         body = {"contents": [{"role": "user", "parts": [
             {"text": "فرّغ الصوت ده كلمة بكلمة بلغته الأصلية (عربي مصري مع مصطلحات إنجليزية). اكتب النص فقط من غير تلخيص أو إضافات."},
             {"inlineData": {"mimeType": mime, "data": base64.b64encode(audio).decode()}}]}]}
-        return self._call(body)
+        return self._call(body, timeout)
 
 
 OCR_PROMPT = ("اكتب النص الموجود في الصورة دي بالظبط زي ما هو مكتوب، بالعربي أو الإنجليزي، وبنفس ترتيب السطور. "
               "ممنوع تضيف شرح أو تلخيص أو كلام من عندك. لو كلمة مش واضحة اكتب [غير واضح] مكانها. لو مفيش نص في الصورة رجّع نص فاضي.")
 
 
-def _ocr_method(self, image: bytes, mime: str) -> GenResult:
+def _ocr_method(self, image: bytes, mime: str, timeout: float | None = None) -> GenResult:
     import base64
     body = {"contents": [{"role": "user", "parts": [{"text": OCR_PROMPT},
                                                      {"inlineData": {"mimeType": mime, "data": base64.b64encode(image).decode()}}]}]}
-    return self._call(body)
+    return self._call(body, timeout)
 
 
 GeminiProvider.ocr_image = _ocr_method  # type: ignore[attr-defined]
@@ -157,7 +247,7 @@ class CloudflareProvider:
         p_in, p_out = CLOUDFLARE_PRICES.get(self.model, CLOUDFLARE_PRICES["@cf/openai/gpt-oss-120b"])
         return (tokens_in * p_in + tokens_out * p_out) / 1e6
 
-    def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
+    def generate(self, system: str, prompt: str, json_mode: bool = False, timeout: float | None = None) -> GenResult:
         url = self._url()
         budgets = _budgets(getattr(self, "max_tokens", 4000))
         for i, budget in enumerate(budgets):
@@ -166,11 +256,17 @@ class CloudflareProvider:
             if json_mode:
                 body["response_format"] = {"type": "json_object"}
             try:
-                r = self._client.post(url, json=body, headers={"Authorization": f"Bearer {self._token}"})
+                r = self._client.post(url, json=body, headers={"Authorization": f"Bearer {self._token}"}, **_to(timeout))
             except httpx.TransportError as e:
                 raise TransientProviderError("transport") from e
-            if r.status_code == 429 or r.status_code >= 500:
+            if r.status_code == 429:
+                if _quota_hit(r):
+                    raise QuotaExhausted("quota_exhausted")
+                raise RateLimited("http_429", _retry_after(r))
+            if r.status_code >= 500:
                 raise TransientProviderError(f"http_{r.status_code}")
+            if r.status_code == 402:
+                raise InsufficientCredit("http_402")
             if r.status_code != 200:
                 raise ProviderError(f"http_{r.status_code}")
             try:
@@ -189,7 +285,7 @@ class CloudflareProvider:
             return GenResult(text, int(u.get("prompt_tokens", 0) or 0), int(u.get("completion_tokens", 0) or 0))
         raise ProviderError("truncated")   # unreachable: the last budget either answers or raises above
 
-    def transcribe(self, audio: bytes, mime: str) -> GenResult:
+    def transcribe(self, audio: bytes, mime: str, timeout: float | None = None) -> GenResult:
         raise ProviderError("transcribe_not_supported")  # speech-to-text is a different endpoint, not built
 
 
@@ -282,14 +378,16 @@ class OpenRouterProvider(OpenAICompatProvider):
         p_in, p_out = OPENROUTER_PRICES.get(self.model, self.CEILING)
         return (tokens_in * p_in + tokens_out * p_out) / 1e6
 
-    def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
+    def generate(self, system: str, prompt: str, json_mode: bool = False, timeout: float | None = None) -> GenResult:
         last: Exception | None = None
         for m in self.models:
             self.model = m
             try:
-                return super().generate(system, prompt, json_mode)
+                return super().generate(system, prompt, json_mode, timeout)
             except TransientProviderError:
                 raise                        # rate limit / 5xx / transport: the same model, and the router decides
+            except InsufficientCredit:
+                raise                        # the balance, not the model: another model on this key fails the same way
             except ProviderError as e:
                 if str(e) in ("http_401", "http_403"):
                     raise                    # the key, not the model: another model would be rejected the same way
@@ -306,8 +404,10 @@ class ClaudeProvider:
     x-api-key, an anthropic-version header is required, the system prompt is a top-level field, max_tokens is mandatory, and the
     answer is a list of content blocks of which only the text blocks are read. stop_reason "max_tokens" means the answer was cut
     off: that is an error here, never a partial answer. Vendor prices change per model, so none are hardcoded: estimate_cost uses a
-    deliberately high ceiling and the budget gate stays conservative. json_mode is not a request field here; a task that needs JSON
-    asks for it in the prompt. No real Anthropic call has been made from this repo yet: unit tests use a mocked transport."""
+    deliberately high ceiling and the budget gate stays conservative. There is no response_format field on this API, so
+    json_mode is enforced the way the Messages API allows: the reply is prefilled with an opening brace, which the model
+    must continue, and the brace is put back on the text we return. No real Anthropic call has been made from this repo
+    yet: unit tests use a mocked transport."""
     name = "anthropic"
     CEILING = (6.0, 30.0)   # USD per 1M tokens (input, output): a conservative stand-in, not a vendor quote
 
@@ -320,25 +420,36 @@ class ClaudeProvider:
     def estimate_cost(self, tokens_in: int, tokens_out: int, audio: bool = False) -> float:
         return (tokens_in * self.CEILING[0] + tokens_out * self.CEILING[1]) / 1e6
 
-    def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
+    def generate(self, system: str, prompt: str, json_mode: bool = False, timeout: float | None = None) -> GenResult:
         budgets = _budgets(getattr(self, "max_tokens", 4000))
         for i, budget in enumerate(budgets):
             try:
-                return self._generate_once(system, prompt, budget)
+                return self._generate_once(system, prompt, budget, timeout, json_mode)
             except _CutByBudget:
                 if i + 1 >= len(budgets):
                     raise ProviderError("truncated") from None
 
-    def _generate_once(self, system: str, prompt: str, budget: int) -> GenResult:
-        body: dict = {"model": self.model, "max_tokens": budget, "system": system,
-                      "messages": [{"role": "user", "content": prompt}]}
+    def _generate_once(self, system: str, prompt: str, budget: int, timeout: float | None = None,
+                       json_mode: bool = False) -> GenResult:
+        messages: list[dict] = [{"role": "user", "content": prompt}]
+        if json_mode:
+            # The documented way to make this API answer in JSON: start the reply for it. A prefill is not an instruction
+            # the model may ignore, so the answer comes back as a JSON object body instead of a paragraph about one.
+            messages.append({"role": "assistant", "content": "{"})
+        body: dict = {"model": self.model, "max_tokens": budget, "system": system, "messages": messages}
         try:
             r = self._client.post("https://api.anthropic.com/v1/messages", json=body,
-                                  headers={"x-api-key": self._key, "anthropic-version": ANTHROPIC_VERSION})
+                                  headers={"x-api-key": self._key, "anthropic-version": ANTHROPIC_VERSION}, **_to(timeout))
         except httpx.TransportError as e:
             raise TransientProviderError("transport") from e
-        if r.status_code == 429 or r.status_code >= 500:
+        if r.status_code == 429:
+            if _quota_hit(r):
+                raise QuotaExhausted("quota_exhausted")
+            raise RateLimited("http_429", _retry_after(r))
+        if r.status_code >= 500:
             raise TransientProviderError(f"http_{r.status_code}")
+        if r.status_code == 402:
+            raise InsufficientCredit("http_402")
         if r.status_code != 200:
             raise ProviderError(f"http_{r.status_code}")
         try:
@@ -347,6 +458,8 @@ class ClaudeProvider:
                 raise _CutByBudget()
             blocks = d.get("content") or []
             text = "".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
+            if json_mode and not text.lstrip().startswith("{"):
+                text = "{" + text          # the prefill we sent is not part of the reply: put it back
             u = d.get("usage") or {}
             tokens_in, tokens_out = int(u.get("input_tokens", 0) or 0), int(u.get("output_tokens", 0) or 0)
         except (ValueError, KeyError, TypeError) as e:
@@ -355,7 +468,7 @@ class ClaudeProvider:
             raise ProviderError("bad_response_shape")
         return GenResult(text, tokens_in, tokens_out)
 
-    def transcribe(self, audio: bytes, mime: str) -> GenResult:
+    def transcribe(self, audio: bytes, mime: str, timeout: float | None = None) -> GenResult:
         raise ProviderError("transcribe_not_supported")   # no speech-to-text endpoint is wired for this vendor
 
 
@@ -363,7 +476,21 @@ def get_provider() -> AiProvider | None:
     """None when no key is configured: the app then says 'AI not connected' and fabricates nothing."""
     s = get_settings()
     if s.ai_provider == "openrouter":
-        return OpenRouterProvider(openrouter_key(), openrouter_models_from_env()) if openrouter_key() else None
+        # Same switch the registry honours: OpenRouter is the one provider here that can spend real credit, so the
+        # env-key fallback stays closed unless an admin wrote "1". A missing setting or a broken read means closed.
+        try:
+            from ..core.db import new_session
+            from ..core.settings_store import get_setting
+            _db = new_session()
+            try:
+                allowed = get_setting(_db, "ai_openrouter_enabled") == "1"
+            finally:
+                _db.close()
+        except Exception:  # noqa: BLE001
+            allowed = False
+        if not allowed or not openrouter_key():
+            return None
+        return OpenRouterProvider(openrouter_key(), openrouter_models_from_env())
     if s.ai_provider == "cloudflare":
         return CloudflareProvider(s.cloudflare_api_token, s.cloudflare_account_id, s.cloudflare_model) if s.cloudflare_api_token and s.cloudflare_account_id else None
     return GeminiProvider(s.gemini_api_key, s.gemini_model) if s.gemini_api_key else None

@@ -110,18 +110,27 @@ def test_unexpected_crash_returns_friendly_json_and_is_logged(db, monkeypatch):
     assert e and "ZeroDivisionError" in e.detail and "/api/lectures" in e.detail
 
 
-def test_usage_caps_are_open_by_default_and_can_be_switched_back_on(db):
+def test_the_money_caps_are_on_by_default_and_can_be_opened(db):
+    """The platform does not spend without a ceiling (the caps went on by default with the router hardening):
+    $2 a day in total and $0.10 per student. The trial question cap is a separate decision and stays open."""
     from app.orchestration import budget
     from app.core.settings_store import get_setting, set_setting
     u = make_user(db, phone="01277770047")
-    for k in ("daily_global_budget_usd", "user_daily_budget_usd", "trial_chat_questions"):
-        assert get_setting(db, k) == "0"
-    r = budget.reserve(db, u, "question", 1, 50.0, "open-1")
-    assert r.ok
-    set_setting(db, "user_daily_budget_usd", "0.5")
-    r2 = budget.reserve(db, u, "question", 1, 50.0, "open-2")
-    assert not r2.ok and r2.reason == "daily_user"
+    assert float(get_setting(db, "daily_global_budget_usd")) == 2.0
+    assert float(get_setting(db, "user_daily_budget_usd")) == 0.10
+    assert get_setting(db, "trial_chat_questions") == "0", "the trial question cap is not a money cap"
+    # a call estimated above the student's whole daily allowance is refused before it is made
+    r = budget.reserve(db, u, "question", 1, 0.5, "cap-1")
+    assert not r.ok and r.reason == "daily_user"
+    # 0 is not "open": it is the narrowest setting, so a paid call is still refused
     set_setting(db, "user_daily_budget_usd", "0"); db.commit()
+    r_zero = budget.reserve(db, u, "question", 1, 0.5, "cap-zero")
+    assert not r_zero.ok and r_zero.reason == "daily_user", "0 means no paid spending, never no cap"
+    # raising the cap lets the same call through
+    set_setting(db, "user_daily_budget_usd", "5"); db.commit()
+    r2 = budget.reserve(db, u, "question", 1, 0.5, "cap-2")
+    assert r2.ok
+    set_setting(db, "user_daily_budget_usd", "0.10"); db.commit()
 
 
 def test_broad_questions_are_detected_and_get_wider_retrieval():

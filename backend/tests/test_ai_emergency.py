@@ -3,7 +3,7 @@ instead of offering a button that fails. Found in the preview testing round."""
 from conftest import make_user
 from test_library import login
 
-P = {"name": "gem-emergency", "kind": "gemini", "model": "gemini-x", "api_key": "k-emergency-1234"}
+P = {"name": "gem-emergency", "kind": "gemini", "model": "gemini-x", "api_key": "k-emergency-1234", 'daily_usd': 1.0}
 
 
 def test_emergency_stop_closes_ai_for_students(db, monkeypatch):

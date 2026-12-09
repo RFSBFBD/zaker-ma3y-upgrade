@@ -31,7 +31,12 @@ class ModelAnswer(BaseModel):
 
 
 def _loads(raw: str) -> object:
-    return json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw or "").strip(), flags=re.I))
+    """Tolerant about the framing the model wrapped it in, strict about what parse_sourced then requires (core.jsonish)."""
+    from ..core import jsonish
+    o = jsonish.loads(raw)
+    if o is None:
+        raise ValueError("no_json_object")
+    return o
 
 
 def parse_sourced(raw: str, allowed: set[str]) -> ModelAnswer | None:

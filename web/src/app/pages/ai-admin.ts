@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Api, ApiError } from '../api';
 import { T } from '../i18n';
 
-export interface Prov { id: number; name: string; kind: string; base_url: string; model: string; account_id: string; enabled: boolean; role: string; key: string; priority?: number; weight?: number; daily_requests?: number; daily_tokens?: number }
+export interface Prov { id: number; name: string; kind: string; base_url: string; model: string; account_id: string; enabled: boolean; role: string; key: string; priority?: number; weight?: number; daily_requests?: number; daily_tokens?: number; trains_on_data?: boolean | null; trains_on_data_effective?: boolean }
 export interface Route { provider_id: number | null; model: string }
 export interface PresetCell { provider_id: number | null; name: string | null; tier: number | null }
 export interface PresetView { recommended: Record<string, PresetCell>; current: Record<string, PresetCell>; auto: boolean; providers: number }
@@ -73,6 +73,8 @@ const TASKS: [string, string, string][] = [
         <button class="btn small ghost" (click)="role(p, 'primary')" [disabled]="!p.enabled">{{ 'خليه أساسي' | t:'Make primary' }}</button>
         <button class="btn small ghost" (click)="role(p, 'fallback')" [disabled]="!p.enabled">{{ 'خليه احتياطي' | t:'Make fallback' }}</button>
         <button class="btn small ghost" (click)="toggle(p)">{{ p.enabled ? ('وقّف' | t:'Disable') : ('شغّل' | t:'Enable') }}</button>
+        <span class="pill2" [class.warn]="p.trains_on_data_effective" [attr.data-trains]="p.trains_on_data_effective">{{ p.trains_on_data_effective ? ('بيتدرّب على البيانات' | t:'Trains on data') : ('مش بيتدرّب' | t:'No training') }}</span>
+        <button class="btn small ghost" (click)="trains(p, !p.trains_on_data_effective)">{{ p.trains_on_data_effective ? ('اعتبره آمن' | t:'Mark as safe') : ('اعتبره بيتدرّب' | t:'Mark as training') }}</button>
         <button class="btn small ghost" (click)="test(p)">{{ 'اختبر الاتصال' | t:'Test connection' }}</button>
         <button class="btn small ghost" (click)="edit(p)">{{ 'عدّل' | t:'Edit' }}</button>
         <button class="btn small ghost" (click)="remove(p)">{{ 'امسح' | t:'Delete' }}</button>
@@ -138,6 +140,12 @@ const TASKS: [string, string, string][] = [
         <label>{{ 'الراوتر شغال' | t:'Router on' }}<input id="rton" type="checkbox" [checked]="rt().settings.enabled" (change)="saveRouter({ enabled: $any($event.target).checked })"></label>
         <label>{{ 'السباق بعد (ms، 0 = مقفول)' | t:'Race after (ms, 0 = off)' }}<input id="rtrace" type="number" min="0" max="120000" [value]="rt().settings.race_ms" (change)="saveRouter({ race_ms: +$any($event.target).value })"></label>
         <label>{{ 'أقصى توازي' | t:'Max parallel' }}<input id="rtpar" type="number" min="1" max="16" [value]="rt().settings.max_parallel" (change)="saveRouter({ max_parallel: +$any($event.target).value })"></label>
+        <label>{{ 'أقصى طلبات شغالة على مفتاح واحد (0 = مفتوح)' | t:'Max in-flight per key (0 = no cap)' }}<input id="rtcap" type="number" min="0" max="64" [value]="rt().settings.max_inflight_per_key" (change)="saveRouter({ max_inflight_per_key: +$any($event.target).value })"></label>
+        <label>{{ 'المزوّد الفري لمين؟' | t:'Free tier for' }}<select id="rtfree" [value]="rt().settings.free_scope" (change)="saveRouter({ free_scope: $any($event.target).value })">
+          <option value="general_only">{{ 'شغل من غير محتوى طلبة' | t:'work without student content' }}</option>
+          <option value="off">{{ 'مقفول تمامًا' | t:'off' }}</option>
+          <option value="all">{{ 'كل حاجة (للتجربة)' | t:'everything (testing)' }}</option>
+        </select></label>
       </div>
       <p class="small muted" id="rtwrap-hint">{{ 'على الموبايل اسحب الجدول لليسار عشان تشوف باقي الأعمدة.' | t:'On a phone, swipe the table left to see the other columns.' }}</p>
       <div class="tablewrap"><table id="rtkeys"><tr><th>{{ 'المفتاح' | t:'Key' }}</th><th>{{ 'الطبقة' | t:'Tier' }}</th><th>{{ 'طلبات النهاردة' | t:'Requests today' }}</th><th>Tokens</th><th>{{ 'التكلفة' | t:'Cost' }}</th><th>{{ 'أخطاء' | t:'Errors' }}</th><th>{{ 'متوسط الزمن' | t:'Avg ms' }}</th><th>{{ 'الحالة' | t:'Status' }}</th></tr>
@@ -150,6 +158,19 @@ const TASKS: [string, string, string][] = [
         </table></div>
       }
       <p class="small muted" id="rtraces">{{ 'سباقات النهاردة' | t:'Races today' }}: {{ rt().races?.started || 0 }} — {{ 'كسبها المفتاح التاني' | t:'won by the second key' }}: {{ rt().races?.second_won || 0 }}</p>
+      @if (ans(); as a) {
+        <h3>{{ 'نسبة نجاح الإجابة' | t:'Answer success rate' }}</h3>
+        <p class="small" id="rtanswers">
+          <b dir="ltr">{{ a.quality_rate_pct ?? '—' }}%</b> {{ 'جودة (نجح ÷ (تشغيلات − أعطال منصة))' | t:'quality (ok / (runs - platform failures))' }}
+          · <b dir="ltr">{{ a.student_view_rate_pct ?? '—' }}%</b> {{ 'زي ما الطالب شافه (نجح ÷ كل التشغيلات)' | t:'as the student saw it (ok / all runs)' }}
+        </p>
+        <p class="small muted" id="rtanscounts">{{ 'تشغيلات' | t:'Runs' }}: {{ a.runs }} · {{ 'نجح' | t:'ok' }}: {{ a.ok }} · {{ 'امتنع' | t:'abstained' }}: {{ a.abstain }} · {{ 'أعطال منصة' | t:'platform failures' }}: {{ a.infra }} · {{ 'إعادات محاولة' | t:'retries' }}: {{ a.retried }}</p>
+        @if (a.reasonList?.length) {
+          <p class="small muted" id="rtansreasons">{{ 'أسباب الامتناع' | t:'Why it abstained' }}:
+            @for (r of a.reasonList; track r.reason) { <span dir="ltr">{{ r.reason }} ({{ r.count }})</span> }
+          </p>
+        }
+      }
       @if (routerMsg()) { <p class="small" id="routormsg" role="status">{{ routerMsg() }}</p> }
     }
   </section>
@@ -171,7 +192,7 @@ export class AiAdminPage implements OnInit {
   private api = inject(Api);
   tasks = TASKS;
   provs = signal<Prov[]>([]); routes = signal<Record<string, Route>>({}); canStore = signal(true);
-  rt = signal<any>(null); routerMsg = signal('');
+  rt = signal<any>(null); routerMsg = signal(''); ans = signal<any>(null);
   usage = signal<any>(null); alerts = signal<{ code: string; provider?: string; age_days?: number; percent_used?: number | null; student?: string; requests_last_hour?: number; requests_last_minute?: number; cap?: number; limit_per_minute?: number }[]>([]); provUsage = signal<any[]>([]);
   err = signal(''); msg = signal(''); busy = signal(false);
   settings: Record<string, string> = {}; limReq = 0; limTok = 0; limHour = 60; limShare = 80;
@@ -194,7 +215,12 @@ export class AiAdminPage implements OnInit {
     } catch (e) { this.fail(e); }
   }
   /** The router panel is its own request: a router endpoint that is not deployed yet must not blank the page. */
-  async loadRouter() { try { this.rt.set(await this.api.admin('GET', '/ai/router')); } catch { this.rt.set(null); } }
+  async loadRouter() {
+    try { this.rt.set(await this.api.admin('GET', '/ai/router')); } catch { this.rt.set(null); }
+    // The answer success rate comes from the rows the pipeline itself writes, so this panel and any measurement agree.
+    try { const a: any = await this.api.admin('GET', '/ai/router/answers'); a.reasonList = Object.entries(a.reasons ?? {}).map(([reason, count]) => ({ reason, count })); this.ans.set(a); }
+    catch { this.ans.set(null); }
+  }
   async saveRouter(patch: object) {
     this.routerMsg.set('');
     try { const settings = await this.api.admin('PUT', '/ai/router/settings', patch); this.rt.set({ ...(this.rt() ?? {}), settings }); this.routerMsg.set('اتحفظ.'); }
@@ -248,6 +274,7 @@ export class AiAdminPage implements OnInit {
   }
   async toggle(p: Prov) { await this.put(p, { ...p, api_key: '', enabled: !p.enabled }); }
   private async put(p: Prov, b: object) { this.err.set(''); try { await this.api.admin('PUT', `/ai/providers/${p.id}`, b); await this.load(); } catch (e) { this.fail(e); } }
+  async trains(p: Prov, value: boolean) { this.err.set(''); try { await this.api.admin('PUT', `/ai/providers/${p.id}/trains_on_data`, { trains_on_data: value }); await this.load(); } catch (e) { this.fail(e); } }
   async role(p: Prov, role: string) { this.err.set(''); try { await this.api.admin('PUT', `/ai/providers/${p.id}/role`, { role }); await this.load(); } catch (e) { this.fail(e); } }
   async remove(p: Prov) { if (!confirm('تمسح المزود ' + p.name + '؟')) return; try { await this.api.admin('DELETE', `/ai/providers/${p.id}`); await this.load(); } catch (e) { this.fail(e); } }
   async test(p: Prov) {
