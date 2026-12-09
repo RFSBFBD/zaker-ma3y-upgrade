@@ -1,0 +1,66 @@
+# Implementation Status — Zaker Ma3y
+
+As of 2026-12-09, commit `2c619d0` on `main`, audit branch `audit/engineering-pass`.
+Companion documents: `docs/ENGINEERING_AUDIT.md` (what is wrong and why), `docs/ROADMAP.md` (what happens next, in order).
+
+Status values: **VERIFIED** (proved by a run in this repo) / **PARTIALLY IMPLEMENTED** / **NOT IMPLEMENTED** /
+**BLOCKED** (needs a secret, a permission or a decision from محمد) / **NOT VERIFIED** (exists, no evidence).
+
+## Acceptance criteria from the brief
+
+| # | Criterion | Status | Evidence or gap |
+| --- | --- | --- | --- |
+| 1 | Backend starts successfully | **VERIFIED** | App factory imports and serves under pytest (`TestClient` across 909 tests); `/api/health`, `/api/ready` implemented. Not started as a container here (no Docker) |
+| 2 | Frontend builds successfully | **VERIFIED** | `npx ng build` -> `dist/web`, 14 s, 2 warnings (D-09, D-10) |
+| 3 | Database migrations are consistent | **VERIFIED** | `tests/test_zz_alembic.py`: upgrade from empty + model drift check pass. Numbering hole 0035 recorded as D-13 |
+| 4 | Core user flows work | **PARTIALLY IMPLEMENTED** | Every flow has API and component tests; there is **no end-to-end browser test** (T-01) |
+| 5 | Authentication and authorisation verified | **VERIFIED** | `test_api.py`, `test_account.py`, `test_account_lock.py`, `test_security_sweep.py` (302 tests) |
+| 6 | Tenant isolation tested | **VERIFIED** | `test_security_sweep.py` sweeps every route with a second account |
+| 7 | Upload and storage workflows are durable | **PARTIALLY IMPLEMENTED** | Pipeline verified end to end in tests; durability on the deployment is **not** (ephemeral `/data/media`, no S3 abstraction, no backup): D-03, D-04, D-05 |
+| 8 | Background workers operate correctly | **VERIFIED** | `test_queue.py`, `test_inline_jobs.py`, heartbeat prevents a double charge; wake-file path only partially verified (P-03) |
+| 9 | AI workflows tested against real providers | **BLOCKED** | No provider key in this environment. Everything runs against `FakeProvider` |
+| 10 | AI quality limitations documented | **VERIFIED** | `docs/ARCHITECTURE.md` ("Weak grounding checks"), README status section. A scored evaluation set does not exist yet (T-03) |
+| 11 | 3D viewer lifecycle is safe | **PARTIALLY IMPLEMENTED** | Geometry/material/renderer/controls are disposed; textures are not, and a close during load leaks the scene (D-06) |
+| 12 | Anatomy Atlas implemented and verified to documented scope | **NOT IMPLEMENTED** | Seven draft organ GLBs, no structure model, no hierarchy, no mesh mapping |
+| 13 | Canvas annotations work | **VERIFIED** | `note-canvas.spec.ts` (14), `notebook.spec.ts` (19) |
+| 14 | Model-anchored annotations | **NOT IMPLEMENTED** | Only a snapshot-to-sticker exists |
+| 15 | Critical security findings resolved or explicitly blocked | **PARTIALLY IMPLEMENTED** | The code-level items are done and tested; S-01 is blocked on a secret, S-02/S-03 are open |
+| 16 | No known critical data-loss defects remain | **PARTIALLY IMPLEMENTED** | No destructive application path found; D-03 and D-05 are real durability risks |
+| 17 | Automated tests have actual execution results | **VERIFIED** | Backend 902 passed / 7 skipped / 0 failed; frontend 170 passed / 22 files; build green |
+| 18 | Deployment documentation matches the real configuration | **PARTIALLY IMPLEMENTED** | `docs/PRODUCTION_STATE.md` describes the 2026-12-07 deployment honestly, including what was not checked; it is not re-verified today |
+| 19 | Monitoring and recovery requirements documented | **NOT IMPLEMENTED** | No backup/restore procedure, no RPO/RTO, no external error reporting |
+| 20 | No existing core functionality silently removed | **VERIFIED for this pass** | This pass is additive so far (documents only). Any later change lists its files in the change log below |
+
+## Phase status
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| 1 | Repository discovery and engineering audit | **VERIFIED** — `docs/ENGINEERING_AUDIT.md` |
+| 2 | Production stabilisation (backend, database, storage, config, backup) | **PARTIALLY IMPLEMENTED** — audit done, fixes queued (ROADMAP P0/P1) |
+| 3 | Frontend engineering and UX | **PARTIALLY IMPLEMENTED** — audit done, D-07/D-08/D-09/D-10 queued |
+| 4 | AI study system | **PARTIALLY IMPLEMENTED** — agent runtime and router exist and are tested; live quality **BLOCKED** on a key |
+| 5 | Universal 3D Anatomy Atlas | **NOT IMPLEMENTED** — architecture to be designed; assets are not available |
+| 6 | Security and privacy | **PARTIALLY IMPLEMENTED** — strong code-level posture, no external test, two open items |
+| 7 | Performance and scalability | **NOT VERIFIED** — no measurement harness; findings are from reading |
+| 8 | Automated testing | **PARTIALLY IMPLEMENTED** — 1072 tests pass, no E2E, no real-provider test |
+| 9 | CI/CD and deployment | **PARTIALLY IMPLEMENTED** — CI green by design, deploys on merge to `main` (a risk in itself), no rollback rehearsal |
+| 10 | Documentation | **IN PROGRESS** — 11 of 12 required documents were missing; this pass adds three |
+
+## Change log for this pass
+
+| Date | Change | Files |
+| --- | --- | --- |
+| 2026-12-09 | Engineering audit written from a real test run and code reading | `docs/ENGINEERING_AUDIT.md` |
+| 2026-12-09 | This status file | `docs/IMPLEMENTATION_STATUS.md` |
+| 2026-12-09 | Numbered roadmap with priorities and dependencies | `docs/ROADMAP.md` |
+
+No application code has been changed yet. No branch has been merged, nothing has been deployed, and no production
+data or account has been touched.
+
+## Environment facts recorded for the next run
+
+- Python 3.10 in this environment; the project requires >= 3.10 and CI uses 3.12. Both work.
+- `pip install -e ".[dev]"` installs in ~20 s; `npm ci` in ~16 s. Tests need no network after install.
+- One bash call is capped at ~120 s, so the backend suite is run in file chunks. A single call cannot finish it.
+- `pgserver` starts a real PostgreSQL per test session; the `db` fixture recreates the schema per test, which is the
+  main cost of the suite (D-12).
