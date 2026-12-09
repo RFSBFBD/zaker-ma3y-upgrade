@@ -26,6 +26,11 @@ def create_subject(db: Session, user: User, name: str) -> Subject:
     name = name.strip()[:80]
     if len(name) < 2:
         raise IngestError("subject_name")
+    # A locked account is outside its trial, so can_add_subject is False for it too and the student was told «التجربة
+    # بتسمح بمادة واحدة بس» — true of the trial, false of their account, and it hides the only thing they can act on.
+    # The lock is checked first so the reason they hear is the reason that applies.
+    if get_access(db, user).state == "locked":
+        raise IngestError("locked")
     if not can_add_subject(db, user):
         raise IngestError("subject_limit")
     s = Subject(user_id=user.id, name=name)
