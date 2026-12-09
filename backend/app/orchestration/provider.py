@@ -475,6 +475,14 @@ class ClaudeProvider:
 def get_provider() -> AiProvider | None:
     """None when no key is configured: the app then says 'AI not connected' and fabricates nothing."""
     s = get_settings()
+    if s.ai_provider == "e2e-fake":
+        # The browser end-to-end test drives a real server with a scripted model. Two switches must agree before it
+        # loads, so a stray setting in production can never turn AI into canned text.
+        import os
+        if os.environ.get("MSP_ALLOW_E2E_PROVIDER") != "1":
+            return None
+        from .e2e_provider import E2EFakeProvider
+        return E2EFakeProvider()
     if s.ai_provider == "openrouter":
         # Same switch the registry honours: OpenRouter is the one provider here that can spend real credit, so the
         # env-key fallback stays closed unless an admin wrote "1". A missing setting or a broken read means closed.
