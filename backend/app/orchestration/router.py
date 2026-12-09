@@ -359,7 +359,7 @@ class Router:
             return r
         except Exception as e:  # noqa: BLE001 - the class name is what gets logged, then it is re-raised
             error = type(e).__name__[:40]
-            self._cool_down_after(cand, str(e))
+            self._cool_down_after(cand, e)
             raise
         finally:
             ms = int((time.monotonic() - t0) * 1000)
@@ -378,14 +378,19 @@ class Router:
                     pass
 
     @staticmethod
-    def _cool_down_after(cand: Candidate, msg: str) -> None:
-        """A 429 is a quota/rate limit (skip the key for a while), 401/403 a rejected key (skip it longer). Both are
-        recorded for the admin. Anything else is left to the retry/failover logic."""
+    def _cool_down_after(cand: Candidate, err: Exception) -> None:
+        """A 429 is a rate limit or a spent quota (skip the key for as long as the provider asked), 401/403 a rejected key
+        (skip it longer). Both are recorded for the admin. Anything else is left to the retry/failover logic."""
+        msg = str(err)
         try:
             if msg == "http_429":
-                cooldown(cand, COOLDOWN_QUOTA)
+                asked = getattr(err, "retry_after", None)
+                wait = timedelta(seconds=min(max(float(asked), 5.0), 6 * 3600)) if asked else COOLDOWN_QUOTA
+                cooldown(cand, wait)
+                minutes = round(wait.total_seconds() / 60, 1)
                 admin_note("quota_out", cand.label,
-                           f"{cand.label} returned http_429 (limit reached); skipped for 15 minutes, requests moved to the next provider")
+                           f"{cand.label} returned http_429 (limit reached); skipped for {minutes} minutes "
+                           f"({'the wait it asked for' if asked else 'no retry-after header, default'}), requests moved to the next provider")
             elif msg in ("http_401", "http_403"):
                 cooldown(cand, COOLDOWN_AUTH)
                 admin_note("key_rejected", cand.label, f"{cand.label} rejected the key ({msg}); skipped for 30 minutes")

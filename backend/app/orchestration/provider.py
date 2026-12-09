@@ -18,6 +18,50 @@ class ProviderError(Exception):
     pass
 
 
+class RateLimited(TransientProviderError):
+    """HTTP 429, with the wait the provider itself asked for.
+
+    A flat 15-minute bench for every 429 threw away working keys: a free tier of 20 requests a minute went out of service
+    for a quarter of an hour after one busy second. ``retry_after`` is what the provider named (seconds), or None when it
+    said nothing; the router benches the key for that, clamped, instead of guessing."""
+
+    def __init__(self, message: str = "http_429", retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _retry_after(r: httpx.Response) -> float | None:
+    """Seconds the provider asked us to wait: ``Retry-After`` (seconds, or an HTTP date) or the OpenAI-style
+    ``x-ratelimit-reset-requests`` / ``x-ratelimit-reset-tokens`` ("1s", "6m0s", "1h2m3s"). None when it says nothing."""
+    raw = (r.headers.get("retry-after") or "").strip()
+    if raw:
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            pass
+        try:
+            from email.utils import parsedate_to_datetime
+            from datetime import datetime, timezone
+            when = parsedate_to_datetime(raw)
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+            return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
+        except (TypeError, ValueError):
+            pass
+    for h in ("x-ratelimit-reset-requests", "x-ratelimit-reset-tokens"):
+        raw = (r.headers.get(h) or "").strip()
+        if not raw:
+            continue
+        import re
+        total, matched = 0.0, False
+        for num, unit in re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)", raw):
+            matched = True
+            total += float(num) * {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}[unit]
+        if matched:
+            return total
+    return None
+
+
 class InsufficientCredit(ProviderError):
     """The provider's account is out of credit (HTTP 402).
 
@@ -67,7 +111,9 @@ class GeminiProvider:
             r = self._client.post(url, json=body, headers={"x-goog-api-key": self._key})
         except httpx.TransportError as e:
             raise TransientProviderError("transport") from e
-        if r.status_code == 429 or r.status_code >= 500:
+        if r.status_code == 429:
+            raise RateLimited("http_429", _retry_after(r))
+        if r.status_code >= 500:
             raise TransientProviderError(f"http_{r.status_code}")
         if r.status_code == 402:
             raise InsufficientCredit("http_402")
@@ -180,7 +226,9 @@ class CloudflareProvider:
                 r = self._client.post(url, json=body, headers={"Authorization": f"Bearer {self._token}"})
             except httpx.TransportError as e:
                 raise TransientProviderError("transport") from e
-            if r.status_code == 429 or r.status_code >= 500:
+            if r.status_code == 429:
+                raise RateLimited("http_429", _retry_after(r))
+            if r.status_code >= 500:
                 raise TransientProviderError(f"http_{r.status_code}")
             if r.status_code == 402:
                 raise InsufficientCredit("http_402")
@@ -352,7 +400,9 @@ class ClaudeProvider:
                                   headers={"x-api-key": self._key, "anthropic-version": ANTHROPIC_VERSION})
         except httpx.TransportError as e:
             raise TransientProviderError("transport") from e
-        if r.status_code == 429 or r.status_code >= 500:
+        if r.status_code == 429:
+            raise RateLimited("http_429", _retry_after(r))
+        if r.status_code >= 500:
             raise TransientProviderError(f"http_{r.status_code}")
         if r.status_code == 402:
             raise InsufficientCredit("http_402")

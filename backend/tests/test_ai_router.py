@@ -104,7 +104,8 @@ def test_a_key_that_fails_is_cooled_down_and_the_next_one_answers(db, monkeypatc
     assert p.generate("s", "نفس السؤال").text == "OK" and p.used == "good-k"
     assert seen == ["bad.example", "good.example"]        # the same prompt, the next key
     rows = _logs(db)
-    assert [(r.provider, r.ok, r.error) for r in rows] == [("bad-k", False, "TransientProviderError"), ("good-k", True, "")]
+    # a 429 is logged by its own class name now, so the admin can tell a rate limit from a dropped connection
+    assert [(r.provider, r.ok, r.error) for r in rows] == [("bad-k", False, "RateLimited"), ("good-k", True, "")]
     good = rows[1]
     assert good.lane == "answer" and good.difficulty in ("light", "standard", "heavy")
     assert (good.tokens_in, good.tokens_out, good.tokens) == (10, 5, 15)
