@@ -100,7 +100,7 @@ def _enabled(db: Session) -> list[AiProviderRow]:
 
 def _preset_view(db: Session) -> dict:
     rows = _enabled(db)
-    want = tiers.recommended(rows)
+    want = tiers.recommended(rows, tiers.free_scope(db))
     by_id = {r.id: r for r in rows}
     cur = {r.task: r.provider_id for r in db.scalars(select(AiRoute))}
     def cell(pid: int | None) -> dict:

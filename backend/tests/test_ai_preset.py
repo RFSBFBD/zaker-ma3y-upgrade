@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.core.settings_store import set_setting
 from conftest import make_user
 from test_library import login
 
@@ -9,26 +10,35 @@ CHEAP = ('summary', 'quiz', 'flashcards', 'concept_map')
 ACCURATE = ('qa', 'explain', 'video', 'admin')
 
 
+def _scope(db, value):
+    """Which tier may do what is the admin's separate decision (`ai_free_scope`, default "all" since the owner said the
+    free model does everything). The tier split itself is the preset's own logic, so these tests set the scope."""
+    set_setting(db, 'ai_free_scope', value)
+    db.commit()
+
+
 def _admin(db, monkeypatch):
     monkeypatch.setenv('MSP_SECRET_KEY', 'master-secret-for-tests-1')
     make_user(db, phone='01270000001', role='admin')
     return login('01270000001')
 
 
-def test_preset_splits_cheap_work_from_accuracy_work_and_respects_hand_set_routes(db, monkeypatch):
+def test_the_preset_puts_every_task_on_the_free_key_and_respects_hand_set_routes(db, monkeypatch):
+    """The owner's decision (2026-12-09): «الموديل خليه يعمل كل حاجة». With the default scope every task leads with the
+    free key, the paid key stays behind it, and a route the admin pinned by hand survives a later provider change."""
+    _scope(db, 'all')
     ac, ah = _admin(db, monkeypatch)
     free = ac.post('/api/admin/ai/providers', json=CF, headers=ah).json()['id']
     paid = ac.post('/api/admin/ai/providers', json=GEM, headers=ah).json()['id']
 
     view = ac.get('/api/admin/ai/preset').json()
     assert view['auto'] is True
-    assert {t: view['recommended'][t]['provider_id'] for t in CHEAP} == {t: free for t in CHEAP}
-    assert {t: view['recommended'][t]['provider_id'] for t in ACCURATE} == {t: paid for t in ACCURATE}
-    assert view['recommended']['summary']['tier'] == 1 and view['recommended']['qa']['tier'] == 2
+    assert {t: view['recommended'][t]['provider_id'] for t in CHEAP + ACCURATE} == {t: free for t in CHEAP + ACCURATE}
+    assert view['recommended']['summary']['tier'] == 1
 
     applied = ac.post('/api/admin/ai/preset', headers=ah).json()
     routes = {t: applied['current'][t]['provider_id'] for t in CHEAP + ACCURATE}
-    assert routes['summary'] == free and routes['qa'] == paid
+    assert routes['summary'] == free and routes['qa'] == free
 
     # the admin pins one route by hand: a later provider change must not silently undo it
     assert ac.put('/api/admin/ai/routes/summary', json={'provider_id': paid, 'model': ''}, headers=ah).status_code == 200
@@ -36,14 +46,14 @@ def test_preset_splits_cheap_work_from_accuracy_work_and_respects_hand_set_route
     assert ac.get('/api/admin/ai/providers').json()['routes']['summary']['provider_id'] == paid
 
 
-def test_a_second_provider_turns_the_split_on_by_itself(db, monkeypatch):
+def test_a_second_provider_does_not_move_work_off_the_free_key(db, monkeypatch):
+    _scope(db, 'all')
     ac, ah = _admin(db, monkeypatch)
     only = ac.post('/api/admin/ai/providers', json=CF, headers=ah).json()['id']
-    # one tier only: the preset leaves the routing alone, so the admin's own ordering still decides
     assert ac.get('/api/admin/ai/providers').json()['routes']['qa']['provider_id'] is None
-    paid = ac.post('/api/admin/ai/providers', json=GEM, headers=ah).json()['id']
+    ac.post('/api/admin/ai/providers', json=GEM, headers=ah)
     routes = ac.get('/api/admin/ai/providers').json()['routes']
-    assert routes['summary']['provider_id'] == only and routes['qa']['provider_id'] == paid
+    assert routes['summary']['provider_id'] == only and routes['qa']['provider_id'] == only
 
 
 def test_self_hosted_provider_needs_no_key_and_may_sit_on_a_private_address(db, monkeypatch):
@@ -56,3 +66,17 @@ def test_self_hosted_provider_needs_no_key_and_may_sit_on_a_private_address(db, 
     view = ac.get('/api/admin/ai/preset').json()
     assert view['recommended']['summary']['provider_id'] == r.json()['id']
     assert view['recommended']['summary']['tier'] == 1
+
+
+def test_the_preview_and_the_button_agree_and_the_owners_default_uses_the_free_key(db, monkeypatch):
+    """The owner's decision (2026-12-09): «الموديل خليه يعمل كل حاجة». With the default scope the free key leads every
+    task, and what the preview shows must be exactly what pressing the button applies."""
+    _scope(db, 'all')
+    ac, ah = _admin(db, monkeypatch)
+    free = ac.post('/api/admin/ai/providers', json=CF, headers=ah).json()['id']
+    ac.post('/api/admin/ai/providers', json=GEM, headers=ah)
+    view = ac.get('/api/admin/ai/preset').json()
+    assert {t: view['recommended'][t]['provider_id'] for t in CHEAP + ACCURATE} == {t: free for t in CHEAP + ACCURATE}
+    applied = ac.post('/api/admin/ai/preset', headers=ah).json()
+    assert {t: applied['current'][t]['provider_id'] for t in CHEAP + ACCURATE} == \
+           {t: view['recommended'][t]['provider_id'] for t in CHEAP + ACCURATE}, "preview and apply must agree"
