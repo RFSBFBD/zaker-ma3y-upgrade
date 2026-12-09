@@ -746,6 +746,68 @@ def t_persist_flashcards(c: Ctx) -> dict[str, Any]:
     return {"saved": n}
 
 
+# ---- cards for the lecture itself, with no concept typed (auto)
+@tool("retrieve_coverage", "Pick up to three windows spread across the lecture (no model call)")
+def t_retrieve_coverage(c: Ctx) -> dict[str, Any]:
+    """Cards asked for without a concept cover the lecture, so retrieval has to be spread over the whole thing: one
+    window would turn a long lecture into cards about its first page. Three windows, three segments each, taken evenly
+    from start to end; a short lecture is a single window."""
+    if not c.lecture or c.lecture.user_id != c.user.id or not c.lecture.transcript:
+        raise StepFailed("lecture_not_found")
+    segs = list(c.segs)
+    if not segs:
+        raise Abstain("nothing_retrieved")
+    per = 3
+    windows: list[list[int]] = []
+    if len(segs) <= per:
+        windows = [[x.n for x in segs]]
+    else:
+        spans = min(3, max(1, len(segs) // per))
+        size = len(segs) / spans
+        for i in range(spans):
+            chunk = segs[int(i * size):int((i + 1) * size)] or segs[int(i * size):int(i * size) + per]
+            if not chunk:
+                continue
+            step = max(1, len(chunk) // per)
+            windows.append([x.n for x in chunk[::step][:per]])
+    windows = [w for w in windows if w]
+    if not windows:
+        raise Abstain("nothing_retrieved")
+    c.state["windows"] = windows
+    c.state["anchor"], c.state["anchor_kind"] = (c.lecture.title or "المحاضرة"), "lecture"
+    return {"windows": windows, "anchor": c.state["anchor"], "anchor_kind": "lecture"}
+
+
+@tool("generate_flashcards_auto", "One model call per window: up to 3 cards from that window's segments only", kind="llm")
+def t_generate_flashcards_auto(c: Ctx) -> dict[str, Any]:
+    if c.provider is None:
+        raise StepFailed("ai_not_connected")
+    by_n = {x.n: x for x in c.segs}
+    system, _ = policy_for(c.profile)
+    cards: list[dict[str, Any]] = []
+    for wi, win in enumerate(c.state.get("windows") or [], start=1):
+        ctx_segs = [by_n[n] for n in win if n in by_n]
+        if not ctx_segs:
+            continue
+        body = numbered(ctx_segs)
+        est = c.provider.estimate_cost(estimate_tokens(body) + PROMPT_OVERHEAD, 600)
+        prompt = (f"{untrusted.wrap('lecture_part', str(wi), limit=20)}\n"
+                  'اعمل لحد 3 بطاقات مراجعة (سؤال وإجابة قصيرة) من المقاطع دي بس، وكل بطاقة تحط رقم المقطع اللي جاية منه. '
+                  'غطّي الأفكار المهمة في المقاطع، ومتكررش نفس السؤال. '
+                  'JSON فقط: {"cards":[{"front":"...","back":"...","cite":رقم}]}.\n'
+                  f"{untrusted.wrap('lecture_segments', body)}")
+        # The ledger key includes the step name: one key per window, or the second call reads as a duplicate.
+        res = c.llm(f"generate_flashcards_auto:{wi}", "question", 1, est,
+                    lambda est=est, prompt=prompt, system=system: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
+        for card in parse_cards(res.text, ctx_segs):
+            _gate(card["front"] + "\n" + card["back"])
+            cards.append(card)
+    if not cards:
+        raise Abstain("no_cards")
+    c.state["cards"] = cards
+    return {"cards_made": len(cards)}   # not "cards"/"windows": those are the state keys this step reads
+
+
 # Image generation is registered so the capability is visible and auditable, but it is refused:
 # the free path draws the content map from labels with our own code, and a paid image API needs an
 # explicit admin decision and key. See docs/ARCHITECTURE.md.
@@ -764,6 +826,8 @@ PLANS: dict[str, list[str]] = {
     "web": ["web_search", "generate_web", "persist_web"],
     "quiz": ["retrieve_concept", "generate_quiz", "verify_quiz", "persist_quiz"],
     "flashcards": ["retrieve_concept", "generate_flashcards", "verify_flashcards", "persist_flashcards"],
+    # the same cards without a concept typed: cover the lecture, window by window, and keep the grounded cards
+    "flashcards_auto": ["retrieve_coverage", "generate_flashcards_auto", "verify_flashcards", "persist_flashcards"],
     # medical answers grounded per sentence in the student's content and the approved library (orchestration/sourced.py)
     "answer_sourced": ["retrieve_sourced", "generate_sourced", "verify_sourced", "persist_sourced"],
     "simplify_sourced": ["load_simplify_refs", "generate_simplify", "verify_simplify", "persist_simplify"],

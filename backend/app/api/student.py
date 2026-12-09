@@ -41,6 +41,11 @@ NO_CARDS_AR = ("المحاضرة دي مفيهاش تفاصيل كفاية أع�
                "جرّب مفهوم تاني من المحاضرة، أو محاضرة فيها شرح أطول.")
 
 
+# The auto path has no concept to name, so it cannot reuse the sentence above.
+NO_CARDS_AUTO_AR = ("المحاضرة دي مفيهاش تفاصيل كفاية أعمل منها بطاقات. "
+                    "جرّب محاضرة فيها شرح أطول، أو اكتب مفهوم معيّن.")
+
+
 def _concept_label(raw: str) -> str:
     """The student's own words, quoted back safely: one line, bounded, without the quotes the sentence itself uses."""
     return " ".join((raw or "").split())[:60].replace("«", "").replace("»", "")
@@ -455,7 +460,7 @@ ANCHOR_NOTE = {
 def _anchor(db: Session, run, asked: str) -> dict:
     """What the question is really about, plus the sentence that tells the student (None when it is the concept itself)."""
     from ..models import AgentStep
-    st = db.scalar(select(AgentStep).where(AgentStep.run_id == run.id, AgentStep.tool == "retrieve_concept"))
+    st = db.scalar(select(AgentStep).where(AgentStep.run_id == run.id, AgentStep.tool.in_(("retrieve_concept", "retrieve_coverage"))))
     o = (st.output or {}) if st else {}
     anchor, kind = o.get("anchor"), o.get("anchor_kind")
     note = ANCHOR_NOTE.get(kind or "")
@@ -509,7 +514,7 @@ def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), us
 
 
 class CardsGenBody(BaseModel):
-    concept: str
+    concept: str = ""        # empty: make cards for the lecture itself instead of one concept
     request_id: str
 
 
@@ -520,17 +525,20 @@ def make_cards(lecture_id: int, body: CardsGenBody, db: Session = Depends(get_db
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
-    run = run_goal(db, registry.resolve(db, "flashcards", get_provider, user_id=user.id), user, "flashcards", f"cards:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"concept": body.concept})
+    concept = (body.concept or "").strip()
+    # No concept typed is a different request, not a broken one: the cards cover the lecture instead of one topic.
+    goal, args = ("flashcards", {"concept": concept}) if concept else ("flashcards_auto", {})
+    run = run_goal(db, registry.resolve(db, "flashcards", get_provider, user_id=user.id), user, goal, f"cards:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, args)
     if run.status == "abstained":
         log_error(db, user.id, "ai", "no_grounded_cards", "cards abstained after widening", lecture_id)
         db.commit()
         raise HTTPException(422, {"code": "no_grounded_cards",
-                                  "message": NO_CARDS_AR.format(concept=_concept_label(body.concept))})
+                                  "message": NO_CARDS_AR.format(concept=_concept_label(concept)) if concept else NO_CARDS_AUTO_AR})
     if run.status != "done":
         _run_failed(db, user, run)
     from ..models import AgentStep, Flashcard
     st = db.scalar(select(AgentStep).where(AgentStep.run_id == run.id, AgentStep.tool == "persist_flashcards"))
-    return {"saved": (st.output or {}).get("saved", 0) if st else 0, **_anchor(db, run, body.concept)}
+    return {"saved": (st.output or {}).get("saved", 0) if st else 0, **_anchor(db, run, concept)}
 
 
 @router.post("/quiz/{item_id}/answer")

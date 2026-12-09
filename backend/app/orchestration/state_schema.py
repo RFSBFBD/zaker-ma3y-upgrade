@@ -102,6 +102,17 @@ class KeptOut(_Out):
     support: float
 
 
+class WindowsOut(_Out):
+    """Auto cards: the segment numbers per window, and what the cards are anchored on (the lecture)."""
+    windows: list[list[int]]
+    anchor: str
+    anchor_kind: str
+
+
+class AutoCardsOut(_Out):
+    cards_made: int
+
+
 class PassagesOut(_Out):
     passages: list[dict[str, Any]]
 
@@ -143,6 +154,7 @@ SCHEMAS: dict[str, type[_Out]] = {
     "retrieve_segments": Hits, "generate_answer": AnswerOut, "verify_answer": VerifyAnswerOut, "verify_cross_language": Judged,
     "persist_answer": Empty, "generate_external": ExternalOut, "persist_external": Empty, "web_search": PassagesOut, "generate_web": WebAnswerOut, "persist_web": Empty, "retrieve_concept": Hits, "generate_quiz": QuizOut, "verify_quiz": Support, "persist_quiz": QuizItemOut,
     "generate_flashcards": CardsOut, "verify_flashcards": KeptOut, "persist_flashcards": SavedOut,
+    "retrieve_coverage": WindowsOut, "generate_flashcards_auto": AutoCardsOut,
     "retrieve_sourced": RefsOut, "generate_sourced": SourcedOut, "verify_sourced": VerifiedOut, "persist_sourced": Empty,
     "load_simplify_refs": RefsPrevOut, "generate_simplify": SourcedOut, "verify_simplify": VerifiedOut, "persist_simplify": SimplifyResultOut,
 }

@@ -68,7 +68,8 @@ export class FlashcardsPage implements OnInit {
     this.err.set(''); this.genMsg.set(''); this.genErr.set('');
     const concept = this.genConcept.trim();
     if (this.genLecture == null) { this.genErr.set('اختار المحاضرة الأول.'); return; }
-    if (!concept) { this.genErr.set('اكتب المفهوم الأول، وبعدين اضغط اعمل بطاقات.'); return; }
+    // An empty concept is a real request: cards for the whole lecture. Only the error text changes.
+    this.genErr.set('');
     this.busy.set(true);
     try { const r = await this.api.genCards(this.genLecture, concept); const tail = r.note ? ' ' + r.note : (r.anchor_kind && r.anchor_kind !== 'concept' && r.anchor ? ` البطاقات على الموضوع «${r.anchor}».` : ''); this.genMsg.set((r.saved ? `اتضافت ${r.saved} بطاقة.` : 'البطاقات دي موجودة قبل كده.') + tail); await this.load(); }
     catch (e) { this.genErr.set(e instanceof ApiError ? e.message : 'مقدرناش نعمل البطاقات.'); }
