@@ -28,7 +28,7 @@ Status values: **VERIFIED** (proved by a run in this repo) / **PARTIALLY IMPLEME
 | 16 | No known critical data-loss defects remain | **PARTIALLY IMPLEMENTED** | No destructive application path found; D-03 and D-05 are real durability risks |
 | 17 | Automated tests have actual execution results | **VERIFIED** | Backend 902 passed / 7 skipped / 0 failed (plus the new `test_upload_limits.py`, 2 passed); frontend **178** passed / 22 files after the viewer work; build green |
 | 18 | Deployment documentation matches the real configuration | **PARTIALLY IMPLEMENTED** | `docs/PRODUCTION_STATE.md` describes the 2026-12-07 deployment honestly, including what was not checked; it is not re-verified today |
-| 19 | Monitoring and recovery requirements documented | **NOT IMPLEMENTED** | No backup/restore procedure, no RPO/RTO, no external error reporting |
+| 19 | Monitoring and recovery requirements documented | **PARTIALLY IMPLEMENTED** | RPO/RTO and a tested restore drill now exist (`docs/PRODUCTION_READINESS.md`, `scripts/restore_drill.sh`). No scheduled backup and no external monitoring yet |
 | 20 | No existing core functionality silently removed | **VERIFIED for this pass** | This pass is additive so far (documents only). Any later change lists its files in the change log below |
 
 ## Phase status
@@ -58,6 +58,8 @@ Status values: **VERIFIED** (proved by a run in this repo) / **PARTIALLY IMPLEME
 | 2026-12-09 | Dead import removed: `RouterLink` in the shared-answers page (build warning `NG8113` gone) | `web/src/app/pages/qa.ts` |
 | 2026-12-09 | `docs/ENVIRONMENT_VARIABLES.md`: every variable, required or optional, with the effect of leaving it out, and the `MSP_PROXY_SECRET` gap | `docs/ENVIRONMENT_VARIABLES.md` |
 | 2026-12-09 | Visual verification of the viewer in headless Chromium via a temporary harness (removed again; `git status` clean apart from the committed files). Evidence: `/downloads/viewer-shots/` | `web/src/app/pages/__viewer-harness.ts` (added and deleted), `app.routes.ts` (reverted) |
+| 2026-12-09 | `scripts/restore_drill.sh`: dumps a database, restores it into a scratch database on the same server, compares 13 table counts, cleans up, and never writes to the source. **Run for real** against PostgreSQL 16 with the full migrated schema: PASSED. Two URL-derivation bugs and a pg_dump/server version mismatch were found and fixed by running it | `scripts/restore_drill.sh` (new) |
+| 2026-12-09 | `docs/PRODUCTION_READINESS.md`: an honest verdict, what is verified, what is not, backup/RPO/RTO constrained to the free Neon plan with paid options listed separately and unquoted, and a 10-item launch checklist | `docs/` |
 | 2026-12-09 | Storage abstraction: `backends.py` with a `Storage` protocol, `LocalStorage`, a single `storage_key()` and a `health()` probe; `storage.py` now writes, adopts, deletes and sweeps through the backend instead of raw `os` calls. Same paths, same permissions, same behaviour: 18 upload tests + 304 tests in two chunks re-run green | `backend/app/lectures/backends.py` (new), `backend/app/lectures/storage.py` |
 | 2026-12-09 | `docs/STORAGE_ARCHITECTURE.md`: what is durable and what is not, the policy the code enforces, the six storage guarantees that already hold, and the exact interface A3 has to add | `docs/` |
 | 2026-12-09 | `docs/DEPLOYMENT_GUIDE.md` (both run modes, the deploy-on-merge warning, a 12-point pre-deploy checklist, rollback) and `docs/DATABASE_SCHEMA.md` (41 tables by area, relationships, the 38 migrations and the missing 0035) | `docs/` |
