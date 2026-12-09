@@ -29,7 +29,7 @@ def _setup(db, monkeypatch, phone, names=("fo-a", "fo-b", "fo-c")):
     ids = []
     for i, n in enumerate(names):
         r = ac.post("/api/admin/ai/providers", json={"name": n, "kind": "openai_compat", "base_url": f"https://{n}.example", "model": "m",
-                                                      "api_key": f"key-{n}-9999", "priority": 10 + i}, headers=ah)
+                                                      "api_key": f"key-{n}-9999", "priority": 10 + i, "daily_usd": 1.0}, headers=ah)
         assert r.status_code == 201, r.text
         ids.append(r.json()["id"])
     ac.put(f"/api/admin/ai/providers/{ids[0]}/role", json={"role": "primary"}, headers=ah)
@@ -58,7 +58,7 @@ def test_quota_hit_moves_to_the_next_provider_with_the_same_prompt_and_skips_it_
     assert {"code": "provider_cooling_down", "provider": "fo-a", "percent_used": None} in u["alerts"]
     codes = [e["code"] for e in ac.get("/api/admin/errors?status=open").json()]
     assert "quota_out:fo-a" in codes
-    ac.put(f"/api/admin/ai/providers/{ids[0]}", json={"name": "fo-a", "kind": "openai_compat", "base_url": "https://fo-a.example", "model": "m", "api_key": "key-new-8888"}, headers=ah)
+    ac.put(f"/api/admin/ai/providers/{ids[0]}", json={"name": "fo-a", "kind": "openai_compat", "base_url": "https://fo-a.example", "model": "m", "api_key": "key-new-8888", "daily_usd": 1.0}, headers=ah)
     db.expire_all(); assert db.get(AiProviderRow, ids[0]).cooldown_until is None      # a new key is tried at once
     db.execute(delete(AiProviderRow)); db.commit()
 
@@ -67,7 +67,7 @@ def test_admin_gets_an_early_warning_and_the_full_provider_is_skipped(db, monkey
     seen: list = []
     monkeypatch.setattr(registry, "client_factory", _world({}, seen))
     ac, ah, ids = _setup(db, monkeypatch, "01277770052")
-    ac.put(f"/api/admin/ai/providers/{ids[0]}", json={"name": "fo-a", "kind": "openai_compat", "base_url": "https://fo-a.example", "model": "m", "priority": 10, "daily_requests": 5}, headers=ah)
+    ac.put(f"/api/admin/ai/providers/{ids[0]}", json={"name": "fo-a", "kind": "openai_compat", "base_url": "https://fo-a.example", "model": "m", "priority": 10, "daily_requests": 5, "daily_usd": 1.0}, headers=ah)
     for _ in range(4):
         registry.resolve(db, "qa").generate("s", "p")
     u = ac.get("/api/admin/ai/usage").json()

@@ -5,7 +5,7 @@ from conftest import make_user
 from test_library import login
 
 CF = {'name': 'cf-free', 'kind': 'cloudflare', 'account_id': 'acc1', 'api_key': 'tok-AAAA1111', 'model': '@cf/x'}
-GEM = {'name': 'gem-paid', 'kind': 'gemini', 'api_key': 'sk-BBBB2222', 'model': 'gemini-x'}
+GEM = {'name': 'gem-paid', 'kind': 'gemini', 'api_key': 'sk-BBBB2222', 'model': 'gemini-x', 'daily_usd': 1.0}
 CHEAP = ('summary', 'quiz', 'flashcards', 'concept_map')
 ACCURATE = ('qa', 'explain', 'video', 'admin')
 
@@ -61,7 +61,7 @@ def test_self_hosted_provider_needs_no_key_and_may_sit_on_a_private_address(db, 
     local = {'name': 'local-vllm', 'kind': 'self_hosted', 'base_url': 'http://127.0.0.1:8000/v1', 'model': 'qwen-med'}
     r = ac.post('/api/admin/ai/providers', json=local, headers=ah)
     assert r.status_code == 201 and r.json()['kind'] == 'self_hosted'
-    bad = {**local, 'name': 'pub', 'kind': 'openai_compat'}
+    bad = {**local, 'name': 'pub', 'kind': 'openai_compat', 'daily_usd': 1.0}
     assert ac.post('/api/admin/ai/providers', json=bad, headers=ah).json()['detail'] == 'base_url_must_be_https'
     view = ac.get('/api/admin/ai/preset').json()
     assert view['recommended']['summary']['provider_id'] == r.json()['id']

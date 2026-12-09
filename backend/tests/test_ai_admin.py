@@ -22,8 +22,8 @@ def test_providers_keys_roles_routes_audit(db, monkeypatch):
     row = db.scalar(select(AiProviderRow).where(AiProviderRow.id == pid)); db.refresh(row)
     assert KEY not in row.key_enc and row.key_enc                                        # encrypted at rest
     assert ac.post("/api/admin/ai/providers", json=P, headers=ah).status_code == 409     # name unique
-    assert ac.post("/api/admin/ai/providers", json={**P, "name": "x1", "kind": "openai_compat"}, headers=ah).json()["detail"] == "base_url_required"
-    assert ac.post("/api/admin/ai/providers", json={**P, "name": "x2", "kind": "openai_compat", "base_url": "http://evil"}, headers=ah).json()["detail"] == "base_url_must_be_https"
+    assert ac.post("/api/admin/ai/providers", json={**P, "name": "x1", "kind": "openai_compat", "daily_usd": 1.0}, headers=ah).json()["detail"] == "base_url_required"
+    assert ac.post("/api/admin/ai/providers", json={**P, "name": "x2", "kind": "openai_compat", "base_url": "http://evil", "daily_usd": 1.0}, headers=ah).json()["detail"] == "base_url_must_be_https"
     p2 = ac.post("/api/admin/ai/providers", json={"name": "cf", "kind": "cloudflare", "account_id": "a1", "api_key": "tok-ABCD1234"}, headers=ah).json()["id"]
     assert ac.put(f"/api/admin/ai/providers/{pid}/role", json={"role": "primary"}, headers=ah).json()["role"] == "primary"
     assert ac.put(f"/api/admin/ai/providers/{p2}/role", json={"role": "primary"}, headers=ah).status_code == 200   # takes over primary

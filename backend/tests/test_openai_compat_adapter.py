@@ -74,12 +74,12 @@ def test_admin_connection_test_and_routing_use_the_adapter(db, monkeypatch):
     monkeypatch.setattr(registry, "client_factory", lambda: httpx.Client(transport=httpx.MockTransport(h)))
     make_user(db, phone="01250000077", role="admin")
     ac, ah = login("01250000077")
-    pid = ac.post("/api/admin/ai/providers", json={"name": "oai-live", "kind": "openai_compat", "base_url": BASE, "model": "m-2", "api_key": "k-oai-1234"}, headers=ah).json()["id"]
+    pid = ac.post("/api/admin/ai/providers", json={"name": "oai-live", "kind": "openai_compat", "base_url": BASE, "model": "m-2", "api_key": "k-oai-1234", "daily_usd": 1.0}, headers=ah).json()["id"]
     assert ac.post(f"/api/admin/ai/providers/{pid}/test", headers=ah).json() == {"ok": True, "reason": ""}
     assert calls[0] == (BASE + "/chat/completions", "Bearer k-oai-1234")
     ac.put(f"/api/admin/ai/providers/{pid}/role", json={"role": "primary"}, headers=ah)
     p = registry.resolve(db, "summary")
     assert p.primary.name == "openai_compat" and p.generate("s", "p").text == "نص"
-    bad = ac.post("/api/admin/ai/providers", json={"name": "oai-bad", "kind": "openai_compat", "base_url": "https://127.0.0.1/v1", "model": "m", "api_key": "k-bad-1234"}, headers=ah)
+    bad = ac.post("/api/admin/ai/providers", json={"name": "oai-bad", "kind": "openai_compat", "base_url": "https://127.0.0.1/v1", "model": "m", "api_key": "k-bad-1234", "daily_usd": 1.0}, headers=ah)
     assert bad.status_code == 422 and "base_url_private_host" in bad.text    # a private address is now refused when the admin saves it; nothing is sent
     assert len(calls) == 2

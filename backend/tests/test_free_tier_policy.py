@@ -31,8 +31,8 @@ def test_the_lanes_say_which_tasks_carry_real_student_content():
 def test_the_derived_answer_follows_each_providers_written_terms():
     cf = AiProviderRow(name="cf", kind="cloudflare", base_url="", account_id="a")
     local = AiProviderRow(name="local", kind="self_hosted", base_url="http://127.0.0.1:8000/v1")
-    paid = AiProviderRow(name="paid", kind="openai_compat", base_url="https://paid.example")
-    gateway = AiProviderRow(name="or", kind="openrouter", base_url="")
+    paid = AiProviderRow(name="paid", kind="openai_compat", base_url="https://paid.example", daily_usd=1.0)
+    gateway = AiProviderRow(name="or", kind="openrouter", base_url="", daily_usd=1.0)
     assert tiers.trains_on_data(cf) is False      # "Cloudflare does not use Customer Content ... to train AI models"
     assert tiers.trains_on_data(local) is False   # never leaves the box
     assert tiers.trains_on_data(paid) is False    # paid quota: Google does not use it to improve products
@@ -42,7 +42,7 @@ def test_the_derived_answer_follows_each_providers_written_terms():
 def test_the_admins_mark_beats_the_derived_answer():
     cf = AiProviderRow(name="cf", kind="cloudflare", base_url="", account_id="a")
     cf.trains_on_data = False
-    paid = AiProviderRow(name="paid", kind="openai_compat", base_url="https://paid.example")
+    paid = AiProviderRow(name="paid", kind="openai_compat", base_url="https://paid.example", daily_usd=1.0)
     paid.trains_on_data = True
     assert tiers.trains_on_data(cf) is False
     assert tiers.trains_on_data(paid) is True

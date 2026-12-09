@@ -57,6 +57,8 @@ def _setup(db, monkeypatch, phone, specs):
     ids = {}
     for name, kind, extra in specs:
         body = {"name": name, "kind": kind, "api_key": f"key-{name}-9999", "priority": 100, **extra}
+        if body["kind"] in ("gemini", "openai_compat", "anthropic", "openrouter") and "daily_usd" not in body:
+            body["daily_usd"] = 1.0   # a paid row needs a money ceiling before it can be saved
         r = ac.post("/api/admin/ai/providers", json=body, headers=ah)
         assert r.status_code == 201, r.text
         ids[name] = r.json()["id"]

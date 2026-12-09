@@ -114,3 +114,16 @@ def _phone_verification_off_by_default(request):
         set_setting(db, "require_phone_verification", "0")
         db.commit()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _router_state_fresh_per_test():
+    """The weighted distribution and the provider health board live in the process, so one test's routing must not
+    steer the next one. Reset both around every test."""
+    from app.orchestration import health
+    from app.orchestration import router as router_mod
+    router_mod.reset_wrr()
+    health.BOARD.reset()
+    yield
+    router_mod.reset_wrr()
+    health.BOARD.reset()

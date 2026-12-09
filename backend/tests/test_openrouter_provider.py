@@ -142,7 +142,7 @@ def test_the_admin_can_switch_openrouter_off_and_set_the_model_order(db, monkeyp
 
 def test_an_admin_row_of_kind_openrouter_reads_the_environment_key(db, monkeypatch):
     monkeypatch.setenv("MSP_SECRET_KEY", "master-secret-for-tests-1")
-    row = AiProviderRow(name="or-row", kind="openrouter", model="", enabled=True, role="primary", priority=100, weight=100)
+    row = AiProviderRow(name="or-row", kind="openrouter", model="", enabled=True, role="primary", priority=100, weight=100, daily_usd=1.0)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     with pytest.raises(ProviderError):
         registry.build(row)                        # no key anywhere: the row cannot be built
