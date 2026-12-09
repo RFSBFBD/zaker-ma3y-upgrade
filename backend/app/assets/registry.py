@@ -12,7 +12,7 @@ import json
 import os
 import time
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..lectures.storage import media_dir
@@ -191,3 +191,62 @@ def move(db: Session, *, asset, to: str, dry_run: bool = False) -> dict:
         if backend.name == old_name:
             backend.store.delete(old_key)
     return {"moved": True, "from": old_name, "to": to, "bytes": len(data)}
+
+
+def published_assets(db: Session) -> list:
+    """The assets that back published library content: a published library item's model, or a mapped atlas model.
+
+    This is the whole set the second copy is for. A student's own upload is never in it: their files are their files,
+    and replicating them would double every upload and every quota.
+    """
+    from ..models import AtlasMeshMap, LibraryItem
+
+    shas = {hashlib.sha256(it.model).hexdigest()
+            for it in db.scalars(select(LibraryItem).where(LibraryItem.status == "published",
+                                                           LibraryItem.model.isnot(None)))}
+    mapped = set(db.scalars(select(AtlasMeshMap.asset_id).distinct()))
+    if not shas and not mapped:
+        return []
+    rows = db.scalars(select(Asset).where(Asset.deleted_at.is_(None),
+                                          or_(Asset.sha256.in_(shas) if shas else False,
+                                              Asset.id.in_(mapped) if mapped else False))).all()
+    return list(rows)
+
+
+def replicate(db: Session, *, to: str, dry_run: bool = False) -> dict:
+    """Copy published library content to another backend, and report exactly what is there and what is not.
+
+    A copy, not a move: the row keeps pointing at the store it already uses, so reads do not change. The report counts
+    what was copied, what was already there, what failed the checksum, and - separately - how many assets exist that
+    this rule deliberately does not replicate, so nobody has to guess what the second copy covers.
+    """
+    target = next((b for b in backends() if b.name == to), None)
+    if target is None:
+        raise LookupError(f"unknown store: {to}")
+    out: dict = {"copied": [], "already": [], "failed": [], "missing_after": [], "not_replicated": 0}
+    wanted = published_assets(db)
+    wanted_ids = {a.id for a in wanted}
+    out["not_replicated"] = int(db.scalar(select(func.count(Asset.id))
+                                          .where(Asset.deleted_at.is_(None))) or 0) - len(wanted_ids)
+    for asset in wanted:
+        ext = os.path.splitext(asset.storage_key)[1] or ".bin"
+        key = asset_store.key_for(asset.owner_id, asset.sha256, ext)
+        try:
+            if target.store.exists(key):
+                out["already"].append(asset.id)
+                continue
+            data = read(asset)
+            if hashlib.sha256(data).hexdigest() != asset.sha256:
+                out["failed"].append(asset.id)
+                continue
+            if not dry_run:
+                target.store.put(key, data)
+            out["copied"].append(asset.id)
+        except (StoreUnavailable, FileNotFoundError, OSError):
+            out["failed"].append(asset.id)
+    if not dry_run:
+        for asset in wanted:
+            ext = os.path.splitext(asset.storage_key)[1] or ".bin"
+            if not target.store.exists(asset_store.key_for(asset.owner_id, asset.sha256, ext)):
+                out["missing_after"].append(asset.id)
+    return out

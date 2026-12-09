@@ -47,7 +47,13 @@ that backend and nowhere else. If it is unreachable the API answers `503` with `
 | Backblaze B2 (backblaze.com/cloud-storage/pricing) | first 10 GB | Class A/B/C free on pay-as-you-go | free up to 3x average stored |
 | Supabase Storage (supabase.com/pricing) | 1 GB file storage on Free | unlimited API requests | 5 GB, and Free projects pause after a week idle |
 
+## The second copy
+
+`python -m app.storage_replicate --to cold [--dry-run]` copies **published library content only**: the model behind a
+published library item, and every atlas model that carries a mapping. It copies, never moves, so the rows keep their
+store and reads do not change. Its report is: copied, already there, failed (checksum), and how many assets exist that
+this rule deliberately does not replicate - a student's own uploads. A second run finds everything already there.
+
 ## Not built yet
 
-- Replicating **published library content only** to a second backend, with a reconcile report for anything else.
-- Showing the report and its alerts in the admin console (the API exists, the screen does not).
+- Showing the storage report and its alerts in the admin console (the API exists, the screen does not).

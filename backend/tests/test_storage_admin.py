@@ -85,3 +85,34 @@ def test_admin_only_report_endpoint(db, monkeypatch):
     r = c2.get("/api/admin/storage", headers=h2)
     assert r.status_code == 200, r.text
     assert r.json()["stores"][0]["store"] == "a"
+
+
+def test_replication_covers_published_library_content_only(db, monkeypatch):
+    """The second copy is for what the platform ships and has published. A student's upload is counted, not copied."""
+    from sqlalchemy import select
+
+    from app import library_pack
+    from app.atlas import importer
+    from app.models import LibraryItem
+
+    monkeypatch.setenv("MSP_ASSET_STORES", spec(("a", 0), ("b", 0)))
+    u = make_user(db, phone="01099990041", role="admin")
+    library_pack.load_pack(db)
+    library_pack.publish_shipped(db)
+    item = db.scalar(select(LibraryItem).where(LibraryItem.status == "published",
+                                              LibraryItem.model.isnot(None)).limit(1))
+    canon = importer.canonical_asset(db, item=item, owner_id=u.id)
+    db.commit()
+    student = add(db, u, b"a-student-upload", "auto")
+    assert canon.store == student.store == "a"
+
+    out = registry.replicate(db, to="b")
+    assert canon.id in out["copied"] and student.id not in out["copied"]
+    assert out["missing_after"] == []
+    assert out["not_replicated"] >= 1
+    target = [b for b in registry.backends() if b.name == "b"][0]
+    assert target.store.files  # the published model is there
+    assert all(b"a-student-upload" not in v for v in target.store.files.values())
+    # a second run finds everything already there
+    again = registry.replicate(db, to="b")
+    assert canon.id in again["already"] and again["copied"] == []
