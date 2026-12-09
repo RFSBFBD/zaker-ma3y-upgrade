@@ -70,7 +70,10 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "ai_router_heavy_chars": "12000",   # a prompt from this size is heavy work: the paid tier leads
     # OpenRouter: one key from the environment (OPENROUTER_API_KEY) and many vendors behind it. The list below is the
     # model order, and the first model that can serve the request wins. Changing the model is this setting, not a deploy.
-    "ai_openrouter_enabled": "1",
+    "ai_openrouter_enabled": "0",   # 0 = OpenRouter is off. It is the one provider here that can spend real credit
+                                  # (a paid key in OPENROUTER_API_KEY, or a ":free" model that stops being free), so the
+                                  # path stays closed unless an admin writes "1" deliberately. Both the registry and the
+                                  # env-key fallback in get_provider() read this setting.
     "ai_openrouter_models": "openai/gpt-oss-120b,google/gemini-2.5-flash-lite,deepseek/deepseek-v4-flash",
     "ai_daily_requests_global": "0",          # 0 = off. Hard stop for ALL students once the platform made this many model calls today (free-tier request caps)
     "ai_daily_requests_per_student": "0",

@@ -140,3 +140,10 @@ database: switching this on is an environment change.
   «الحد المجاني للذكاء الاصطناعي خلص النهاردة. هيرجع يشتغل تلقائيًا بعد ٢ بالليل تقريبًا، جرّب تاني بعد كده.»
   (HTTP 422، مش 500)، والأدمن بياخد صف `ai_quota_exhausted` في سجل المشاكل، والمفتاح بيتقفل لحد ما المزوّد يرجع.
 - مقبول مؤقتًا ومسجّل هنا كحد معروف. أي زيادة في عدد الطلبة لازم معاها مفتاح مدفوع أو حصة أكبر.
+
+## OpenRouter is closed by default (2026-12-09)
+
+`ai_openrouter_enabled` now defaults to `0`. OpenRouter is the one provider wired here that can spend real credit
+(a paid key in `OPENROUTER_API_KEY`, or a `:free` model that stops being free), so both paths that could reach it -
+`registry.build_openrouter` and the env-key fallback in `get_provider()` - refuse unless an admin writes `1`.
+A missing setting or a failed read counts as closed. Turning it on is a deliberate admin write, not a default.

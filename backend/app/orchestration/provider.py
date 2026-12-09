@@ -476,7 +476,21 @@ def get_provider() -> AiProvider | None:
     """None when no key is configured: the app then says 'AI not connected' and fabricates nothing."""
     s = get_settings()
     if s.ai_provider == "openrouter":
-        return OpenRouterProvider(openrouter_key(), openrouter_models_from_env()) if openrouter_key() else None
+        # Same switch the registry honours: OpenRouter is the one provider here that can spend real credit, so the
+        # env-key fallback stays closed unless an admin wrote "1". A missing setting or a broken read means closed.
+        try:
+            from ..core.db import new_session
+            from ..core.settings_store import get_setting
+            _db = new_session()
+            try:
+                allowed = get_setting(_db, "ai_openrouter_enabled") == "1"
+            finally:
+                _db.close()
+        except Exception:  # noqa: BLE001
+            allowed = False
+        if not allowed or not openrouter_key():
+            return None
+        return OpenRouterProvider(openrouter_key(), openrouter_models_from_env())
     if s.ai_provider == "cloudflare":
         return CloudflareProvider(s.cloudflare_api_token, s.cloudflare_account_id, s.cloudflare_model) if s.cloudflare_api_token and s.cloudflare_account_id else None
     return GeminiProvider(s.gemini_api_key, s.gemini_model) if s.gemini_api_key else None

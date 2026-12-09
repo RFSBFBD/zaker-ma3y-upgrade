@@ -110,6 +110,7 @@ def test_openrouter_joins_the_chain_next_to_cloudflare(db, monkeypatch):
     monkeypatch.setenv("MSP_SECRET_KEY", "master-secret-for-tests-1")
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-1")
     monkeypatch.setattr(registry, "client_factory", lambda: httpx.Client(transport=httpx.MockTransport(ok)))
+    set_setting(db, "ai_openrouter_enabled", "1")   # closed by default now: the admin opens it explicitly
     _cf_row(db)
     p = registry.resolve(db, "qa")
     assert p is not None and "openrouter" in _labels(p) and "cf-live" in _labels(p)
@@ -129,6 +130,7 @@ def test_the_admin_can_switch_openrouter_off_and_set_the_model_order(db, monkeyp
     monkeypatch.setenv("MSP_SECRET_KEY", "master-secret-for-tests-1")
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-1")
     monkeypatch.setattr(registry, "client_factory", lambda: httpx.Client(transport=httpx.MockTransport(ok)))
+    set_setting(db, "ai_openrouter_enabled", "1")
     set_setting(db, "ai_openrouter_models", "first/model, second/model")
     db.commit()
     p = registry.build_openrouter(db)
@@ -159,3 +161,15 @@ def test_the_admin_adds_it_and_tests_the_connection_with_the_environment_key(db,
     assert r.status_code == 201 and r.json()["kind"] == "openrouter" and r.json()["key"] == ""
     pid = r.json()["id"]
     assert ac.post(f"/api/admin/ai/providers/{pid}/test", headers=ah).json() == {"ok": True, "reason": ""}
+
+
+def test_openrouter_is_closed_by_default(db, monkeypatch):
+    """The one provider that can spend real credit: closed until an admin writes "1"."""
+    from app.core.settings_store import get_setting
+    monkeypatch.setenv("MSP_SECRET_KEY", "master-secret-for-tests-1")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-1")
+    monkeypatch.setenv("AI_PROVIDER", "openrouter")
+    assert get_setting(db, "ai_openrouter_enabled") == "0"
+    assert registry.build_openrouter(db) is None
+    from app.orchestration.provider import get_provider
+    assert get_provider() is None
