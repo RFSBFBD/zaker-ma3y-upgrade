@@ -49,8 +49,8 @@ import { NotesPopup } from './notes-popup';
     @if (l.status === 'awaiting_approval') { <div class="note">{{ 'المعالجة دي كبيرة وبتستنى موافقة الإدارة.' | t:'This job is large and is waiting for admin approval.' }}</div> }
     @if (l.pack; as p) {
       <div class="row small" style="margin-top:.8rem"><label for="xl">{{ 'لغة الشرح' | t:'Explanation language' }}</label>
-        <select id="xl" [ngModel]="xlang()" (ngModelChange)="setXlang($event)" name="xl"><option value="">{{ 'زي المحاضرة' | t:'Same as the lecture' }}</option><option value="en">English</option><option value="ar">العربية الفصحى</option><option value="egy">عامية مصرية</option></select>
-        <span class="muted">{{ 'المصطلحات والأسماء بتفضل زي ما هي.' | t:'Terms and names stay as they are.' }}</span></div>
+        <select id="xl" [ngModel]="xlang()" (ngModelChange)="setXlang($event)" name="xl"><option value="">{{ 'زي المحاضرة (للتلخيص والشرح)' | t:'Same as the lecture (summary and explanation)' }}</option><option value="en">English</option><option value="ar">العربية الفصحى</option><option value="egy">عامية مصرية</option></select>
+        <span class="muted">{{ 'المصطلحات والأسماء بتفضل زي ما هي. ولو مختارتش لغة، إجابة السؤال بتيجي بلغة سؤالك.' | t:'Terms and names stay as they are. With no language picked, an answer comes in the language you ask in.' }}</span></div>
       <div class="tabs" role="tablist">
         @for (t of tabs; track t.id) { <button class="tab" role="tab" [attr.aria-selected]="tab() === t.id" (click)="pickTab(t.id)">{{ t.name | t:t.en }}</button> }
       </div>
