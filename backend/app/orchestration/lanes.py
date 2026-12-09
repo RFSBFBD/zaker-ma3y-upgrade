@@ -42,6 +42,16 @@ LANES: dict[str, Lane] = {
 
 TASK_LANE: dict[str, str] = {task: lane.code for lane in LANES.values() for task in lane.tasks}
 
+# How long one provider call may take before the router gives up on that key and moves to the next one. One flat 120 s
+# for every task meant a hung key could hold a student's question for two minutes: the answer lane has a person waiting,
+# and video analysis is the only lane that really needs minutes. The numbers are generous against measured latency
+# (a good answer call took 2-8 s), so a healthy key never trips them.
+TIMEOUTS: dict[str, float] = {"answer": 30.0, "content": 120.0, "drill": 60.0, "video": 240.0, "admin": 60.0}
+
+
+def timeout_seconds(task: str | None) -> float:
+    return TIMEOUTS.get(lane_of(task), 120.0)
+
 # Anything a caller passes that is not a known task is treated as a student answer: the safest lane to be
 # slow-and-expensive on is the one that also has the most fallbacks, and it never silently drops the race.
 DEFAULT_LANE = "answer"
@@ -78,4 +88,5 @@ def tier_preference(difficulty: str) -> int:
 def lane_summary() -> list[dict]:
     """For the admin screen: the lanes as the router sees them."""
     return [{"code": ln.code, "label": ln.label, "tasks": list(ln.tasks), "race": ln.race,
-             "heavy_by_default": ln.heavy_by_default, "student_waits": ln.student_waits} for ln in LANES.values()]
+             "heavy_by_default": ln.heavy_by_default, "student_waits": ln.student_waits,
+             "timeout_s": TIMEOUTS.get(ln.code)} for ln in LANES.values()]

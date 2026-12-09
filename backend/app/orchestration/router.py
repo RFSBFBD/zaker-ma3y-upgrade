@@ -34,6 +34,22 @@ WARN_AT = 0.8
 
 _lock = threading.Lock()
 _races = {"started": 0, "first_won": 0, "second_won": 0}
+_TIMEOUT_OK: dict[tuple[str, str], bool] = {}
+
+
+def _accepts_timeout(provider: object, fn: str) -> bool:
+    """Does this provider method take a per-call timeout? Cached per (class, method): the answer lane passes one, a stub
+    provider in a test that does not take it simply keeps the client default instead of failing with a TypeError."""
+    key = (type(provider).__name__, fn)
+    ok = _TIMEOUT_OK.get(key)
+    if ok is None:
+        try:
+            import inspect
+            ok = "timeout" in inspect.signature(getattr(provider, fn)).parameters
+        except (TypeError, ValueError):
+            ok = False
+        _TIMEOUT_OK[key] = ok
+    return ok
 _local = threading.local()   # set inside parallel(): a worker never starts a race of its own
 
 
@@ -203,6 +219,7 @@ class Router:
         self.light_chars = max(0, int(light_chars or 0))
         self.heavy_chars = max(0, int(heavy_chars or 0))
         self.board = board or health.BOARD
+        self.timeout = lanes.timeout_seconds(task)   # one hung key must not hold a waiting student for two minutes
         for c in candidates:
             if skip and c.label in skip:
                 c.skipped = True
@@ -349,7 +366,10 @@ class Router:
         self.board.start(cand.label)
         error, tokens_in, tokens_out, cost = "", 0, 0, 0.0
         try:
-            r = getattr(cand.provider, fn)(*args, **kwargs)
+            kw = dict(kwargs)
+            if self.timeout and _accepts_timeout(cand.provider, fn):
+                kw["timeout"] = self.timeout
+            r = getattr(cand.provider, fn)(*args, **kw)
             tokens_in = int(getattr(r, "tokens_in", 0) or 0)
             tokens_out = int(getattr(r, "tokens_out", 0) or 0)
             try:

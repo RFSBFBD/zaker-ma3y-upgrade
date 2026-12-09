@@ -71,6 +71,11 @@ class InsufficientCredit(ProviderError):
     provider_error after a wasted retry and a wasted model switch)."""
 
 
+def _to(timeout: float | None) -> dict:
+    """httpx reads timeout=None as "wait forever", so the argument is passed only when a timeout was asked for."""
+    return {"timeout": timeout} if timeout else {}
+
+
 @dataclass
 class GenResult:
     text: str
@@ -82,8 +87,8 @@ class AiProvider(Protocol):
     name: str
     model: str
 
-    def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult: ...
-    def transcribe(self, audio: bytes, mime: str) -> GenResult: ...
+    def generate(self, system: str, prompt: str, json_mode: bool = False, timeout: float | None = None) -> GenResult: ...
+    def transcribe(self, audio: bytes, mime: str, timeout: float | None = None) -> GenResult: ...
     def estimate_cost(self, tokens_in: int, tokens_out: int, audio: bool = False) -> float: ...
 
 
@@ -105,10 +110,10 @@ class GeminiProvider:
         p_in, p_audio, p_out = GEMINI_PRICES.get(self.model, GEMINI_PRICES["gemini-3.1-flash-lite"])
         return (tokens_in * (p_audio if audio else p_in) + tokens_out * p_out) / 1e6
 
-    def _call(self, body: dict) -> GenResult:
+    def _call(self, body: dict, timeout: float | None = None) -> GenResult:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
         try:
-            r = self._client.post(url, json=body, headers={"x-goog-api-key": self._key})
+            r = self._client.post(url, json=body, headers={"x-goog-api-key": self._key}, **_to(timeout))
         except httpx.TransportError as e:
             raise TransientProviderError("transport") from e
         if r.status_code == 429:
@@ -128,29 +133,29 @@ class GeminiProvider:
         return GenResult("".join(p.get("text", "") for p in parts), u.get("promptTokenCount", 0),
                          u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0))
 
-    def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
+    def generate(self, system: str, prompt: str, json_mode: bool = False, timeout: float | None = None) -> GenResult:
         body = {"systemInstruction": {"parts": [{"text": system}]},
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                 "generationConfig": {"responseMimeType": "application/json"} if json_mode else {}}
-        return self._call(body)
+        return self._call(body, timeout)
 
-    def transcribe(self, audio: bytes, mime: str) -> GenResult:
+    def transcribe(self, audio: bytes, mime: str, timeout: float | None = None) -> GenResult:
         import base64
         body = {"contents": [{"role": "user", "parts": [
             {"text": "فرّغ الصوت ده كلمة بكلمة بلغته الأصلية (عربي مصري مع مصطلحات إنجليزية). اكتب النص فقط من غير تلخيص أو إضافات."},
             {"inlineData": {"mimeType": mime, "data": base64.b64encode(audio).decode()}}]}]}
-        return self._call(body)
+        return self._call(body, timeout)
 
 
 OCR_PROMPT = ("اكتب النص الموجود في الصورة دي بالظبط زي ما هو مكتوب، بالعربي أو الإنجليزي، وبنفس ترتيب السطور. "
               "ممنوع تضيف شرح أو تلخيص أو كلام من عندك. لو كلمة مش واضحة اكتب [غير واضح] مكانها. لو مفيش نص في الصورة رجّع نص فاضي.")
 
 
-def _ocr_method(self, image: bytes, mime: str) -> GenResult:
+def _ocr_method(self, image: bytes, mime: str, timeout: float | None = None) -> GenResult:
     import base64
     body = {"contents": [{"role": "user", "parts": [{"text": OCR_PROMPT},
                                                      {"inlineData": {"mimeType": mime, "data": base64.b64encode(image).decode()}}]}]}
-    return self._call(body)
+    return self._call(body, timeout)
 
 
 GeminiProvider.ocr_image = _ocr_method  # type: ignore[attr-defined]
@@ -214,7 +219,7 @@ class CloudflareProvider:
         p_in, p_out = CLOUDFLARE_PRICES.get(self.model, CLOUDFLARE_PRICES["@cf/openai/gpt-oss-120b"])
         return (tokens_in * p_in + tokens_out * p_out) / 1e6
 
-    def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
+    def generate(self, system: str, prompt: str, json_mode: bool = False, timeout: float | None = None) -> GenResult:
         url = self._url()
         budgets = _budgets(getattr(self, "max_tokens", 4000))
         for i, budget in enumerate(budgets):
@@ -223,7 +228,7 @@ class CloudflareProvider:
             if json_mode:
                 body["response_format"] = {"type": "json_object"}
             try:
-                r = self._client.post(url, json=body, headers={"Authorization": f"Bearer {self._token}"})
+                r = self._client.post(url, json=body, headers={"Authorization": f"Bearer {self._token}"}, **_to(timeout))
             except httpx.TransportError as e:
                 raise TransientProviderError("transport") from e
             if r.status_code == 429:
@@ -250,7 +255,7 @@ class CloudflareProvider:
             return GenResult(text, int(u.get("prompt_tokens", 0) or 0), int(u.get("completion_tokens", 0) or 0))
         raise ProviderError("truncated")   # unreachable: the last budget either answers or raises above
 
-    def transcribe(self, audio: bytes, mime: str) -> GenResult:
+    def transcribe(self, audio: bytes, mime: str, timeout: float | None = None) -> GenResult:
         raise ProviderError("transcribe_not_supported")  # speech-to-text is a different endpoint, not built
 
 
@@ -343,12 +348,12 @@ class OpenRouterProvider(OpenAICompatProvider):
         p_in, p_out = OPENROUTER_PRICES.get(self.model, self.CEILING)
         return (tokens_in * p_in + tokens_out * p_out) / 1e6
 
-    def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
+    def generate(self, system: str, prompt: str, json_mode: bool = False, timeout: float | None = None) -> GenResult:
         last: Exception | None = None
         for m in self.models:
             self.model = m
             try:
-                return super().generate(system, prompt, json_mode)
+                return super().generate(system, prompt, json_mode, timeout)
             except TransientProviderError:
                 raise                        # rate limit / 5xx / transport: the same model, and the router decides
             except InsufficientCredit:
@@ -383,21 +388,21 @@ class ClaudeProvider:
     def estimate_cost(self, tokens_in: int, tokens_out: int, audio: bool = False) -> float:
         return (tokens_in * self.CEILING[0] + tokens_out * self.CEILING[1]) / 1e6
 
-    def generate(self, system: str, prompt: str, json_mode: bool = False) -> GenResult:
+    def generate(self, system: str, prompt: str, json_mode: bool = False, timeout: float | None = None) -> GenResult:
         budgets = _budgets(getattr(self, "max_tokens", 4000))
         for i, budget in enumerate(budgets):
             try:
-                return self._generate_once(system, prompt, budget)
+                return self._generate_once(system, prompt, budget, timeout)
             except _CutByBudget:
                 if i + 1 >= len(budgets):
                     raise ProviderError("truncated") from None
 
-    def _generate_once(self, system: str, prompt: str, budget: int) -> GenResult:
+    def _generate_once(self, system: str, prompt: str, budget: int, timeout: float | None = None) -> GenResult:
         body: dict = {"model": self.model, "max_tokens": budget, "system": system,
                       "messages": [{"role": "user", "content": prompt}]}
         try:
             r = self._client.post("https://api.anthropic.com/v1/messages", json=body,
-                                  headers={"x-api-key": self._key, "anthropic-version": ANTHROPIC_VERSION})
+                                  headers={"x-api-key": self._key, "anthropic-version": ANTHROPIC_VERSION}, **_to(timeout))
         except httpx.TransportError as e:
             raise TransientProviderError("transport") from e
         if r.status_code == 429:
@@ -422,7 +427,7 @@ class ClaudeProvider:
             raise ProviderError("bad_response_shape")
         return GenResult(text, tokens_in, tokens_out)
 
-    def transcribe(self, audio: bytes, mime: str) -> GenResult:
+    def transcribe(self, audio: bytes, mime: str, timeout: float | None = None) -> GenResult:
         raise ProviderError("transcribe_not_supported")   # no speech-to-text endpoint is wired for this vendor
 
 
