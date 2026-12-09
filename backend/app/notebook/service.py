@@ -250,9 +250,13 @@ def _decode_cursor(cursor: str) -> tuple[datetime, int]:
         raise NotebookError(422, "bad_cursor")
 
 
-def list_page(db: Session, user: User, *, limit: int = 50, cursor: str | None = None) -> dict[str, Any]:
+def list_page(db: Session, user: User, *, limit: int = 50, cursor: str | None = None,
+              lecture_id: int | None = None) -> dict[str, Any]:
     limit = max(1, min(200, int(limit)))
     stmt = select(Notebook).where(Notebook.owner_id == user.id, Notebook.deleted_at.is_(None))
+    if lecture_id is not None:
+        # The lecture page asks "which notebook is mine for this lecture": a filter, not a separate endpoint.
+        stmt = stmt.where(Notebook.lecture_id == lecture_id)
     if cursor:
         ts, nid = _decode_cursor(cursor)
         stmt = stmt.where(tuple_(Notebook.updated_at, Notebook.id) < tuple_(ts, nid))
@@ -261,6 +265,22 @@ def list_page(db: Session, user: User, *, limit: int = 50, cursor: str | None = 
     rows = rows[:limit]
     next_cursor = _encode_cursor(rows[-1].updated_at, rows[-1].id) if more and rows else None
     return {"items": [_card(nb) for nb in rows], "next_cursor": next_cursor}
+
+
+def set_lecture(db: Session, user: User, notebook_id: int, *, lecture_id: int | None) -> dict[str, Any]:
+    """Attach a notebook to one of the student's lectures, or detach it with None.
+
+    The lecture has to be the student's own: the same check creation makes, so a notebook cannot be hung on someone
+    else's lecture by guessing an id.
+    """
+    nb = _get(db, user, notebook_id)
+    if lecture_id is not None:
+        lec = db.get(Lecture, lecture_id)
+        if not lec or lec.user_id != user.id:
+            raise NotebookError(404, "lecture_not_found")
+    nb.lecture_id = lecture_id
+    db.commit()
+    return _card(nb)
 
 
 def versions(db: Session, user: User, notebook_id: int, *, limit: int = 50) -> dict[str, Any]:

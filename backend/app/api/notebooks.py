@@ -63,6 +63,10 @@ class SaveBody(BaseModel):
     document: dict[str, Any]
 
 
+class LectureBody(BaseModel):
+    lecture_id: int | None = None
+
+
 class RestoreBody(BaseModel):
     version: int = Field(ge=1)
     base_version: int = Field(ge=0)
@@ -95,11 +99,12 @@ def create_notebook(body: CreateBody, db: Session = Depends(get_db), user: User 
 
 @router.get("/notebooks")
 def list_notebooks(limit: int = Query(50, ge=1, le=200), cursor: str | None = Query(None, max_length=80),
+                   lecture_id: int | None = Query(None, ge=1),
                    db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
     """The student's notebooks, newest first, **without** their documents: a list request never ships
     the whole workspace."""
     try:
-        return service.list_page(db, user, limit=limit, cursor=cursor)
+        return service.list_page(db, user, limit=limit, cursor=cursor, lecture_id=lecture_id)
     except NotebookError as e:
         _fail(e)
         raise
@@ -116,6 +121,21 @@ def export_config(user: User = Depends(current_user)) -> dict[str, Any]:
 def get_notebook(notebook_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
     try:
         return service.get(db, user, notebook_id)
+    except NotebookError as e:
+        _fail(e)
+        raise
+
+
+@router.post("/notebooks/{notebook_id}/lecture")
+def attach_lecture(notebook_id: int, body: LectureBody, db: Session = Depends(get_db),
+                   user: User = Depends(current_user)) -> dict:
+    """Hang this notebook on one of the student's lectures, or take it off with `null`.
+
+    This is the link the old notes workspace had and the notebook did not: the lecture page can then ask for its
+    notebook instead of the student hunting through a list.
+    """
+    try:
+        return service.set_lecture(db, user, notebook_id, lecture_id=body.lecture_id)
     except NotebookError as e:
         _fail(e)
         raise

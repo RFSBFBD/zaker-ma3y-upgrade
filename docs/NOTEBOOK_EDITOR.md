@@ -269,3 +269,11 @@ itself reports. That is the same fallback the document has, so nothing here is a
 A 3D element that is not selected draws a static card, and the card now carries two buttons: **see it live** and
 **pick composition**. Without them a student had no way to discover that the card becomes interactive, which is a
 discoverability bug, not a styling choice.
+
+## The notebook and its lecture
+
+`notebooks.lecture_id` existed in the schema from the first migration and nothing ever set it, so a notebook could not
+be found from the lecture it was written for. `POST /api/notebooks/{id}/lecture` with `{"lecture_id": N}` attaches it
+and `{"lecture_id": null}` detaches it; the lecture must be the student's own, and someone else's id is a 404
+`lecture_not_found` rather than a silent attach. `GET /api/notebooks?lecture_id=N` is the same list endpoint filtered,
+so the lecture page asks one question and gets one answer.

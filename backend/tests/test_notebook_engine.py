@@ -444,3 +444,50 @@ def test_the_old_notes_surface_is_off_until_the_switch_says_otherwise(db, monkey
     assert c.get("/api/features", headers=h).json() == {"old_notes": False, "notebook_pdf": "raster"}
     monkeypatch.setattr(nbapi, "OLD_NOTES_UI", True)
     assert c.get("/api/features", headers=h).json()["old_notes"] is True
+
+
+def test_a_notebook_belongs_to_a_lecture_and_is_found_from_it(db):
+    """`lecture_id` existed in the schema with nothing setting it: the notebook could not be found from its lecture."""
+    from app.models import Lecture, Subject
+
+    u = make_user(db, phone="01250000061")
+    c, h = login("01250000061")
+    sub = Subject(user_id=u.id, name="تشريح")
+    db.add(sub)
+    db.commit()
+    lec = Lecture(user_id=u.id, subject_id=sub.id, title="القلب", source="text")
+    db.add(lec)
+    db.commit()
+
+    nid = create(c, h, document=doc()).json()["id"]
+    r = c.post(f"/api/notebooks/{nid}/lecture", json={"lecture_id": lec.id}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["lecture_id"] == lec.id
+
+    listed = c.get(f"/api/notebooks?lecture_id={lec.id}", headers=h).json()["items"]
+    assert [i["id"] for i in listed] == [nid]
+    create(c, h, document=doc("تاني"))  # a notebook with no lecture stays out of that filter
+    assert [i["id"] for i in c.get(f"/api/notebooks?lecture_id={lec.id}", headers=h).json()["items"]] == [nid]
+    assert len(c.get("/api/notebooks", headers=h).json()["items"]) == 2
+
+    off = c.post(f"/api/notebooks/{nid}/lecture", json={"lecture_id": None}, headers=h)
+    assert off.status_code == 200 and off.json()["lecture_id"] is None
+
+
+def test_attaching_someone_elses_lecture_is_not_found(db):
+    from app.models import Lecture, Subject
+
+    owner = make_user(db, phone="01250000062")
+    make_user(db, phone="01250000063")
+    sub = Subject(user_id=owner.id, name="تشريح")
+    db.add(sub)
+    db.commit()
+    lec = Lecture(user_id=owner.id, subject_id=sub.id, title="خاص", source="text")
+    db.add(lec)
+    db.commit()
+
+    c, h = login("01250000063")
+    nid = create(c, h, document=doc()).json()["id"]
+    r = c.post(f"/api/notebooks/{nid}/lecture", json={"lecture_id": lec.id}, headers=h)
+    assert r.status_code == 404
+    assert r.json()["detail"]["code"] == "lecture_not_found"
