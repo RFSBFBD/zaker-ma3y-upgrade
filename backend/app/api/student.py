@@ -84,7 +84,9 @@ ERROR_AR = {
     "bad_model_output": FRIENDLY,
     "server_busy": FRIENDLY,
     "ai_not_connected": FRIENDLY,
-    "ocr_not_supported": FRIENDLY,
+    # Not a busy service: image lectures need an OCR adapter the current provider does not have, so the student
+    # gets the real reason and a way forward instead of "the service is busy, try again".
+    "ocr_not_supported": "تحويل الصور مش متاح دلوقتي. ارفع PDF فيه نص أو ملف نصي، أو حوّل الصور لنص بنفسك قبل الرفع.",
     "tool_disabled": "الميزة دي مقفولة. كلم الإدارة لو محتاجها.",
     **budget.REASON_AR,
 }
