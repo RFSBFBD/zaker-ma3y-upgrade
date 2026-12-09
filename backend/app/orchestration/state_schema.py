@@ -29,6 +29,16 @@ class CacheOut(_Out):
 
 class Est(_Out):
     est_cost: float
+    # A long lecture is studied in slices: which windows this run covers, and whether another slice is still waiting.
+    win_from: Optional[int] = None
+    win_to: Optional[int] = None
+    more: Optional[bool] = None
+
+
+class PackPersisted(_Out):
+    saved: Optional[bool] = None
+    more: Optional[bool] = None
+    win_to: Optional[int] = None
 
 
 class PackOut(_Out):
@@ -48,6 +58,10 @@ class RepairOut(_Out):
 
 class Hits(_Out):
     hits: list[int]
+    # What the question is really about when the asked concept has no support of its own: the topic it belongs to,
+    # the nearest topic, or the lecture as a whole. The page tells the student which one it got.
+    anchor: Optional[str] = None
+    anchor_kind: Optional[str] = None
 
 
 class AnswerOut(_Out):
@@ -100,12 +114,37 @@ class SavedOut(_Out):
     saved: int
 
 
+class RefsOut(_Out):
+    """Medical knowledge: the references offered to the model, by their short label."""
+    refs: dict[str, dict[str, Any]]
+
+
+class SourcedOut(_Out):
+    sourced: dict[str, Any]
+
+
+class VerifiedOut(_Out):
+    verified: dict[str, Any]
+
+
+class RefsPrevOut(_Out):
+    """«بسّطها أكتر»: the references the answer already cited, and the answer's own sentences."""
+    refs: dict[str, dict[str, Any]]
+    previous: list[dict[str, Any]]
+
+
+class SimplifyResultOut(_Out):
+    result: dict[str, Any]
+
+
 SCHEMAS: dict[str, type[_Out]] = {
     "load_lecture": NChars, "segment": NSegs, "cache_lookup": CacheOut, "require_provider": Empty, "estimate_cost": Est,
-    "approval_gate": Empty, "generate_pack": PackOut, "verify_pack": VerifyPackOut, "repair_pack": RepairOut, "persist_pack": Empty,
+    "approval_gate": Empty, "generate_pack": PackOut, "verify_pack": VerifyPackOut, "repair_pack": RepairOut, "persist_pack": PackPersisted,
     "retrieve_segments": Hits, "generate_answer": AnswerOut, "verify_answer": VerifyAnswerOut, "verify_cross_language": Judged,
     "persist_answer": Empty, "generate_external": ExternalOut, "persist_external": Empty, "web_search": PassagesOut, "generate_web": WebAnswerOut, "persist_web": Empty, "retrieve_concept": Hits, "generate_quiz": QuizOut, "verify_quiz": Support, "persist_quiz": QuizItemOut,
     "generate_flashcards": CardsOut, "verify_flashcards": KeptOut, "persist_flashcards": SavedOut,
+    "retrieve_sourced": RefsOut, "generate_sourced": SourcedOut, "verify_sourced": VerifiedOut, "persist_sourced": Empty,
+    "load_simplify_refs": RefsPrevOut, "generate_simplify": SourcedOut, "verify_simplify": VerifiedOut, "persist_simplify": SimplifyResultOut,
 }
 
 

@@ -8,6 +8,7 @@ the media directory, which the API and the worker already share.
 """
 from __future__ import annotations
 
+import logging
 import os
 import time
 from pathlib import Path
@@ -15,6 +16,7 @@ from pathlib import Path
 from ..core.config import get_settings
 
 DEFAULT_NAME = ".wake"
+log = logging.getLogger("wake")
 
 
 def wake_path() -> Path:
@@ -30,8 +32,8 @@ def poke() -> None:
         p = wake_path()
         p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         p.touch(exist_ok=True)
-    except OSError:
-        pass
+    except OSError as e:  # the worker will not hear about this job until its next poll: say so in the log
+        log.warning("wake file %s could not be written (%s); the job waits for the worker's next poll", wake_path(), e)
 
 
 def consume() -> bool:

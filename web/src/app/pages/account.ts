@@ -2,6 +2,15 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { T, EN_NAMES } from '../i18n';
+
+/** أسماء الكليات والمراحل بالعربي، للـids المدمجة. بتُستخدم بس لو السيرفر بعت الاسم إنجليزي
+ *  (أو بعت الـid لوحده) — الاسم العربي الجاي من السيرفر بيفضل هو الأول. */
+const AR_NAMES: Record<string, string> = {
+  'human-medicine': 'الطب البشري', dentistry: 'طب الأسنان', 'physical-therapy': 'العلاج الطبيعي',
+  pharmacy: 'الصيدلة', nursing: 'التمريض', veterinary: 'الطب البيطري', agriculture: 'الزراعة',
+  'education-biology': 'العلوم (أحياء)', 'other-medical': 'كلية طبية تانية',
+  basic: 'علوم أساسية', clinical: 'إكلينيكي', internship: 'امتياز', postgrad: 'دراسات عليا', other: 'تانية',
+};
 import { Api, ApiError } from '../api';
 
 @Component({
@@ -11,8 +20,13 @@ import { Api, ApiError } from '../api';
     .stack{display:grid;gap:1.2rem;max-width:620px;margin:1rem auto}
     .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.8rem}
     @media (max-width:520px){.two{grid-template-columns:minmax(0,1fr)}}
-    .danger{border-color:#e3a6a0}
-    .ok{color:var(--ok,#1b7a4b);margin:.6rem 0}
+    .danger{border-color:color-mix(in srgb,var(--bad) 42%,transparent)}
+    .ok{color:var(--ok);margin:.6rem 0}
+    .usage-more{margin-block-start:.5rem}
+    .usage-more summary{cursor:pointer;font-size:var(--fs-2);color:var(--ink2);padding-block:.2rem}
+    .usage-more summary:hover{color:var(--ink)}
+    .usage-more summary:focus-visible{outline:2px solid var(--focus,var(--teal2));outline-offset:2px;border-radius:6px}
+    .usage-more p{margin-block:.3rem}
   `],
   template: `
   @if (api.me(); as m) {
@@ -22,11 +36,11 @@ import { Api, ApiError } from '../api';
       <div class="field"><label for="an">{{ 'الاسم' | t:'Name' }}</label><input id="an" name="n" [(ngModel)]="f.name" required></div>
       <div class="field"><label>{{ 'رقم الموبايل' | t:'Mobile number' }}</label><div class="muted">{{ 'مش بيتغيّر من هنا: هو هوية الحساب.' | t:'Cannot be changed here: it is the account identity.' }}</div></div>
       <div class="field"><label for="ac">{{ 'الكلية' | t:'Faculty' }}</label>
-        <select id="ac" name="c" [(ngModel)]="f.faculty_id">@for (x of faculties(); track x.id) { <option [value]="x.id">{{ x.name | t:EN[x.id] }}</option> }</select></div>
+        <select id="ac" name="c" [(ngModel)]="f.faculty_id">@for (x of faculties(); track x.id) { <option [value]="x.id">{{ arName(x) | t:EN[x.id] }}</option> }</select></div>
       @if (isOther()) { <div class="field"><label for="ao">{{ 'اسم الكلية أو التخصص' | t:'Faculty or specialty name' }}</label><input id="ao" name="o" [(ngModel)]="f.faculty_other"></div> }
       <div class="two">
         <div class="field"><label for="al">{{ 'الفرقة' | t:'Year' }}</label><select id="al" name="l" [(ngModel)]="f.level">@for (x of levels(); track x) { <option [ngValue]="x">{{ x }}</option> }</select></div>
-        <div class="field"><label for="as">{{ 'المرحلة' | t:'Stage' }}</label><select id="as" name="s" [(ngModel)]="f.stage">@for (x of stages(); track x.id) { <option [value]="x.id">{{ x.name | t:EN[x.id] }}</option> }</select></div>
+        <div class="field"><label for="as">{{ 'المرحلة' | t:'Stage' }}</label><select id="as" name="s" [(ngModel)]="f.stage">@for (x of stages(); track x.id) { <option [value]="x.id">{{ arName(x) | t:EN[x.id] }}</option> }</select></div>
       </div>
       @if (pErr()) { <div class="err" role="alert">{{ pErr() }}</div> }
       @if (pOk()) { <div class="ok" role="status">{{ pOk() }}</div> }
@@ -44,13 +58,16 @@ import { Api, ApiError } from '../api';
 
     @if (usage(); as u) {
       <section class="card" data-ai-usage>
-        <h2>{{ 'استهلاكي النهارده من الذكاء الاصطناعي' | t:'My AI use today' }}</h2>
+        <h2>{{ 'حدود الاستخدام النهارده' | t:'Your limits today' }}</h2>
         @if (u.blocked) { <p class="err" role="alert">{{ 'الذكاء الاصطناعي متوقف على حسابك من الإدارة.' | t:'AI is switched off on your account by the admin.' }}</p> }
         @else if (!u.ai_enabled) { <p class="note">{{ 'الذكاء الاصطناعي متوقف حاليًا من الإدارة.' | t:'AI is currently switched off by the admin.' }}</p> }
-        <p data-req>{{ 'الطلبات:' | t:'Requests:' }} <b>{{ u.requests_used }}</b>@if (u.requests_limit) { / <b>{{ u.requests_limit }}</b> ({{ 'باقي' | t:'left' }} {{ u.requests_limit - u.requests_used > 0 ? u.requests_limit - u.requests_used : 0 }}) } @else { <span class="muted">{{ '(من غير حد يومي)' | t:'(no daily limit)' }}</span> }</p>
-        @if (u.tokens_limit) { <p data-tok>{{ 'الاستهلاك:' | t:'Usage:' }} <b>{{ u.tokens_used }}</b> / <b>{{ u.tokens_limit }}</b></p> }
+        <p data-req>{{ 'استخدمت النهارده' | t:'Used today' }} <b>{{ u.requests_used }}</b>@if (u.requests_limit) { {{ 'من' | t:'of' }} <b>{{ u.requests_limit }}</b> <span class="muted">· {{ 'باقي' | t:'left' }} {{ u.requests_limit - u.requests_used > 0 ? u.requests_limit - u.requests_used : 0 }}</span> } @else { <span class="muted">{{ '· من غير حد يومي' | t:'· no daily limit' }}</span> }</p>
         @if (u.trial_questions_left !== null) { <p data-trial>{{ 'أسئلة الشات الباقية في التجربة:' | t:'Chat questions left in the trial:' }} <b>{{ u.trial_questions_left }}</b></p> }
-        <p class="small muted">{{ 'الإجابات اللي جت من الأجوبة المحفوظة النهارده (من غير ما تتحسب عليك):' | t:'Answers served from saved answers today (not counted against you):' }} {{ u.answers_from_cache_today }} · {{ 'بيتصفّر الساعة' | t:'resets at' }} <span dir="ltr">{{ u.resets_at.slice(11, 16) }} UTC</span></p>
+        <details class="usage-more">
+          <summary>{{ 'تفاصيل أكتر' | t:'More detail' }}</summary>
+          @if (u.tokens_limit) { <p class="small" data-tok>{{ 'الاستهلاك:' | t:'Usage:' }} <b>{{ u.tokens_used }}</b> / <b>{{ u.tokens_limit }}</b></p> }
+          <p class="small muted">{{ 'إجابات جت من الأجوبة المحفوظة النهارده (من غير ما تتحسب عليك):' | t:'Answers served from saved answers today (not counted against you):' }} {{ u.answers_from_cache_today }} · {{ 'بيتصفّر الساعة' | t:'resets at' }} <span dir="ltr">{{ u.resets_at.slice(11, 16) }} UTC</span></p>
+        </details>
       </section>
     }
 
@@ -68,7 +85,7 @@ import { Api, ApiError } from '../api';
     <form class="card danger" (ngSubmit)="del()">
       <h2>{{ 'مسح الحساب' | t:'Delete account' }}</h2>
       <p>{{ 'الحساب هيتقفل فورًا ومش هتقدر تدخل. بياناتك (المحاضرات والنصوص والملخصات والمحادثات والتقدم) بتتحفظ 15 يوم، وفي المدة دي الإدارة تقدر ترجّع حسابك لو كلّمتهم. بعد 15 يوم بتتمسح نهائيًا ومش بتترجع.' | t:'The account is locked right away and you cannot log in. Your data (lectures, texts, summaries, chats and progress) is kept for 15 days, and in that time the admins can restore your account if you contact them. After 15 days it is erased for good and cannot be recovered.' }}</p>
-      <p class="small muted">{{ 'هنحتفظ بقيمة مشفّرة من رقم موبايلك مع تواريخ التجربة بس، عشان مسح الحساب والتسجيل من جديد ما يبدأش تجربة جديدة. مفيش اسم ولا محتوى بيتحفظ.' | t:'We keep only an encoded value of your mobile number with the trial dates, so deleting and signing up again does not start a new trial. No name or content is kept.' }}</p>
+      <p class="small muted">{{ 'بنحتفظ بقيمة مشفّرة من رقم موبايلك مع تواريخ التجربة بس، عشان المسح والتسجيل من جديد ما يبدأش تجربة جديدة. مفيش اسم ولا محتوى بيتحفظ.' | t:'Only an encoded value of your mobile number is kept, with the trial dates, so deleting and signing up again does not start a new trial. No name or content is kept.' }}</p>
       <div class="field"><label for="dp">{{ 'كلمة السر' | t:'Password' }}</label><input id="dp" name="dp" type="password" [(ngModel)]="delPw" autocomplete="current-password"></div>
       <div class="field"><label for="dc">{{ 'اكتب «احذف حسابي» للتأكيد' | t:'Type «احذف حسابي» to confirm' }}</label><input id="dc" name="dc" [(ngModel)]="delConfirm"></div>
       @if (dErr()) { <div class="err" role="alert">{{ dErr() }}</div> }
@@ -111,6 +128,12 @@ export class AccountPage implements OnInit {
   }
   pErr = signal(''); pOk = signal(''); wErr = signal(''); wOk = signal(''); dErr = signal(''); busy = signal(false);
   isOther() { return !!this.faculties().find(x => x.id === this.f.faculty_id)?.free_text; }
+  /** الاسم العربي للكلية/المرحلة: العربي الجاي من السيرفر لو موجود، وإلا الخريطة المحلية.
+   *  القيمة اللي بتتبعت للسيرفر هي `id` زي ما هي — الحقل ده للعرض بس. */
+  arName(x: { id: string; name?: string }) {
+    const n = (x.name ?? '').trim();
+    return /[\u0600-\u06FF]/.test(n) ? n : (AR_NAMES[x.id] ?? n);
+  }
   usage = signal<import('../api').AiUsage | null>(null);
   async ngOnInit() {
     void this.pushInit();
@@ -130,8 +153,9 @@ export class AccountPage implements OnInit {
   }
   async del() {
     this.dErr.set(''); this.busy.set(true);
-    try { await this.api.deleteAccount(this.delPw, this.delConfirm); this.router.navigate(['/دخول']); }
+    try { await this.api.deleteAccount(this.delPw, this.delConfirm); this.router.navigate(['/login']); }
     catch (e) { this.dErr.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'); }
     this.busy.set(false);
   }
 }
+

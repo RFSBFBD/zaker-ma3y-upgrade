@@ -19,7 +19,15 @@ export interface Pack {
   summary: Cited[]; explanation: Section[]; brainstorm: string[]; dropped?: number; lang_sections?: Record<string, Record<string, { text: string; cites: number[] }>>;
   map: { root: string; nodes: { id: string; label: string; parent: string }[] };
 }
-export interface Msg { id: number; role: string; content: string; cites: number[]; abstained: boolean; source?: string; web_sources?: { title: string; url: string; licence: string }[]; saved?: boolean; cite_refs?: { g: number; lecture_id: number; n: number; title: string }[]; cached?: boolean; reviewed?: boolean; rating?: string | null; label?: string; intent?: string; action?: string; concept?: string }
+export interface Msg { id: number; role: string; content: string; cites: number[]; abstained: boolean; source?: string; web_sources?: { title: string; url: string; licence: string }[]; saved?: boolean; cite_refs?: { g: number; lecture_id: number; n: number; title: string }[]; cached?: boolean; reviewed?: boolean; rating?: string | null; label?: string; intent?: string; action?: string; concept?: string; sentences?: SourcedSentence[]; sources?: SourcedRef[]; terms?: SourcedTerm[]; dropped?: number; failed?: boolean }
+
+/** One citable place behind a sourced answer: a segment of the student's own lecture, or a chunk of an approved source. */
+export interface SourcedRef { number: number; kind: 'lecture' | 'source'; label: string; title: string; page: string; url: string; licence: string; attribution: string; n: number | null; lecture_id?: number; source_id?: number }
+export interface SourcedSentence { text: string; refs: number[]; support: number }
+/** A medical term in an answer, with the sentence of the reference that actually contains it. */
+export interface SourcedTerm { term: string; sentence: string; ref: number }
+/** An answer where every sentence carries the reference it was checked against. */
+export interface SourcedAnswer { id: number; content: string; cites: number[]; abstained: boolean; intent?: string; label: string; sentences: SourcedSentence[]; sources: SourcedRef[]; terms?: SourcedTerm[]; dropped: number }
 export const INTENT_LABEL: Record<string, string> = { quiz_me: 'اختبار', memorize: 'حفظ', compare: 'مقارنة', simplify: 'تبسيط', example: 'مثال', clinical: 'تطبيق', summarize: 'تلخيص', explain: 'شرح', define: 'تعريف' };
 export interface Detail extends Card { pack: Pack | null; transcript: string; keywords?: string[]; segments?: { n: number; text: string; t: number | null }[]; chat: Msg[] }
 
@@ -32,9 +40,41 @@ export interface ProgressOverview {
 }
 export interface PlanTask { id: number; subject_id: number | null; lecture_id: number | null; title: string; due_date: string; priority: number; minutes: number; kind: string; done: boolean; overdue: boolean; today: boolean }
 export interface PlanList { today: string; tasks: PlanTask[]; overdue: number; done: number; total: number }
-export interface Quiz { id: number; concept: string; question: string; options: string[] }
+export interface Quiz { id: number; concept: string; question: string; options: string[]; anchor?: string | null; anchor_kind?: string | null; note?: string | null }
+/** The quiz route answers with one item or a batch; the anchor fields sit on the batch, so they are read from either. */
+export interface QuizBatch { items: Quiz[]; requested: number; anchor?: string | null; anchor_kind?: string | null; note?: string | null }
 
+export const CALL_TIMEOUT_MS = 90_000;
 export const FRIENDLY = 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.';
+/** The API answers some refusals as a ready Arabic sentence instead of a code (signup validation, for one).
+ *  Those are written for the student, so they are shown as they are; anything else unknown stays behind FRIENDLY. */
+export const ARABIC_TEXT = /[\u0600-\u06FF]/;
+/** A 5xx is our fault, not the student's, and the line he reads has to say so. */
+export const SERVER_DOWN = 'فيه مشكلة عندنا احنا مش عندك. جرّب تاني بعد شوية، ولو كمّلت كلّمنا وإحنا بنتابعها.';
+/** FastAPI answers a bad payload with an array of {loc, msg}: the student gets the field name, not a dead end. */
+export const FIELD_LABELS: Record<string, string> = {
+  name: 'الاسم', phone: 'رقم الموبايل', password: 'كلمة السر', new_password: 'كلمة السر الجديدة',
+  current_password: 'كلمة السر الحالية', code: 'الكود', faculty_id: 'الكلية', faculty_other: 'الكلية',
+  level: 'الفرقة', stage: 'المرحلة', title: 'العنوان', body: 'النص', days: 'عدد الأيام', mb: 'الحصة',
+};
+export function fieldMessage(d: unknown): string {
+  const first = Array.isArray(d) ? (d[0] as { loc?: unknown[] } | undefined) : undefined;
+  const last = first && Array.isArray(first.loc) ? String(first.loc[first.loc.length - 1] ?? '') : '';
+  const label = FIELD_LABELS[last] ?? '';
+  return label ? `البيانات مش مظبوطة: خانة «${label}» محتاجة مراجعة.` : 'راجع البيانات المدخلة وجرّب تاني.';
+}
+/** One place that turns any refusal body into the line a student reads. */
+export function shownMessage(status: number, d: unknown): string {
+  if (Array.isArray(d)) return fieldMessage(d);
+  const obj = d as { message?: unknown } | null;
+  if (obj && typeof obj === 'object' && typeof obj.message === 'string') return obj.message;
+  if (typeof d === 'string') {
+    if (MESSAGES[d]) return MESSAGES[d];
+    if (ARABIC_TEXT.test(d)) return d;
+  }
+  if (status >= 500) return SERVER_DOWN;
+  return FRIENDLY;
+}
 export const RETRY_DELAYS_MS = { v: [1500, 4000, 9000] };
 
 export class ApiError extends Error {
@@ -59,7 +99,7 @@ export class Api {
       const d = (r.data as { detail?: unknown } | null)?.detail as { code?: string; message?: string } | string | undefined;
       const code = typeof d === 'string' ? d : d?.code ?? (r.status === 0 ? 'network' : 'error');
       const retryable = r.status === 0 || r.status >= 500 || r.status === 429 || code === 'provider_error';
-      if (!retryable) throw new ApiError(r.status, code, (typeof d === 'object' && d?.message) || MESSAGES[code] || FRIENDLY);
+      if (!retryable) throw new ApiError(r.status, code, shownMessage(r.status, d));
       last = `${r.status || 'no response'} ${code}`;
     }
     void this.reportClientError(last.includes('no response') ? 'network' : 'upload_failed', `upload gave up after ${delays.length + 1} tries: ${last}`);
@@ -79,18 +119,31 @@ export class Api {
     });
   }
 
-  private async call<T>(method: string, url: string, body?: unknown, form?: FormData): Promise<T> {
+  private async call<T>(method: string, url: string, body?: unknown, form?: FormData, timeoutMs = CALL_TIMEOUT_MS): Promise<T> {
     const headers: Record<string, string> = {};
     const m = this.me();
     if (m && method !== 'GET') headers['x-csrf-token'] = m.csrf;
     if (body !== undefined) headers['content-type'] = 'application/json';
-    const r = await fetch(url, { method, headers, body: form ?? (body !== undefined ? JSON.stringify(body) : undefined), credentials: 'same-origin' });
+    // A deadline on every JSON call. Without one a stuck request left the control disabled with no message at all.
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    let r: Response;
+    try {
+      r = await fetch(url, { method, headers, body: form ?? (body !== undefined ? JSON.stringify(body) : undefined), credentials: 'same-origin', signal: ctl.signal });
+    } catch {
+      throw ctl.signal.aborted ? new ApiError(0, 'timeout', MESSAGES['timeout']) : new ApiError(0, 'network', FRIENDLY);
+    } finally { clearTimeout(timer); }
     if (r.status === 204) return undefined as T;
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
       const d = data?.detail;
       const code = typeof d === 'string' ? d : d?.code ?? 'error';
-      throw new ApiError(r.status, code, (typeof d === 'object' && d?.message) || MESSAGES[code] || (typeof d === 'string' ? d : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.'));
+      // A raw server string ("boom", a Python exception, an English 500 body) is a diagnostic, not a message for a
+      // student: it goes to the console and the admin log, and the student sees the Arabic line for that code.
+      const raw = typeof d === 'string' && !MESSAGES[d] ? d : '';
+      if (raw) console.warn('[api]', r.status, method, url, raw);
+      const shown = shownMessage(r.status, d);
+      throw new ApiError(r.status, code, shown);
     }
     return data as T;
   }
@@ -100,9 +153,9 @@ export class Api {
     this.ready.set(true);
   }
   meta() { return this.call<{ faculties: { id: string; name: string; free_text: boolean }[]; stages: { id: string; name: string }[]; levels: number[] }>('GET', '/api/meta'); }
-  // Signup never returns a session (the answer is the same for a new and an existing number), so it must not
-  // touch `me`: the student signs in after the admin confirms the number.
-  signup(b: object) { return this.call<{ status: string; message: string }>('POST', '/api/auth/signup', b); }
+  /** Signup answers 202 for every attempt (a new number and a registered one look identical) and returns no
+   *  session: the page signs in right after with the same number and password. */
+  async signup(b: object) { return await this.call<{ status: string; message?: string }>('POST', '/api/auth/signup', b); }
   async resetPassword(b: object) { await this.call<unknown>('POST', '/api/auth/reset', b); }
   async login(b: object) { this.me.set(await this.call<Me>('POST', '/api/auth/login', b)); }
   async updateProfile(b: object) { this.me.set(await this.call<Me>('PATCH', '/api/me/profile', b)); }
@@ -136,6 +189,10 @@ export class Api {
   remove(id: number) { return this.call('DELETE', `/api/lectures/${id}`); }
   sharedAnswers() { return this.call<{ id: number; question: string; answer: string; license: string; attribution: string; source_url: string }[]>('GET', '/api/shared-answers'); }
   rate(messageId: number, rating: string, reason = '') { return this.call<{ ok: boolean }>('POST', `/api/messages/${messageId}/feedback`, { rating, reason }); }
+  /** Every sentence checked against its own reference; abstains in plain words when nothing supports the question. */
+  askSourced(id: number, question: string, lang = '', depth: 'beginner' | 'normal' | 'advanced' = 'normal') { return this.call<SourcedAnswer>('POST', `/api/lectures/${id}/ask-sourced`, { question, lang: lang || null, depth, request_id: crypto.randomUUID() }); }
+  /** «بسّطها أكتر»: the same answer in plainer words, over the same references, checked again sentence by sentence. */
+  simplifySourced(id: number, messageId: number, lang = '') { return this.call<SourcedAnswer>('POST', `/api/lectures/${id}/messages/${messageId}/simplify${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`); }
   askExternal(id: number, question: string) { return this.call<Msg>('POST', `/api/lectures/${id}/ask-external`, { question, request_id: crypto.randomUUID() }); }
   ask(id: number, question: string, lang = '', mode: 'auto' | 'sources' | 'web' = 'auto', lectureIds: number[] = []) { return this.call<Msg>('POST', `/api/lectures/${id}/ask`, { question, lang: lang || null, mode, lecture_ids: lectureIds, request_id: crypto.randomUUID() }); }
   explain(id: number, section: number, lang: string) { return this.call<Msg & { cached: boolean; lang: string }>('POST', `/api/lectures/${id}/explain`, { section, lang, request_id: crypto.randomUUID() }); }
@@ -147,7 +204,7 @@ export class Api {
   emphasis(id: number) { return this.call<Emphasis>('GET', `/api/lectures/${id}/emphasis`); }
   progress(id: number) { return this.call<Progress>('GET', `/api/lectures/${id}/progress`); }
   mark(id: number, concept: string, correct: boolean) { return this.call<Progress>('POST', `/api/lectures/${id}/progress`, { concept, correct }); }
-  quiz(id: number, concept: string, opts: { qtype?: string; difficulty?: string | null; count?: number } = {}) { return this.call<Quiz | { items: Quiz[]; requested: number }>('POST', `/api/lectures/${id}/quiz`, { concept, request_id: crypto.randomUUID(), qtype: opts.qtype ?? 'mcq', difficulty: opts.difficulty || null, count: opts.count ?? 1 }); }
+  quiz(id: number, concept: string, opts: { qtype?: string; difficulty?: string | null; count?: number } = {}) { return this.call<Quiz | QuizBatch>('POST', `/api/lectures/${id}/quiz`, { concept, request_id: crypto.randomUUID(), qtype: opts.qtype ?? 'mcq', difficulty: opts.difficulty || null, count: opts.count ?? 1 }); }
   summary(id: number, mode: string, depth: string, lang = '') { return this.call<{ content: string; cites: number[]; abstained: boolean; mode: string; depth: string }>('POST', `/api/lectures/${id}/summary`, { mode, depth, lang, request_id: crypto.randomUUID() }); }
   answerQuiz(qid: number, choice: number) { return this.call<{ correct: boolean; answer_idx: number; explanation: string; cites: number[] }>('POST', `/api/quiz/${qid}/answer`, { choice }); }
   aiUsage() { return this.call<AiUsage>('GET', '/api/ai-usage'); }
@@ -158,7 +215,7 @@ export class Api {
   createNote(title: string, body: string, lecture_id: number | null = null) { return this.call<NoteCard>('POST', '/api/notes', { title, body, lecture_id }); }
   saveNote(id: number, title: string, body: string, lecture_id: number | null = null, tags?: string[]) { return this.call<NoteCard>('PUT', `/api/notes/${id}`, { title, body, lecture_id, ...(tags ? { tags } : {}) }); }
   deleteNote(id: number) { return this.call('DELETE', `/api/notes/${id}`); }
-  addNoteImage(id: number, kind: 'drawing' | 'image', file: Blob, name: string) {
+  addNoteImage(id: number, kind: 'drawing' | 'image' | 'sticker', file: Blob, name: string) {
     const f = new FormData(); f.append('kind', kind); f.append('file', file, name);
     return this.call<NoteCard>('POST', `/api/notes/${id}/images`, undefined, f);
   }
@@ -167,7 +224,7 @@ export class Api {
   dueCards() { return this.call<FlashCard[]>('GET', '/api/flashcards/due?limit=20'); }
   cardStats() { return this.call<{ total: number; due: number; reviewed_today: number }>('GET', '/api/flashcards/stats'); }
   addCard(front: string, back: string) { return this.call<FlashCard>('POST', '/api/flashcards', { front, back }); }
-  genCards(lectureId: number, concept: string) { return this.call<{ saved: number }>('POST', `/api/lectures/${lectureId}/flashcards/generate`, { concept, request_id: crypto.randomUUID() }); }
+  genCards(lectureId: number, concept: string) { return this.call<{ saved: number; anchor?: string | null; anchor_kind?: string | null; note?: string | null }>('POST', `/api/lectures/${lectureId}/flashcards/generate`, { concept, request_id: crypto.randomUUID() }); }
   progressOverview() { return this.call<ProgressOverview>('GET', '/api/progress/overview'); }
   progressHistory(days = 14) { return this.call<{ date: string; answered: number; correct: number; cards: number }[]>('GET', `/api/progress/history?days=${days}`); }
   planExams() { return this.call<{ subject_id: number; exam_date: string }[]>('GET', '/api/plan/exams'); }
@@ -187,6 +244,10 @@ export class Api {
   addSnapshot(noteId: number, itemId: number, blob: Blob) { const f = new FormData(); f.append('file', blob, 'model.png'); return this.call<NoteCard>('POST', `/api/notes/${noteId}/library/${itemId}/snapshot`, undefined, f); }
   saveScene(noteId: number, objects: SceneObj[]) { return this.call<{ id: number; scene: SceneObj[] }>('PUT', `/api/notes/${noteId}/scene`, { objects }); }
   addSticker(noteId: number, itemId: number) { return this.call<NoteCard>('POST', `/api/notes/${noteId}/library/${itemId}`); }
+  myStickers() { return this.call<MySticker[]>('GET', '/api/my-stickers'); }
+  reuseSticker(noteId: number, imageId: number) { return this.call<NoteCard>('POST', `/api/notes/${noteId}/stickers/${imageId}`); }
+  setImageKind(noteId: number, imageId: number, kind: 'drawing' | 'image' | 'sticker') { return this.call<NoteCard>('PATCH', `/api/notes/${noteId}/images/${imageId}/kind`, { kind }); }
+  reviewNote(id: number, requestId = crypto.randomUUID()) { return this.call<NoteReview>('POST', `/api/notes/${id}/review`, { request_id: requestId }); }
   setLayout(noteId: number, imageId: number, l: Layout) { return this.call<NoteCard>('PATCH', `/api/notes/${noteId}/images/${imageId}/layout`, l); }
   setLabels(noteId: number, imageId: number, regions: Region[]) { return this.call<NoteCard>('PUT', `/api/notes/${noteId}/images/${imageId}/labels`, { regions }); }
   deleteNoteImage(id: number, imageId: number) { return this.call('DELETE', `/api/notes/${id}/images/${imageId}`); }
@@ -224,6 +285,15 @@ const MESSAGES: Record<string, string> = {
   quota_exceeded: 'مساحتك مش مكفية. امسح حاجة قديمة.', bad_kind: 'نوع غير صالح.',
   exam_title: 'عنوان الامتحان لازم يكون من حرفين لـ120 حرف.', exam_body_size: 'نص الامتحان لازم يكون من 20 لـ60 ألف حرف.', too_many_exams: 'وصلت للحد الأقصى من الامتحانات (20).', exam_not_found: 'الامتحان مش موجود.', subject_not_found: 'المادة مش موجودة.', unknown_section: 'الجزء ده مش موجود.', unknown_language: 'اللغة دي مش متاحة.',
   unknown_concept: 'المفهوم ده مش في خريطة المحاضرة.',
+  account_locked: 'حسابك مقفول دلوقتي، فمش هينفع أشغّل الذكاء الاصطناعي. المحتوى المحفوظ لسه متاح للقراءة.',
+  timeout: 'الطلب خد وقت أطول من المتوقع. جرّب تاني.',
+  network: 'النت قطع شوية. اتأكد من الاتصال وجرّب تاني.',
+  ai_not_connected: 'الذكاء الاصطناعي لسه مش متوصّل. الإدارة بتضيف المفتاح دلوقتي.',
+  ai_disabled: 'خدمة الذكاء الاصطناعي متوقفة حاليًا من الإدارة.',
+  provider_error: 'مزوّد الذكاء الاصطناعي مردّش. جرّب تاني بعد شوية.',
+  no_grounded_question: 'مقدرتش أطلع سؤال مدعوم بنص المحاضرة للمفهوم ده.',
+  no_grounded_cards: 'مقدرتش أطلع بطاقات مدعومة بنص المحاضرة للمفهوم ده.',
+  bad_quiz_options: 'اختيارات السؤال مش مظبوطة. رجّعها زي ما كانت وجرّب تاني.',
 };
 
 export const STATUS: Record<string, { label: string; tone: string; busy: boolean }> = {
@@ -240,12 +310,15 @@ export const STATUS: Record<string, { label: string; tone: string; busy: boolean
 export function mb(n: number) { const en = typeof document !== 'undefined' && document.documentElement.lang === 'en'; return n < 1048576 ? (n / 1024).toFixed(0) + (en ? ' KB' : ' ك.ب') : (n / 1048576).toFixed(n < 1048576 * 10 ? 1 : 0) + (en ? ' MB' : ' م.ب'); }
 
 export interface Layout { x: number; y: number; scale: number; rot: number }
+export interface MySticker { id: number; note_id: number; bytes: number; url: string }
+/** What the AI review of one note returns: nothing is stored, it is shown and then gone. */
+export interface NoteReview { summary: string; strengths: string[]; gaps: string[]; corrections: { text: string; issue: string; fix: string }[]; questions: string[]; flagged: string[]; chunks: number; truncated: boolean; provider?: string }
 export interface NoteImg { id: number; kind: 'drawing' | 'image' | 'sticker'; bytes: number; url: string; attribution?: string | null; layout?: Layout | null; labels?: Region[] }
 export interface Region { x: number; y: number; w: number; h: number; text: string }
 export interface MySubjectsState { chosen: string[]; available: string[] }
 export interface LibItem { id: number; title: string; title_en: string; kind: 'image' | 'model3d'; subjects: string[]; topic: string; preview_url: string; model_url: string | null; model_bytes: number; attribution: string; license_name: string }
 export interface FlashCard { id: number; front: string; back: string; lecture_id: number | null; source: string; reps: number; interval_days: number; due_at: string }
-export interface SceneObj { id: string; type: 'stroke' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'frame' | 'comment' | 'model3d' | 'image'; x: number; y: number; w: number; h: number; color: string; text?: string; points?: number[][]; item_id?: number | null; image_id?: number | null; z?: 'above' | 'below'; replies?: Reply[]; resolved?: boolean }
+export interface SceneObj { id: string; type: 'stroke' | 'marker' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'frame' | 'comment' | 'model3d' | 'image'; x: number; y: number; w: number; h: number; color: string; text?: string; points?: number[][]; item_id?: number | null; image_id?: number | null; z?: 'above' | 'below'; replies?: Reply[]; resolved?: boolean; width?: number; alpha?: number }
 export interface Reply { id: string; text: string; at: string }
 export interface AiUsage { requests_used: number; requests_limit: number | null; tokens_used: number; tokens_limit: number | null; blocked: boolean; trial_questions_left: number | null; answers_from_cache_today: number; resets_at: string; ai_enabled: boolean }
 export interface ChatList { active: number; chats: { id: number; title: string; count: number }[] }

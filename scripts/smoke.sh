@@ -14,10 +14,18 @@ curl -fs "localhost:$WEB_PORT/" | grep -q "<app-root"
 # nginx must send the CSP that the app was tested under (inline scripts would break the page, wasm is needed by the 3D viewer)
 curl -fsI "localhost:$WEB_PORT/" | grep -i '^content-security-policy:' | grep -q "wasm-unsafe-eval"
 curl -fs "localhost:$WEB_PORT/" | grep -q "<script>" && { echo "inline script found: blocked by CSP"; exit 1; } || true
+# the identity font ships with the build: an external font host is blocked by the same CSP, so the page would
+# silently render in the system font. The pre-paint theme script has to be a file too.
+curl -fs "localhost:$WEB_PORT/" | grep -q "fonts.googleapis\|fonts.gstatic" && { echo "external font link found: blocked by CSP"; exit 1; } || true
+curl -fsI "localhost:$WEB_PORT/theme-init.js" | head -1 | grep -q "200"
+curl -fsI "localhost:$WEB_PORT/fonts/cairo-arabic-400.woff2" | head -1 | grep -q "200"
+curl -fsI "localhost:$WEB_PORT/fonts/cairo-latin-700.woff2" | head -1 | grep -q "200"
 # new signups wait for the admin by default (phone verification); the smoke test turns that off to exercise the normal student path
 $C exec -T db psql -U "${POSTGRES_USER:-msp}" -d "${POSTGRES_DB:-msp}" -c "insert into settings(key,value) values ('require_phone_verification','0') on conflict (key) do update set value='0'"
 JAR=$(mktemp)
 ME=$(curl -fs -c "$JAR" -H 'content-type: application/json' "localhost:$WEB_PORT/api/auth/signup" -d '{"name":"Smoke","phone":"01011112222","password":"smoke-pass-12345","faculty_id":"pharmacy","level":1,"stage":"basic"}')
+# signup answers 202 with no session on purpose (it never hints whether the phone exists), so the session comes from an explicit login
+ME=$(curl -fs -b "$JAR" -c "$JAR" -H 'content-type: application/json' "localhost:$WEB_PORT/api/auth/login" -d '{"phone":"01011112222","password":"smoke-pass-12345"}')
 CSRF=$(echo "$ME" | python3 -c 'import sys,json;print(json.load(sys.stdin)["csrf"])')
 SID=$(curl -fs -b "$JAR" -H "x-csrf-token: $CSRF" -H 'content-type: application/json' "localhost:$WEB_PORT/api/subjects" -d '{"name":"Smoke subject"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
 printf 'Smoke lecture text. %.0s' $(seq 1 200) > /tmp/smoke.txt

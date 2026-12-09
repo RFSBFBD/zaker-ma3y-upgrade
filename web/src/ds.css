@@ -1,0 +1,209 @@
+/* ==========================================================================
+   ذاكر معي — طبقة نظام التصميم (Design System layer)
+   بتتحمّل بعد styles.css، وبتضيف اللي مش موجود من غير ما تغيّر ولا اسم توكن قديم.
+   المبدأ: الواجهة على باليتة الهوية (ورد/ليل)، وألوان المحتوى (ماركر/قلم/ورق) عالم تاني.
+   ========================================================================== */
+
+:root{
+  /* ---------- ١ · المسافات: مقياس 4، وكل حاجة في الواجهة بتاخد منه ---------- */
+  --sp-0:0;
+  --sp-1:.25rem;   /*  4 */
+  --sp-2:.5rem;    /*  8 */
+  --sp-3:.75rem;   /* 12 */
+  --sp-4:1rem;     /* 16 */
+  --sp-5:1.25rem;  /* 20 */
+  --sp-6:1.5rem;   /* 24 */
+  --sp-7:2rem;     /* 32 */
+  --sp-8:2.5rem;   /* 40 */
+  --sp-9:3rem;     /* 48 */
+  --sp-10:4rem;    /* 64 */
+  --sp-11:5rem;    /* 80 */
+  --sp-12:6rem;    /* 96 */
+
+  /* ---------- ٢ · الخط: ست درجات + ارتفاعات سطور ---------- */
+  --fs-1:.8rem;    /* 12.8 — شرائح وتلميحات */
+  --fs-2:.9rem;    /* 14.4 — نص الواجهة الأساسي */
+  --fs-3:1rem;     /* 16   — عناوين صغيرة */
+  --fs-4:1.2rem;   /* 19.2 — عنوان قسم */
+  --fs-5:1.55rem;  /* 24.8 — عنوان صفحة */
+  --fs-6:clamp(1.9rem,4.5vw,2.6rem); /* 30–41 — هيرو */
+  --lh-1:1.45;     /* شرائح وأزرار */
+  --lh-2:1.7;      /* نص متصل */
+  --lh-3:1.28;     /* عناوين */
+  --lh-4:1.85;     /* فقرات طويلة (محتوى مذاكرة) */
+  --fw-r:400; --fw-m:500; --fw-sb:600; --fw-b:700; --fw-xb:800;
+
+  /* ---------- ٣ · الأنصاف والأحداد ---------- */
+  --r-2xs:4px; --r-xs:6px; --r-sm:8px; --r-ctl:10px; --r:12px;
+  --r-lg:16px; --r-xl:20px; --r-2xl:24px; --r-pill:999px;
+  --bw:1px;              /* الحد الافتراضي */
+  --bw-strong:1.5px;     /* الحد المميّز (محرر النوتس، التحديد) — توكن، مش رقم في المكوّن */
+
+  /* ---------- ٤ · أطوال الكونتيرول ---------- */
+  --ctl-sm:32px; --ctl:40px; --ctl-lg:44px; --ctl-xl:52px;
+  --tap:44px;            /* أقل مساحة لمس على الموبايل */
+
+  /* ---------- ٥ · الفوكس ---------- */
+  --ring-w:2px; --ring-off:2px; --ring:var(--focus);
+
+  /* ---------- ٦ · الحركة ---------- */
+  --dur-1:120ms; --dur-2:180ms; --dur-3:260ms; --dur-4:420ms;
+  --ease:cubic-bezier(.2,.7,.3,1);
+
+  /* ---------- ٧ · الطبقات ---------- */
+  --z-nav:10; --z-sticky:20; --z-menu:30; --z-modal:40; --z-toast:50;
+
+  /* ---------- ٨ · حالات مشتقة من الباليتة (مش أرقام جديدة) ---------- */
+  --state-hover:color-mix(in srgb,var(--ink) 6%,transparent);
+  --state-active:color-mix(in srgb,var(--ink) 11%,transparent);
+  --state-selected:color-mix(in srgb,var(--teal) 12%,transparent);
+  --state-selected-line:color-mix(in srgb,var(--teal) 38%,transparent);
+  --disabled-op:.45;
+  --skeleton:color-mix(in srgb,var(--ink) 8%,transparent);
+  --skeleton-hi:color-mix(in srgb,var(--card) 65%,transparent);
+
+  /* ---------- ٩ · ألوان المحتوى: الورق ثابت في كل الأوضاع ---------- */
+  --paper-sheet:#FFFDF8;      /* ورقة النوت — عمرها ما بتقلب غامق */
+  --paper-rule:#E8E0D4;       /* سطر المسطرة */
+  --paper-margin:#E9A9A2;     /* خط الهامش */
+  --paper-ink:#1B1B1F;        /* حبر النص على الورقة — 15.9:1 على الورق */
+  --paper-shadow:0 14px 34px -22px rgba(24,18,14,.55);
+}
+
+/* ============================ حالات المكونات ============================ */
+
+/* الأزرار */
+.btn{transition:background var(--dur-2) var(--ease),border-color var(--dur-2) var(--ease),color var(--dur-2) var(--ease)}
+.btn:hover:not(:disabled){filter:brightness(1.07)}
+.btn:active:not(:disabled){filter:brightness(.94)}
+.btn:focus-visible{outline:var(--ring-w) solid var(--ring);outline-offset:var(--ring-off)}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:var(--disabled-op);cursor:not-allowed;filter:none}
+.btn.ghost:hover:not(:disabled){background:var(--state-hover);border-color:var(--line-strong);filter:none}
+.btn.ghost:active:not(:disabled){background:var(--state-active);filter:none}
+.btn.is-loading{color:transparent!important;position:relative;pointer-events:none}
+.btn.is-loading::after{content:"";position:absolute;inset:0;margin:auto;width:1.05em;height:1.05em;
+  border:2px solid currentColor;border-top-color:transparent;border-radius:50%;color:var(--btn-fg);
+  animation:ds-spin .7s linear infinite}
+@keyframes ds-spin{to{transform:rotate(1turn)}}
+
+/* الحقول */
+.field input,.field select,.field textarea{
+  transition:border-color var(--dur-2) var(--ease),box-shadow var(--dur-2) var(--ease),background var(--dur-2) var(--ease)}
+.field input:hover:not(:disabled),.field select:hover:not(:disabled){border-color:var(--line-strong)}
+.field input:disabled,.field select:disabled,.field textarea:disabled{opacity:var(--disabled-op);cursor:not-allowed;background:var(--surface-2)}
+.field input[readonly]{background:var(--surface-2);color:var(--ink2)}
+.field input[aria-invalid="true"],.field select[aria-invalid="true"],.field textarea[aria-invalid="true"]{
+  border-color:var(--bad);box-shadow:0 0 0 3px color-mix(in srgb,var(--bad) 16%,transparent)}
+.field .bad{color:var(--bad);font-size:var(--fs-1);font-weight:var(--fw-sb)}
+.field .hint{color:var(--ink2);font-size:var(--fs-1)}
+
+/* الشرائح والتبويبات */
+/* الشرائح: لازم لون وخلفية صريحين، وإلا بتاخد خلفية المتصفح الرمادية والنص يختفي في الوضع الغامق */
+.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:var(--r-pill,99px);
+  padding:.28rem .8rem;min-height:36px;font:inherit;font-size:var(--fs-1);cursor:pointer;
+  transition:background var(--dur-2) var(--ease),border-color var(--dur-2) var(--ease),color var(--dur-2) var(--ease)}
+.chip:hover{border-color:var(--line-strong);color:var(--ink)}
+.chip.on,.chip[aria-pressed="true"]{background:var(--teal);border-color:var(--teal);color:var(--btn-fg)}
+.chip:disabled{opacity:var(--disabled-op);cursor:not-allowed}
+
+/* شريحة الاختيار بين خيارين (وردي/ليلي، نهار/ليل) */
+.seg{background:var(--surface-2);border:1px solid var(--line)}
+.seg button{transition:background var(--dur-2) var(--ease),color var(--dur-2) var(--ease)}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.seg button:focus-visible{outline:var(--ring-w) solid var(--ring);outline-offset:1px}
+
+/* الكروت: تفاعل واضح بس من غير ما تتحرك الصفحة */
+.card{transition:border-color var(--dur-2) var(--ease),box-shadow var(--dur-2) var(--ease)}
+.card.tap{cursor:pointer}
+.card.tap:hover{border-color:var(--line-strong);box-shadow:var(--shadow-2)}
+.card.tap:active{transform:translateY(1px)}
+.card[aria-selected="true"],.card.on{border-color:var(--state-selected-line);box-shadow:inset 0 0 0 1px var(--state-selected-line)}
+
+/* الحالة الفارغة: واحدة لكل الصفحات */
+.empty{display:grid;justify-items:center;gap:var(--sp-2);text-align:center;padding:var(--sp-8) var(--sp-4);
+  border:1px dashed var(--line-strong);border-radius:var(--r-lg);background:var(--surface-2);color:var(--ink2)}
+.empty b{color:var(--ink);font-size:var(--fs-3)}
+.empty p{margin:0;font-size:var(--fs-2);line-height:var(--lh-2);max-width:32rem}
+.empty .btn{margin-top:var(--sp-2)}
+
+/* التحميل: هيكل عضم بدل سبينر في القوايم */
+.sk{background:var(--skeleton);border-radius:var(--r-xs);position:relative;overflow:hidden}
+.sk::after{content:"";position:absolute;inset:0;transform:translateX(-100%);
+  background:linear-gradient(90deg,transparent,var(--skeleton-hi),transparent);animation:ds-shimmer 1.3s infinite}
+.sk.line{height:.75rem;margin:.35rem 0}
+.sk.line.w60{width:60%}
+@keyframes ds-shimmer{to{transform:translateX(100%)}}
+@media (prefers-reduced-motion:reduce){
+  .sk::after,.btn.is-loading::after{animation:none}
+  .btn,.card,.chip,.seg button,.field input{transition:none}
+}
+
+/* ================================ RTL ================================ */
+/* قاعدة واحدة: خصائص منطقية بس (inline/block)، ومفيش left/right في أي مكوّن. */
+[dir="rtl"] .mirror{transform:scaleX(-1)}          /* أيقونات الاتجاه: سهم، رجوع، chevron */
+[dir="rtl"] .chev{transform:rotate(0)}             /* الـchevron بيتقلب بالميرور مع .mirror */
+[dir="ltr"] .num,[dir="rtl"] .num{direction:ltr;unicode-bidi:isolate} /* الأرقام واللاتيني في نص عربي */
+[dir="rtl"] .ltr{text-align:left}
+[dir="rtl"] input[type="tel"],[dir="rtl"] input[type="number"],[dir="rtl"] input[type="date"]{direction:ltr;text-align:start}
+[dir="rtl"] .switch > input[type=checkbox]:checked::after{transform:translateX(-20px)}
+
+/* ============================ محرر النوتس ============================ */
+/* الورقة: عمرها ما بتاخد ألوان الواجهة، عشان اللي بيتكتب عليها يفضل مقروء في الوضعين. */
+.sheet{background:var(--paper-sheet);color:var(--paper-ink);border:var(--bw-strong) solid var(--line);
+  border-radius:var(--r);box-shadow:var(--paper-shadow);background-image:repeating-linear-gradient(
+    to bottom,transparent 0,transparent calc(var(--sheet-rule,28px) - 1px),var(--paper-rule) calc(var(--sheet-rule,28px) - 1px),var(--paper-rule) var(--sheet-rule,28px));
+  background-position:0 var(--sheet-top,0)}
+.sheet.plain{background-image:none}
+.sheet.margin{background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--sheet-rule,28px) - 1px),var(--paper-rule) calc(var(--sheet-rule,28px) - 1px),var(--paper-rule) var(--sheet-rule,28px)),
+  linear-gradient(to inline-end,transparent 0,transparent 12%,var(--paper-margin) 12%,var(--paper-margin) calc(12% + 1px),transparent calc(12% + 1px))}
+.sheet canvas,.sheet .cv{background:transparent;touch-action:none}
+.sheet:focus-visible{outline:var(--ring-w) solid var(--ring);outline-offset:3px}
+/* جوه الورقة كل حاجة بتاخد ألوان الورقة، حتى في الوضع الداكن: الحقول والنصوص واللابل بتفضل مقروءة على الورق الفاتح */
+.sheet{color-scheme:light}
+.sheet input,.sheet select,.sheet textarea{background:var(--paper-sheet);color:var(--paper-ink);border-color:color-mix(in srgb,var(--paper-ink) 22%,transparent)}
+.sheet .field label,.sheet label{color:var(--paper-ink)}
+.sheet ::placeholder{color:color-mix(in srgb,var(--paper-ink) 45%,transparent)}
+/* الوضع الداكن: الورقة فاتحة، فأي زرار أو نص جواها بياخد حبر الورقة مش ألوان الواجهة (وإلا يختفي) */
+:root[data-theme="dark"] .sheet .btn:not(.teal){color:var(--paper-ink);border-color:color-mix(in srgb,var(--paper-ink) 24%,transparent)}
+:root[data-theme="dark"] .sheet .btn:not(.teal):hover{background:color-mix(in srgb,var(--paper-ink) 8%,transparent)}
+:root[data-theme="dark"] .sheet .muted,
+:root[data-theme="dark"] .sheet .size,
+:root[data-theme="dark"] .sheet .field label,
+:root[data-theme="dark"] .sheet h3,
+:root[data-theme="dark"] .sheet input[type="file"]{color:var(--paper-ink)}
+:root[data-theme="dark"] .sheet .muted{opacity:.72}
+
+/* شريط أدوات المحرر: زرار ٤٤×٤٤، والأداة المختارة بتاخد لون البراند */
+.tools{display:flex;align-items:center;gap:var(--sp-1);flex-wrap:wrap}
+.tool{width:var(--ctl-lg);height:var(--ctl-lg);min-width:var(--ctl-lg);border-radius:var(--r-ctl);
+  border:1px solid var(--line);background:var(--card);color:var(--ink);display:grid;place-items:center;cursor:pointer;
+  transition:background var(--dur-2) var(--ease),border-color var(--dur-2) var(--ease)}
+.tool:hover{background:var(--state-hover);border-color:var(--line-strong)}
+.tool[aria-pressed="true"]{background:var(--teal);border-color:var(--teal);color:var(--btn-fg)}
+.tool:disabled{opacity:var(--disabled-op);cursor:not-allowed}
+.tool:focus-visible{outline:var(--ring-w) solid var(--ring);outline-offset:var(--ring-off)}
+
+/* لوحة الألوان: ١٢ لون، شبكة ٦×٢، كل لون زرار ٣٢ بدايرة بيضا لما يختار */
+.swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:var(--sp-2);padding:var(--sp-2)}
+.swatches .sw{width:var(--ctl-sm);height:var(--ctl-sm);border-radius:50%;border:1px solid rgba(0,0,0,.18);cursor:pointer;position:relative}
+.swatches .sw[aria-pressed="true"]{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--ink)}
+.swatches .sw:focus-visible{outline:var(--ring-w) solid var(--ring);outline-offset:2px}
+.swatches .sw.wide{width:100%;border-radius:var(--r-pill);height:10px}  /* عيّنة عريضة لسُمك الماركر */
+
+/* الاستيكرز */
+.sticker{display:inline-grid;place-items:center;border-radius:var(--r-lg);background:var(--card);
+  border:var(--bw) solid var(--line);box-shadow:var(--shadow);cursor:grab;user-select:none}
+.sticker.sm{width:44px;height:44px;font-size:var(--fs-1)}
+.sticker.md{width:64px;height:64px;font-size:var(--fs-2)}
+.sticker.lg{width:96px;height:96px;font-size:var(--fs-4)}
+.sticker.xl{width:128px;height:128px;font-size:var(--fs-5)}
+.sticker:active{cursor:grabbing;box-shadow:var(--shadow-2)}
+.sticker[aria-selected="true"]{border-color:var(--teal);box-shadow:0 0 0 2px color-mix(in srgb,var(--teal) 35%,transparent)}
+.chip.on{background:var(--teal);border-color:var(--teal);color:var(--btn-fg)}
+.chip:focus-visible{outline:var(--ring-w) solid var(--ring);outline-offset:var(--ring-off)}
+.chip{transition:background var(--dur-2) var(--ease),border-color var(--dur-2) var(--ease),color var(--dur-2) var(--ease)}
+.sw.wide{width:100%;border-radius:var(--r-pill);height:10px}  /* عيّنة عريضة لسُمك الماركر */
+.sw:focus-visible{outline:var(--ring-w) solid var(--ring);outline-offset:2px}
+.sw[aria-pressed="true"]{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--ink)}
+.sw{width:var(--ctl-sm);height:var(--ctl-sm);border-radius:50%;border:1px solid rgba(0,0,0,.18);cursor:pointer;position:relative}

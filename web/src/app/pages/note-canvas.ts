@@ -1,90 +1,115 @@
 import { AfterViewInit, Component, ElementRef, OnDestroy, OnInit, ViewChild, inject, input, output, signal, computed } from '@angular/core';
-import { Api, ApiError, LibItem, NoteCard, NoteImg, SceneObj } from '../api';
+import { Api, ApiError, LibItem, MySticker, NoteCard, NoteImg, SceneObj } from '../api';
+import { HIGHLIGHTERS, MARKERS, MARKER_WIDTHS, PAPER, PENS, PEN_WIDTHS } from '../ds-tokens';
 import { T } from '../i18n';
 import { InlineModel } from './inline-model';
 import { ModelViewer } from './model-viewer';
 import { clamp01, dist, fitBox, moveObj, pathOf, resizeObj, addReply, membersOf, moveGroup, removeReply, scaleObj, thin, uid } from './scene-utils';
 
-type Tool = 'select' | 'pen' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'frame' | 'comment';
+type Tool = 'select' | 'marker' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'arrow' | 'rect' | 'ellipse' | 'frame' | 'comment' | 'sticker';
 const MAX_LIVE = 3;
 
-/** The note canvas: a Figma-style board on top of a note. Toolbar (select, pen, arrow, rectangle, ellipse, text, frame, comment) plus a dock of
- *  library 3D models and organ stickers. Drag a dock item onto the board (or tap it to drop it in the middle). Every object can be moved and
- *  resized; 3D models are live three.js views you can turn. Saved automatically (positions are fractions of the board, so it fits any screen). */
+/** The note canvas: a Figma-style board on top of a note. Toolbar (select, marker, pen, highlighter, eraser, text, arrow, rectangle,
+ *  ellipse, frame, comment) plus a dock of library 3D models, faculty stickers and the student's own stickers. Colours, thicknesses,
+ *  the paper and the sticker sizes come from the design tokens (app/ds-tokens.ts), never from a value typed here.
+ *  Drag a dock item onto the board (or tap it to drop it in the middle). Every object can be moved and resized; 3D models are live
+ *  three.js views you can turn. Saved automatically (positions are fractions of the board, so it fits any screen). */
 @Component({
   selector: 'nb-canvas',
   imports: [T, InlineModel, ModelViewer],
   styles: [`
-    :host{display:block;margin:.5rem 0}
-    .bar{display:flex;gap:.25rem;flex-wrap:wrap;align-items:center;margin-bottom:.3rem}
-    .bar button{min-width:40px;min-height:40px;border:1.5px solid var(--line);background:#fff;border-radius:10px;cursor:pointer;font-size:.8rem;padding:0 .4rem}
-    .bar button[aria-pressed=true]{background:var(--ink,#133);color:#fff}
-    .bar input[type=color]{width:40px;height:40px;padding:2px}
-    .bar input[type=text]{flex:1 1 140px;width:auto;min-height:40px}
-    .board{position:relative;width:100%;aspect-ratio:4/3;border:1.5px solid var(--line);border-radius:12px;background:#fff;overflow:hidden;touch-action:none;user-select:none}
-    .board.pen{cursor:crosshair}
+    :host{display:block;margin:var(--sp-3) 0}
+    .bar{display:flex;gap:var(--sp-1);flex-wrap:wrap;align-items:center;margin-bottom:var(--sp-2)}
+    .pal{margin:0 0 var(--sp-2)}
+    .pal b{display:block;font-size:var(--fs-1);font-weight:var(--fw-sb);color:var(--ink2);margin-bottom:var(--sp-1)}
+    .pal .row{display:flex;gap:var(--sp-1);align-items:center}
+    .pal .sw.wide{width:var(--ctl);height:var(--ctl-sm);display:grid;place-items:center;border-radius:var(--r-sm);background:var(--card);border:var(--bw) solid var(--line)}
+    .board{position:relative;width:100%;aspect-ratio:4/3;border:var(--bw-strong) solid var(--line);border-radius:var(--r);background:var(--paper-sheet);overflow:hidden;touch-action:none;user-select:none}
+    .board.draw{cursor:crosshair}
     svg{position:absolute;inset:0;width:100%;height:100%}
     .ob{position:absolute;box-sizing:border-box}
-    .ob.sel{outline:2px solid #2b7cff;outline-offset:1px}
-    .txt{font-size:clamp(.7rem,2.6vw,1.1rem);font-weight:600;white-space:pre-wrap;overflow:hidden;line-height:1.25}
-    .cm.done{background:#dff5e6;border-color:#7cc68f;opacity:.8}
-    .thread{margin:.3rem 0;padding:.4rem;border:1px solid #e0c200;border-radius:10px;background:#fffbe0}.thread ul{list-style:none;margin:0 0 .3rem;padding:0;max-height:7rem;overflow:auto}.thread li{font-size:.8rem;padding:.15rem 0;border-bottom:1px dashed #e0d080}.thread .trow{display:flex;gap:.3rem;flex-wrap:wrap}.thread .trow input{flex:1;min-width:8rem}.thread .x{border:0;background:none;cursor:pointer}
-    .cm{background:#fff3b0;border:1px solid #e0c200;border-radius:10px 10px 10px 0;padding:.15rem .35rem;font-size:.75rem;overflow:hidden}
-    .fr{border:2px dashed;border-radius:6px}
-    .fr i.fc{position:absolute;top:2px;right:4px;font-size:.6rem;font-style:normal;opacity:.7}
-    .fr b{position:absolute;top:-1px;left:4px;font-size:.65rem;background:#fff;padding:0 .2rem;transform:translateY(-100%)}
-    .m3{border:1.5px solid var(--line);border-radius:10px;background:#fff}
-    .grab{position:absolute;top:-22px;left:0;right:0;height:22px;background:#1550b8;color:#fff;font-size:.7rem;display:flex;align-items:center;padding:0 .3rem;cursor:grab;border-radius:6px 6px 0 0;touch-action:none;overflow:hidden;white-space:nowrap}
-    .rz{position:absolute;right:-9px;bottom:-9px;width:22px;height:22px;background:#2b7cff;border:2px solid #fff;border-radius:50%;touch-action:none;cursor:nwse-resize;z-index:2}
+    .ob.sel{outline:2px solid var(--teal);outline-offset:1px}
+    .txt{font-size:clamp(.7rem,2.6vw,1.1rem);font-weight:var(--fw-sb);white-space:pre-wrap;overflow:hidden;line-height:var(--lh-1);color:var(--paper-ink)}
+    .cm.done{background:var(--surface-3);border-color:var(--ok);opacity:.8}
+    .thread{margin:var(--sp-2) 0;padding:var(--sp-2);border:1px solid var(--warn);border-radius:var(--r-ctl);background:var(--card)}
+    .thread ul{list-style:none;margin:0 0 var(--sp-1);padding:0;max-height:7rem;overflow:auto}
+    .thread li{font-size:var(--fs-1);padding:var(--sp-1) 0;border-bottom:1px dashed var(--line)}
+    .thread .trow{display:flex;gap:var(--sp-1);flex-wrap:wrap}
+    .thread .trow input{flex:1;min-width:8rem}
+    .thread .x{border:0;background:none;cursor:pointer;color:var(--ink2)}
+    .cm{background:var(--state-selected);border:1px solid var(--state-selected-line);border-radius:var(--r-ctl);padding:var(--sp-1) var(--sp-2);font-size:var(--fs-1);overflow:hidden}
+    .fr{border:2px dashed var(--teal);border-radius:var(--r-xs)}
+    .fr i.fc{position:absolute;top:2px;inset-inline-end:var(--sp-1);font-size:var(--fs-1);font-style:normal;opacity:.7}
+    .fr b{position:absolute;top:-1px;inset-inline-start:var(--sp-1);font-size:var(--fs-1);background:var(--paper-sheet);padding:0 var(--sp-1);transform:translateY(-100%)}
+    .m3{border:var(--bw-strong) solid var(--line);border-radius:var(--r-ctl);background:var(--card)}
+    .grab{position:absolute;top:-22px;inset-inline:0;height:22px;background:var(--teal);color:var(--btn-fg);font-size:var(--fs-1);display:flex;align-items:center;padding:0 var(--sp-1);cursor:grab;border-radius:var(--r-xs) var(--r-xs) 0 0;touch-action:none;overflow:hidden;white-space:nowrap}
+    .rz{position:absolute;inset-inline-end:-9px;bottom:-9px;width:22px;height:22px;background:var(--teal);border:2px solid var(--paper-sheet);border-radius:50%;touch-action:none;cursor:nwse-resize;z-index:2}
     .below{z-index:0}.mid{z-index:1}.above{z-index:2}
-    .dock{margin-top:.4rem;border-top:1px solid var(--line);padding-top:.3rem}
-    .strip{display:flex;gap:.4rem;overflow-x:auto;padding-bottom:.2rem}
+    .dock{margin-top:var(--sp-2);border-top:var(--bw) solid var(--line);padding-top:var(--sp-2)}
+    .strip{display:flex;gap:var(--sp-2);overflow-x:auto;padding-bottom:var(--sp-1)}
     .itw{flex:0 0 auto;display:grid;gap:2px;justify-items:center}
-    .v3{border:1.5px solid var(--line);background:#fff;border-radius:8px;min-width:44px;min-height:32px;cursor:pointer;font-size:.8rem}
-    .it{flex:0 0 auto;width:64px;border:1.5px solid var(--line);border-radius:10px;background:#fff;padding:2px;cursor:grab;text-align:center;font-size:.62rem;touch-action:none}
-    .it img{width:100%;height:48px;object-fit:contain;display:block;-webkit-user-drag:none}
+    .v3{border:var(--bw) solid var(--line);background:var(--card);color:var(--ink);border-radius:var(--r-sm);min-width:var(--ctl-sm);min-height:var(--ctl-sm);cursor:pointer;font-size:var(--fs-1)}
+    .it{flex:0 0 auto;width:var(--ctl-xl);border:var(--bw) solid var(--line);border-radius:var(--r-ctl);background:var(--card);padding:2px;cursor:grab;text-align:center;font-size:var(--fs-1);touch-action:none}
+    .it img{width:100%;height:var(--ctl-lg);object-fit:contain;display:block;-webkit-user-drag:none}
     .it span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .it .k{color:var(--mute);font-size:.55rem}
-    .chips{display:flex;gap:.3rem;flex-wrap:wrap;margin:.2rem 0}
-    .chips button{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:.1rem .55rem;font-size:.75rem;cursor:pointer}
-    .chips button[aria-pressed=true]{background:var(--ink,#133);color:#fff}
-    .ghost{position:fixed;width:56px;height:56px;pointer-events:none;opacity:.8;z-index:50;transform:translate(-50%,-50%)}
+    .it .k{color:var(--ink2);font-size:var(--fs-1)}
+    .chips{display:flex;gap:var(--sp-1);flex-wrap:wrap;margin:var(--sp-1) 0}
+    .ghost{position:fixed;width:56px;height:56px;pointer-events:none;opacity:.8;z-index:var(--z-toast);transform:translate(-50%,-50%)}
     .ghost img{width:100%;height:100%;object-fit:contain}
-    .cr{font-size:.65rem;color:var(--mute);margin:.2rem 0}
-    @media print{.bar,.dock,.grab,.rz{display:none!important}.board{border:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.ob.sel{outline:0}}
+    .cr{font-size:var(--fs-1);color:var(--ink2);margin:var(--sp-1) 0}
+    .mine{display:flex;gap:var(--sp-1);align-items:center;flex-wrap:wrap}
+    @media print{.bar,.pal,.dock,.grab,.rz{display:none!important}.board{border:0;background:var(--paper-sheet);-webkit-print-color-adjust:exact;print-color-adjust:exact}.ob.sel{outline:0}}
   `],
   template: `
     <div class="bar no-print" role="toolbar" [attr.aria-label]="'أدوات اللوحة' | t:'Canvas tools'">
       @for (t of tools; track t.id) {
-        <button type="button" [attr.aria-pressed]="tool() === t.id" [attr.data-tool]="t.id" [title]="t.ar" (click)="setTool(t.id)">{{ t.icon }} <span class="small">{{ t.ar | t:t.en }}</span></button>
+        <button type="button" class="tool" [attr.aria-pressed]="tool() === t.id" [attr.data-tool]="t.id" [title]="t.ar" [attr.aria-label]="t.ar | t:t.en" (click)="setTool(t.id)">{{ t.icon }}</button>
       }
-      <input type="color" [value]="color()" (input)="setColor($event)" [attr.aria-label]="'اللون' | t:'Color'">
-      @if (selObj(); as m) { @if (m.type === 'model3d') { <button type="button" data-act="z" (click)="toggleZ()" [attr.aria-label]="'ترتيب المجسم' | t:'Model layer'">{{ m.z === 'below' ? ('تحت الرسم ⬇' | t:'Below drawing ⬇') : ('فوق الرسم ⬆' | t:'Above drawing ⬆') }}</button> } }
-      <button type="button" (click)="del()" [disabled]="!sel()" data-act="del">🗑</button>
-      <button type="button" (click)="undo()" [disabled]="!hist.length" data-act="undo">↩</button>
+      <button type="button" class="tool" (click)="del()" [disabled]="!sel()" data-act="del" [attr.aria-label]="'امسح المحدد' | t:'Delete selected'">🗑</button>
+      <button type="button" class="tool" (click)="undo()" [disabled]="!hist.length" data-act="undo" [attr.aria-label]="'تراجع' | t:'Undo'">↩</button>
+      <button type="button" class="tool" (click)="redo()" [disabled]="!future.length" data-act="redo" [attr.aria-label]="'إعادة' | t:'Redo'">↪</button>
+      @if (selObj(); as m) { @if (m.type === 'model3d') { <button type="button" class="tool" data-act="z" (click)="toggleZ()" [attr.aria-label]="'ترتيب المجسم' | t:'Model layer'">{{ m.z === 'below' ? '⬇' : '⬆' }}</button> } }
       @if (selObj(); as s) { @if (s.type === 'text' || s.type === 'comment' || s.type === 'frame') {
         <input type="text" maxlength="300" dir="auto" [value]="s.text ?? ''" (input)="setText($event)" [attr.aria-label]="'النص' | t:'Text'" data-field="text"> } }
       <span class="small muted" role="status" data-status>{{ status() }}</span>
     </div>
+    @if (palette().length) {
+      <div class="pal no-print" data-palette>
+        <b>{{ (tool() === 'pen' ? 'لون القلم' : tool() === 'highlighter' ? 'لون الهايلايتر' : 'لون الماركر') | t:'Colour' }}</b>
+        <div class="swatches" role="group" [attr.aria-label]="'الألوان' | t:'Colours'">
+          @for (c of palette(); track c.id) {
+            <button type="button" class="sw" [style.background]="c.hex" [attr.aria-pressed]="pickedId() === c.id" [attr.aria-label]="c.name" [title]="c.name" [attr.data-sw]="c.id" (click)="pickColor(c.id)"></button>
+          }
+        </div>
+        <div class="row">
+          @for (w of widths(); track w; let i = $index) {
+            <button type="button" class="sw wide" [attr.aria-pressed]="widthIdx() === i" [attr.data-width]="w" [attr.aria-label]="'سُمك ' + w" [title]="'سُمك ' + w" (click)="pickWidth(i)">
+              <span style="display:block;width:100%;border-radius:var(--r-pill);background:var(--ink)" [style.height.px]="w"></span>
+            </button>
+          }
+        </div>
+      </div>
+    }
       @if (selObj(); as th) { @if (th.type === 'comment') {
         <section class="thread" data-thread [attr.aria-label]="'نقاش التعليق' | t:'Comment thread'">
           <ul>@for (r of th.replies ?? []; track r.id) { <li data-reply dir="auto">{{ r.text }} <button type="button" class="x" (click)="delReply(r.id)" [attr.aria-label]="'احذف الرد' | t:'Delete reply'">×</button></li> }</ul>
           <div class="trow"><input type="text" maxlength="300" dir="auto" #ri (keydown.enter)="reply(ri)" [placeholder]="'اكتب ردًا' | t:'Write a reply'" data-field="reply" [disabled]="(th.replies?.length ?? 0) >= 20">
-            <button type="button" (click)="reply(ri)" data-act="reply">{{ 'رد' | t:'Reply' }}</button>
-            <button type="button" (click)="toggleResolved()" data-act="resolve" [attr.aria-pressed]="!!th.resolved">{{ th.resolved ? ('إعادة فتح' | t:'Reopen') : ('تم الحل ✓' | t:'Resolve ✓') }}</button></div>
+            <button type="button" class="btn ghost small" (click)="reply(ri)" data-act="reply">{{ 'رد' | t:'Reply' }}</button>
+            <button type="button" class="btn ghost small" (click)="toggleResolved()" data-act="resolve" [attr.aria-pressed]="!!th.resolved">{{ th.resolved ? ('إعادة فتح' | t:'Reopen') : ('تم الحل ✓' | t:'Resolve ✓') }}</button></div>
         </section> } }
-    <div class="board" #board [class.pen]="tool() !== 'select'" (pointerdown)="boardDown($event)" (pointermove)="boardMove($event)" (pointerup)="boardUp($event)" (pointercancel)="boardUp($event)"
+    <div class="board" #board [class.draw]="drawing()" (pointerdown)="boardDown($event)" (pointermove)="boardMove($event)" (pointerup)="boardUp($event)" (pointercancel)="boardUp($event)"
          role="group" [attr.aria-label]="'لوحة الملاحظة' | t:'Note canvas'" data-board>
       <svg viewBox="0 0 400 300" preserveAspectRatio="none" aria-hidden="true">
         @for (o of shapes(); track o.id) {
           @switch (o.type) {
-            @case ('stroke') { <path [attr.d]="path(o)" fill="none" [attr.stroke]="o.color" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" /> }
-            @case ('arrow') { <g [attr.stroke]="o.color" fill="none" stroke-width="2.5" stroke-linecap="round" vector-effect="non-scaling-stroke"><path [attr.d]="path(o)" vector-effect="non-scaling-stroke"/><path [attr.d]="head(o)" vector-effect="non-scaling-stroke"/></g> }
+            @case ('stroke') { <path [attr.d]="path(o)" fill="none" [attr.stroke]="o.color" [attr.stroke-width]="o.width ?? 2" [attr.stroke-opacity]="o.alpha ?? 1" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" /> }
+            @case ('marker') { <path [attr.d]="path(o)" fill="none" [attr.stroke]="o.color" [attr.stroke-width]="o.width ?? 8" [attr.stroke-opacity]="o.alpha ?? 1" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" /> }
+            @case ('arrow') { <g [attr.stroke]="o.color" fill="none" [attr.stroke-width]="o.width ?? 2.5" [attr.stroke-opacity]="o.alpha ?? 1" stroke-linecap="round" vector-effect="non-scaling-stroke"><path [attr.d]="path(o)" vector-effect="non-scaling-stroke"/><path [attr.d]="head(o)" vector-effect="non-scaling-stroke"/></g> }
             @case ('rect') { <rect [attr.x]="o.x*400" [attr.y]="o.y*300" [attr.width]="o.w*400" [attr.height]="o.h*300" fill="none" [attr.stroke]="o.color" stroke-width="2.5" vector-effect="non-scaling-stroke" rx="3"/> }
             @case ('ellipse') { <ellipse [attr.cx]="(o.x+o.w/2)*400" [attr.cy]="(o.y+o.h/2)*300" [attr.rx]="o.w*200" [attr.ry]="o.h*150" fill="none" [attr.stroke]="o.color" stroke-width="2.5" vector-effect="non-scaling-stroke"/> }
           }
         }
-        @if (draft(); as d) { <path [attr.d]="path(d)" fill="none" [attr.stroke]="d.color" stroke-width="2.5" stroke-dasharray="4" vector-effect="non-scaling-stroke"/> }
+        @if (draft(); as d) { <path [attr.d]="path(d)" fill="none" [attr.stroke]="d.color" [attr.stroke-width]="d.width ?? 2" [attr.stroke-opacity]="d.alpha ?? 1" stroke-linecap="round" stroke-dasharray="4" vector-effect="non-scaling-stroke"/> }
       </svg>
       @for (o of ordered(); track o.id) {
         <div class="ob" [class.sel]="sel() === o.id" [class.below]="o.z === 'below'" [class.above]="o.type === 'model3d' && o.z !== 'below'" [class.mid]="!(o.type === 'model3d')"
@@ -95,7 +120,7 @@ const MAX_LIVE = 3;
           @switch (o.type) {
             @case ('text') { <div class="txt" [style.color]="o.color" dir="auto">{{ o.text }}</div> }
             @case ('comment') { <div class="cm" [class.done]="o.resolved" dir="auto">{{ o.resolved ? '✓' : '💬' }} {{ o.text }} @if (o.replies?.length) { <small data-rc>({{ o.replies?.length }})</small> }</div> }
-            @case ('frame') { <div class="fr" [style.border-color]="o.color" style="width:100%;height:100%"><b dir="auto">{{ o.text }}</b><i class="fc" data-count>{{ count(o.id) }}</i></div> }
+            @case ('frame') { <div class="fr" style="width:100%;height:100%"><b dir="auto">{{ o.text }}</b><i class="fc" data-count>{{ count(o.id) }}</i></div> }
             @case ('image') { <img [src]="imgUrl(o)" alt="" draggable="false" style="width:100%;height:100%;object-fit:contain"> }
             @case ('model3d') {
               @if (lib(o); as it) {
@@ -114,20 +139,38 @@ const MAX_LIVE = 3;
     <div class="dock no-print">
       <b class="small">{{ 'المجسمات والاستيكرز (اسحب على اللوحة)' | t:'3D models and stickers (drag onto the board)' }}</b>
       <div class="chips">
-        <button type="button" [attr.aria-pressed]="dockKind() === 'model3d'" (click)="dockKind.set('model3d')">{{ 'مجسمات 3D' | t:'3D models' }}</button>
-        <button type="button" [attr.aria-pressed]="dockKind() === 'image'" (click)="dockKind.set('image')">{{ 'استيكرز' | t:'Stickers' }}</button>
+        <button type="button" class="chip" [attr.aria-pressed]="dockKind() === 'model3d'" (click)="dockKind.set('model3d')">{{ 'مجسمات 3D' | t:'3D models' }}</button>
+        <button type="button" class="chip" [attr.aria-pressed]="dockKind() === 'image'" (click)="dockKind.set('image')">{{ 'استيكرز' | t:'Stickers' }}</button>
+        <button type="button" class="chip" [attr.aria-pressed]="dockKind() === 'mine'" (click)="showMine()" data-dock="mine">{{ 'استيكراتي' | t:'My stickers' }}</button>
       </div>
-      @if (subjects().length > 1) { <div class="chips" data-subjects>
-        <button type="button" [attr.aria-pressed]="!subject()" (click)="subject.set('')">{{ 'الكل' | t:'All' }}</button>
-        @for (x of subjects(); track x) { <button type="button" [attr.aria-pressed]="subject() === x" (click)="subject.set(x)">{{ x }}</button> }</div> }
-      <div class="strip" data-dock>
-        @for (it of dockItems(); track it.id) {
-          <div class="itw"><button type="button" class="it" [attr.data-lib]="it.id" [attr.aria-label]="it.title" (pointerdown)="dockDown($event, it)" (pointermove)="dockMove($event)" (pointerup)="dockUp($event)" (pointercancel)="dockCancel()" (click)="$event.preventDefault()">
-            <img [src]="it.preview_url" alt="" draggable="false"><span dir="auto">{{ it.title }}</span><span class="k">{{ it.kind === 'model3d' ? '3D' : '' }}</span>
-          </button>
-          @if (it.kind === 'model3d') { <button type="button" class="v3" [attr.data-view]="it.id" (click)="view.set(it)" [attr.aria-label]="'افتح المجسم 3D: ' + it.title">🔍</button> }</div>
-        } @empty { <span class="small muted">{{ 'مفيش عناصر في المكتبة لمواد دفعتك لسه.' | t:'No library items for your subjects yet.' }}</span> }
-      </div>
+      @if (dockKind() === 'mine') {
+        <div class="mine">
+          <label class="btn ghost small" style="cursor:pointer">
+            {{ 'استيكر جديد من صورة' | t:'New sticker from a picture' }}
+            <input type="file" accept="image/png,image/jpeg,image/webp" (change)="newSticker($event)" style="display:none" data-mk-sticker>
+          </label>
+          <span class="small muted">{{ 'أو حوّل أي صورة في النوت لاستيكر من تحت.' | t:'Or turn any picture in the note into a sticker below.' }}</span>
+        </div>
+        <div class="strip" data-my-dock>
+          @for (s of mine(); track s.id) {
+            <div class="itw"><button type="button" class="it" [attr.data-my]="s.id" [attr.aria-label]="'استيكر'" (click)="useMine(s)">
+              <img [src]="s.url" alt=""><span>{{ 'استيكر' | t:'Sticker' }}</span></button></div>
+          } @empty { <span class="small muted">{{ 'لسه مفيش استيكرات من عندك. اعمل واحد من صورة أو من رسمة.' | t:'No stickers of your own yet. Make one from a picture or a drawing.' }}</span> }
+        </div>
+      }
+      @if (dockKind() !== 'mine') {
+        @if (subjects().length > 1) { <div class="chips" data-subjects>
+          <button type="button" class="chip" [attr.aria-pressed]="!subject()" (click)="subject.set('')">{{ 'الكل' | t:'All' }}</button>
+          @for (x of subjects(); track x) { <button type="button" class="chip" [attr.aria-pressed]="subject() === x" (click)="subject.set(x)">{{ x }}</button> }</div> }
+        <div class="strip" data-dock>
+          @for (it of dockItems(); track it.id) {
+            <div class="itw"><button type="button" class="it" [attr.data-lib]="it.id" [attr.aria-label]="it.title" (pointerdown)="dockDown($event, it)" (pointermove)="dockMove($event)" (pointerup)="dockUp($event)" (pointercancel)="dockCancel()" (click)="$event.preventDefault()">
+              <img [src]="it.preview_url" alt="" draggable="false"><span dir="auto">{{ it.title }}</span><span class="k">{{ it.kind === 'model3d' ? '3D' : '' }}</span>
+            </button>
+            @if (it.kind === 'model3d') { <button type="button" class="v3" [attr.data-view]="it.id" (click)="view.set(it)" [attr.aria-label]="'افتح المجسم 3D: ' + it.title">🔍</button> }</div>
+          } @empty { <span class="small muted">{{ 'مفيش عناصر في المكتبة لمواد دفعتك لسه.' | t:'No library items for your subjects yet.' }}</span> }
+        </div>
+      }
       @if (err()) { <div class="err" role="alert">{{ err() }}</div> }
     </div>
     @if (view(); as v) { <nb-model-viewer [item]="v" [noteId]="card().id" (card)="changed.emit($event)" (close)="view.set(null)"></nb-model-viewer> }
@@ -138,17 +181,24 @@ export class NoteCanvas implements OnInit, AfterViewInit, OnDestroy {
   changed = output<NoteCard>();
   private api = inject(Api);
   tools: { id: Tool; icon: string; ar: string; en: string }[] = [
-    { id: 'select', icon: '↖', ar: 'تحديد', en: 'Select' }, { id: 'pen', icon: '✏️', ar: 'قلم', en: 'Pen' }, { id: 'arrow', icon: '➜', ar: 'سهم', en: 'Arrow' },
-    { id: 'rect', icon: '▭', ar: 'مستطيل', en: 'Rectangle' }, { id: 'ellipse', icon: '◯', ar: 'دايرة', en: 'Ellipse' }, { id: 'text', icon: 'T', ar: 'نص', en: 'Text' },
-    { id: 'frame', icon: '⛶', ar: 'إطار', en: 'Frame' }, { id: 'comment', icon: '💬', ar: 'تعليق', en: 'Comment' }];
-  tool = signal<Tool>('select'); color = signal('#10202f'); objs = signal<SceneObj[]>([]); sel = signal(''); draft = signal<SceneObj | null>(null);
-  status = signal(''); err = signal(''); items = signal<LibItem[]>([]); dockKind = signal<'model3d' | 'image'>('model3d'); live = signal<string[]>([]);
+    { id: 'select', icon: '↖', ar: 'تحديد', en: 'Select' }, { id: 'marker', icon: '🖊', ar: 'ماركر', en: 'Marker' },
+    { id: 'pen', icon: '✏️', ar: 'قلم', en: 'Pen' }, { id: 'highlighter', icon: '▮', ar: 'هايلايتر', en: 'Highlighter' },
+    { id: 'eraser', icon: '⌫', ar: 'ممحاة', en: 'Eraser' }, { id: 'text', icon: 'T', ar: 'نص', en: 'Text' },
+    { id: 'arrow', icon: '➜', ar: 'سهم', en: 'Arrow' }, { id: 'rect', icon: '▭', ar: 'مستطيل', en: 'Rectangle' },
+    { id: 'ellipse', icon: '◯', ar: 'دايرة', en: 'Ellipse' }, { id: 'frame', icon: '⛶', ar: 'إطار', en: 'Frame' },
+    { id: 'comment', icon: '💬', ar: 'تعليق', en: 'Comment' }, { id: 'sticker', icon: '🧩', ar: 'استيكر', en: 'Sticker' }];
+  tool = signal<Tool>('select');
+  markerId = signal<string>('ink'); penId = signal<string>('ink'); hlId = signal<string>('yellow');
+  mWidth = signal(1); pWidth = signal(1);          // index into MARKER_WIDTHS / PEN_WIDTHS
+  objs = signal<SceneObj[]>([]); sel = signal(''); draft = signal<SceneObj | null>(null);
+  status = signal(''); err = signal(''); items = signal<LibItem[]>([]); dockKind = signal<'model3d' | 'image' | 'mine'>('model3d'); live = signal<string[]>([]);
+  mine = signal<MySticker[]>([]);
   view = signal<LibItem | null>(null); ghost = signal<{ x: number; y: number; url: string } | null>(null);
-  hist: SceneObj[][] = [];
+  hist: SceneObj[][] = []; future: SceneObj[][] = [];
   @ViewChild('board') board!: ElementRef<HTMLDivElement>;
   ordered = computed(() => { const l = this.objs(); return [...l.filter(o => o.type === 'frame'), ...l.filter(o => o.type !== 'frame')]; });   // frames sit underneath what they hold
   count = (id: string) => membersOf(this.objs(), id).length;
-  shapes = computed(() => this.objs().filter(o => ['stroke', 'arrow', 'rect', 'ellipse'].includes(o.type)));
+  shapes = computed(() => this.objs().filter(o => ['stroke', 'marker', 'arrow', 'rect', 'ellipse'].includes(o.type)));
   selObj = computed(() => this.objs().find(o => o.id === this.sel()) ?? null);
   subject = signal('');
   subjects = computed(() => [...new Set(this.items().filter(i => i.kind === this.dockKind()).flatMap(i => i.subjects))].sort());
@@ -162,16 +212,41 @@ export class NoteCanvas implements OnInit, AfterViewInit, OnDestroy {
   lib = (o: SceneObj) => this.items().find(i => i.id === o.item_id) ?? null;
   imgUrl = (o: SceneObj) => this.card().images.find(i => i.id === o.image_id)?.url ?? '';
 
+  // ----- content colours and thicknesses: straight from the design tokens, never typed here
+  drawing = computed(() => !['select', 'sticker'].includes(this.tool()));
+  palette = computed(() => { const t = this.tool(); return t === 'pen' ? PENS : t === 'highlighter' ? HIGHLIGHTERS : t === 'eraser' ? [] : ['marker', 'text', 'arrow', 'rect', 'ellipse', 'frame', 'comment'].includes(t) ? MARKERS : []; });
+  pickedId = computed(() => this.tool() === 'pen' ? this.penId() : this.tool() === 'highlighter' ? this.hlId() : this.markerId());
+  widths = computed(() => this.tool() === 'pen' ? PEN_WIDTHS : this.tool() === 'eraser' ? MARKER_WIDTHS : MARKER_WIDTHS);
+  widthIdx = computed(() => this.tool() === 'pen' ? this.pWidth() : this.mWidth());
+  color = computed(() => {
+    const t = this.tool();
+    if (t === 'eraser') return PAPER.base;                                    // the eraser paints the paper colour
+    if (t === 'pen') return (PENS.find(p => p.id === this.penId()) ?? PENS[0]).hex;
+    if (t === 'highlighter') return (HIGHLIGHTERS.find(h => h.id === this.hlId()) ?? HIGHLIGHTERS[0]).hex;
+    return (MARKERS.find(m => m.id === this.markerId()) ?? MARKERS[0]).hex;
+  });
+  width = computed(() => this.tool() === 'pen' ? PEN_WIDTHS[this.pWidth()] : MARKER_WIDTHS[this.mWidth()]);
+  alpha = computed(() => { const t = this.tool(); if (t !== 'highlighter') return 1; return (HIGHLIGHTERS.find(h => h.id === this.hlId()) ?? HIGHLIGHTERS[0]).alpha; });
+
+  pickColor(id: string) { const t = this.tool(); if (t === 'pen') this.penId.set(id); else if (t === 'highlighter') this.hlId.set(id); else { this.markerId.set(id); const s = this.selObj(); if (s && (s.type === 'stroke' || s.type === 'marker')) this.update(s.id, { color: (MARKERS.find(m => m.id === id) ?? MARKERS[0]).hex }); } }
+  pickWidth(i: number) {
+    if (this.tool() === 'pen') this.pWidth.set(i); else this.mWidth.set(i);
+    const s = this.selObj(); const w = this.tool() === 'pen' ? PEN_WIDTHS[i] : MARKER_WIDTHS[i];
+    if (s && (s.type === 'stroke' || s.type === 'marker')) this.update(s.id, { width: w });
+  }
+
   async ngOnInit() {
     const c = this.card(); const ids = new Set(c.images.map(i => i.id));
     this.objs.set((c.scene ?? []).filter(o => o.type !== 'image' || ids.has(o.image_id as number)));
     this.live.set(this.objs().filter(o => o.type === 'model3d').slice(-MAX_LIVE).map(o => o.id));
     try { this.items.set(await this.api.library()); } catch { /* the dock just stays empty */ }
+    await this.loadMine();
   }
+  private async loadMine() { try { this.mine.set(await this.api.myStickers()); } catch { /* the chip still works without it */ } }
+  showMine() { this.dockKind.set('mine'); void this.loadMine(); }
   /** keep receiving moves outside the element; ignored for synthetic or already-ended pointers */
   private cap(e: PointerEvent) { try { (e.currentTarget as Element).setPointerCapture?.(e.pointerId); } catch { /* no active pointer */ } }
-  setTool(t: Tool) { this.tool.set(t); if (t !== 'select') this.sel.set(''); }
-  setColor(e: Event) { const v = (e.target as HTMLInputElement).value; this.color.set(v); const s = this.selObj(); if (s) this.update(s.id, { color: v }); }
+  setTool(t: Tool) { this.tool.set(t); if (t !== 'select') this.sel.set(''); if (t === 'sticker') { this.dockKind.set('image'); this.status.set('اسحب استيكر على اللوحة.'); } else if (this.status() === 'اسحب استيكر على اللوحة.') this.status.set(''); }
   private lastText = { id: '', at: 0 };
   private patchSel(f: (o: SceneObj) => SceneObj) { const s = this.selObj(); if (!s) return; this.push(); this.objs.update(l => l.map(o => o.id === s.id ? f(o) : o)); this.queueSave(); }
   reply(i: HTMLInputElement) { const t = i.value; const s = this.selObj(); if (!s || addReply(s, t) === s) return; this.patchSel(o => addReply(o, t)); i.value = ''; }
@@ -180,24 +255,29 @@ export class NoteCanvas implements OnInit, AfterViewInit, OnDestroy {
   setText(e: Event) { const s = this.selObj(); if (!s) return; const now = Date.now(); const fresh = this.lastText.id !== s.id || now - this.lastText.at > 1500; this.lastText = { id: s.id, at: now };
     this.update(s.id, { text: (e.target as HTMLInputElement).value }, fresh); }   // one undo step per burst of typing
   private pt(e: PointerEvent) { const r = this.board.nativeElement.getBoundingClientRect(); return [clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height)]; }
-  private push() { this.hist.push(this.objs().map(o => ({ ...o, points: o.points?.map(p => [...p]) }))); if (this.hist.length > 30) this.hist.shift(); }
+  private push() { this.hist.push(this.objs().map(o => ({ ...o, points: o.points?.map(p => [...p]) }))); if (this.hist.length > 30) this.hist.shift(); this.future = []; }
   private update(id: string, patch: Partial<SceneObj>, remember = true) { if (remember) this.push(); this.objs.update(l => l.map(o => o.id === id ? { ...o, ...patch } : o)); this.queueSave(); }
-  undo() { const h = this.hist.pop(); if (h) { this.objs.set(h); this.sel.set(''); this.queueSave(); } }
+  undo() { const h = this.hist.pop(); if (h) { this.future.push(this.objs()); this.objs.set(h); this.sel.set(''); this.queueSave(); } }
+  redo() { const f = this.future.pop(); if (f) { this.hist.push(this.objs()); this.objs.set(f); this.sel.set(''); this.queueSave(); } }
   toggleZ() { const s = this.selObj(); if (s?.type === 'model3d') this.update(s.id, { z: s.z === 'below' ? 'above' : 'below' }); }
   del() { const id = this.sel(); if (!id) return; this.push(); this.objs.update(l => l.filter(o => o.id !== id)); this.sel.set(''); this.queueSave(); }
   pick(o: SceneObj) { this.sel.set(o.id); this.live.update(l => [...l.filter(x => x !== o.id), o.id].slice(-MAX_LIVE)); }
 
-  // ----- drawing on the board
+  // ----- drawing on the board (marker, pen, highlighter, eraser all use the same stroke path)
   private start: number[] | null = null;
   boardDown(e: PointerEvent) {
-    const t = this.tool(); if (t === 'select') { if (e.target === this.board.nativeElement || (e.target as Element).tagName === 'svg') this.sel.set(''); return; }
+    const t = this.tool(); if (t === 'select' || t === 'sticker') { if (e.target === this.board.nativeElement || (e.target as Element).tagName === 'svg') this.sel.set(''); return; }
     const p = this.pt(e); this.start = p; this.cap(e);
-    if (t === 'pen' || t === 'arrow') this.draft.set({ id: 'draft', type: t === 'pen' ? 'stroke' : 'arrow', x: p[0], y: p[1], w: .03, h: .03, color: this.color(), points: [p, p] });
+    if (t === 'pen' || t === 'marker' || t === 'highlighter' || t === 'eraser' || t === 'arrow') {
+      const marker = t !== 'pen' && t !== 'arrow';
+      this.draft.set({ id: 'draft', type: t === 'arrow' ? 'arrow' : marker ? 'marker' : 'stroke', x: p[0], y: p[1], w: .03, h: .03,
+                       color: t === 'arrow' ? (PENS[0].hex) : this.color(), width: t === 'arrow' ? 2.5 : this.width(), alpha: t === 'arrow' ? 1 : this.alpha(), points: [p, p] });
+    }
     else if (t === 'rect' || t === 'ellipse' || t === 'frame') this.draft.set({ id: 'draft', type: t, x: p[0], y: p[1], w: .03, h: .03, color: this.color() });
   }
   boardMove(e: PointerEvent) {
     const d = this.draft(); if (!d || !this.start) return; const p = this.pt(e);
-    if (d.type === 'stroke') this.draft.set({ ...d, points: [...(d.points ?? []), p] });
+    if (d.type === 'stroke' || d.type === 'marker') this.draft.set({ ...d, points: [...(d.points ?? []), p] });
     else if (d.type === 'arrow') this.draft.set({ ...d, points: [this.start, p] });
     else this.draft.set({ ...d, x: Math.min(this.start[0], p[0]), y: Math.min(this.start[1], p[1]), w: Math.abs(p[0] - this.start[0]), h: Math.abs(p[1] - this.start[1]) });
   }
@@ -205,7 +285,7 @@ export class NoteCanvas implements OnInit, AfterViewInit, OnDestroy {
     const t = this.tool(), s = this.start; this.start = null; if (!s) return; const d = this.draft(); this.draft.set(null); const p = this.pt(e);
     if (t === 'text' || t === 'comment') { const txt = t === 'text' ? 'نص' : 'تعليق'; this.add({ id: uid(), type: t, x: Math.min(.7, p[0]), y: Math.min(.85, p[1]), w: t === 'text' ? .3 : .34, h: t === 'text' ? .1 : .14, color: this.color(), text: txt }); this.tool.set('select'); return; }
     if (!d) return;
-    if (d.type === 'stroke' || d.type === 'arrow') { const pts = d.type === 'stroke' ? thin(d.points ?? []) : (d.points ?? []); if (Math.hypot(pts[pts.length - 1][0] - pts[0][0], pts[pts.length - 1][1] - pts[0][1]) < .01 && pts.length < 3) return; this.add(fitBox({ ...d, id: uid(), points: pts }), false); return; }
+    if (d.type === 'stroke' || d.type === 'marker' || d.type === 'arrow') { const pts = d.type === 'arrow' ? (d.points ?? []) : thin(d.points ?? []); if (Math.hypot(pts[pts.length - 1][0] - pts[0][0], pts[pts.length - 1][1] - pts[0][1]) < .01 && pts.length < 3) return; this.add(fitBox({ ...d, id: uid(), points: pts }), false); return; }
     if (d.w < .03 || d.h < .03) { d.w = .2; d.h = d.type === 'frame' ? .3 : .15; d.x = Math.min(d.x, 1 - d.w); d.y = Math.min(d.y, 1 - d.h); }
     this.add({ ...d, id: uid() }); this.tool.set('select');
   }
@@ -277,12 +357,35 @@ export class NoteCanvas implements OnInit, AfterViewInit, OnDestroy {
     this.err.set('');
     if (it.kind === 'model3d') {
       if (this.objs().filter(o => o.type === 'model3d').length >= 6) { this.err.set('أقصى حد ٦ مجسمات في الملاحظة.'); return; }
-      const w = .34, h = .45; this.add({ id: uid(), type: 'model3d', item_id: it.id, x: Math.min(1 - w, Math.max(0, cx - w / 2)), y: Math.min(1 - h, Math.max(0.08, cy - h / 2)), w, h, color: '#10202f', z: 'above' }); return;
+      const w = .34, h = .45; this.add({ id: uid(), type: 'model3d', item_id: it.id, x: Math.min(1 - w, Math.max(0, cx - w / 2)), y: Math.min(1 - h, Math.max(0.08, cy - h / 2)), w, h, color: MARKERS[0].hex, z: 'above' }); return;
     }
     try {
       const nc = await this.api.addSticker(this.card().id, it.id); const img = nc.images[nc.images.length - 1] as NoteImg; this.changed.emit(nc);
-      const w = .22, h = .22; this.add({ id: uid(), type: 'image', image_id: img.id, x: Math.min(1 - w, Math.max(0, cx - w / 2)), y: Math.min(1 - h, Math.max(0, cy - h / 2)), w, h, color: '#10202f' });
+      const w = .22, h = .22; this.add({ id: uid(), type: 'image', image_id: img.id, x: Math.min(1 - w, Math.max(0, cx - w / 2)), y: Math.min(1 - h, Math.max(0, cy - h / 2)), w, h, color: MARKERS[0].hex });
     } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مقدرتش أضيف الاستيكر.'); }
+  }
+
+  /** The student's own sticker: uploaded here, stored in the note (counts in their quota), then placed on the board. */
+  async newSticker(e: Event) {
+    const el = e.target as HTMLInputElement; const f = el.files?.[0]; el.value = '';
+    if (!f) return;
+    this.err.set('');
+    try {
+      const nc = await this.api.addNoteImage(this.card().id, 'sticker', f, f.name || 'sticker.png');
+      this.changed.emit(nc); const img = nc.images[nc.images.length - 1] as NoteImg;
+      const w = .22, h = .22; this.add({ id: uid(), type: 'image', image_id: img.id, x: .39, y: .39, w, h, color: MARKERS[0].hex });
+      await this.loadMine();
+    } catch (err) { this.err.set(err instanceof ApiError ? err.message : 'مقدرتش أحفظ الاستيكر.'); }
+  }
+  /** Reuse one of the student's own stickers: a real copy inside this note, then placed on the board. */
+  async useMine(s: MySticker) {
+    this.err.set('');
+    try {
+      const nc = await this.api.reuseSticker(this.card().id, s.id); this.changed.emit(nc);
+      const img = nc.images[nc.images.length - 1] as NoteImg;
+      const w = .22, h = .22; this.add({ id: uid(), type: 'image', image_id: img.id, x: .39, y: .39, w, h, color: MARKERS[0].hex });
+      await this.loadMine();
+    } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مقدرتش أستخدم الاستيكر.'); }
   }
 
   // ----- saving (debounced, last write wins)

@@ -1,0 +1,12 @@
+name = "nibras-keepalive"
+main = "src/index.js"
+compatibility_date = "2026-12-08"
+workers_dev = true
+
+[vars]
+HEALTH_URL = "https://nibras-api-thpw.onrender.com/api/health"
+TICK_URL = "https://nibras-api-thpw.onrender.com/api/internal/tick"
+
+# Every ten minutes: the Render free instance spins down after 15 idle minutes.
+[triggers]
+crons = ["*/10 * * * *"]

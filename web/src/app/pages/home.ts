@@ -21,30 +21,57 @@ import { MySubjects } from './my-subjects';
     .drop{border:2px dashed var(--line);border-radius:var(--r);padding:1.2rem;text-align:center;background:rgba(255,255,255,.5)}
     .drop.on{border-color:var(--teal);background:rgba(14,124,115,.08)}
     .locked a.btn{margin-top:.9rem;display:inline-flex;text-decoration:none}
-    .locked{background:linear-gradient(135deg,#fff4e0,#fde2d6);border-color:#f0b9a5}
-    .remind{display:grid;gap:.4rem;margin-top:1rem;background:#eef8f6;border-color:#9fd4cc}
+    .locked{background:linear-gradient(135deg,color-mix(in srgb,var(--warn) 12%,var(--card)),color-mix(in srgb,var(--bad) 10%,var(--card)));border-color:color-mix(in srgb,var(--warn) 35%,var(--line));color:var(--ink)}
+    .remind{display:grid;gap:.4rem;margin-top:1rem;background:color-mix(in srgb,var(--ok) 10%,var(--card));border-color:color-mix(in srgb,var(--ok) 30%,var(--line))}
     .rec{display:inline-flex;gap:.5rem;align-items:center}
     .recdot{width:12px;height:12px;border-radius:50%;background:var(--coral)}
+    .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin:0 0 1rem;flex-wrap:wrap}
+    .page-head h1{margin:0}
+    .page-head .sub{margin:.15rem 0 0}
+    .hidden{display:none}
+    .lec-head{display:flex;align-items:center;justify-content:space-between;gap:.6rem;margin-bottom:.2rem}
+    .lec-head h2{margin:0}
+    .drop{background:transparent}
   `],
   template: `
   @if (api.me(); as m) {
+    <div class="page-head">
+      <div>
+        <h1>{{ 'محاضراتي' | t:'My lectures' }}</h1>
+        <p class="muted small sub">{{ m.user.faculty | t:(m.user.faculty_id === 'other-medical' ? undefined : EN[m.user.faculty_id]) }} · {{ 'الفرقة' | t:'Year' }} {{ m.user.level }}</p>
+      </div>
+      @if (m.access.state !== 'locked') {
+        <button class="btn" type="button" id="new-lecture" [class.ghost]="panelOpen()" [attr.aria-expanded]="panelOpen()" (click)="panelOpen.set(!panelOpen())">
+          {{ panelOpen() ? ('إغلاق' | t:'Close') : ('محاضرة جديدة' | t:'New lecture') }}
+        </button>
+      }
+    </div>
     @if (m.access.reason === 'phone_unverified') {
       <section class="card locked" id="verifybox">
         <h2>{{ 'أكّد رقم موبايلك' | t:'Confirm your mobile number' }}</h2>
-        <p>{{ 'حسابك اتعمل ومستني تأكيد الرقم. الإدارة هتسمحلك تدخل على طول، أو هتبعتلك كود من 8 أرقام على واتساب على نفس الرقم. اكتب الكود هنا. التجربة المجانية بتبدأ بعد التأكيد.' | t:'Your account is created and waiting for number confirmation. The admins will either let you in directly or send you an 8-digit code on WhatsApp to this same number. Enter it here. The free trial starts after confirmation.' }}</p>
-        @if (wa(); as link) { <a class="btn ghost small" [href]="link" target="_blank" rel="noopener">{{ 'كلّم الإدارة على واتساب' | t:'Message the admins on WhatsApp' }}</a> }
-        <div class="field"><label for="vc">{{ 'كود التأكيد' | t:'Confirmation code' }}</label><input id="vc" name="vc" [(ngModel)]="vcode" inputmode="numeric" dir="ltr" autocomplete="one-time-code"></div>
+        <p>{{ 'حسابك اتعمل، وفاضل خطوة واحدة: تأكيد رقم الموبايل. بنأكد الأرقام واحد واحد عشان نحمي حسابات الطلبة، والتجربة المجانية بتبدأ أول ما يتأكد.' | t:'Your account is created. One step left: confirming your mobile number. We confirm numbers one by one to keep student accounts safe, and the free trial starts as soon as it is confirmed.' }}</p>
+        @if (waPretty(); as num) {
+          <p class="small muted">{{ 'نتأكدلك الرقم على طول لو كلّمتنا على واتساب:' | t:'We confirm it right away if you message us on WhatsApp:' }} <b dir="ltr">{{ num }}</b></p>
+          <a class="btn ghost small" [href]="wa()" target="_blank" rel="noopener">{{ 'كلّمنا على واتساب للتأكيد' | t:'Message us on WhatsApp to confirm' }}</a>
+        } @else {
+          <p class="small muted">{{ 'لو وصلك كود تأكيد من الإدارة اكتبه تحت. لو لسه، استنى شوية واضغط «حدّث الحالة» — بنأكد الأرقام على مدار اليوم.' | t:'If the admins sent you a confirmation code, enter it below. If not, wait a little and press “Refresh status” — we confirm numbers through the day.' }}</p>
+        }
+        <div class="field"><label for="vc">{{ 'كود التأكيد (لو وصلك)' | t:'Confirmation code (if you got one)' }}</label><input id="vc" name="vc" [(ngModel)]="vcode" inputmode="numeric" dir="ltr" autocomplete="one-time-code"></div>
         @if (vErr()) { <div class="err" role="alert">{{ vErr() }}</div> }
         <button class="btn teal" id="vgo" [disabled]="vBusy()" (click)="verify()">{{ 'تأكيد' | t:'Confirm' }}</button>
-        <button class="btn ghost small" id="vcheck" (click)="recheck()">{{ 'الإدارة سمحتلي؟ حدّث' | t:'Did they allow me? Refresh' }}</button>
+        <button class="btn ghost small" id="vcheck" [disabled]="vBusy()" (click)="recheck()">{{ 'حدّث الحالة' | t:'Refresh status' }}</button>
+        @if (vMsg()) { <div class="note" role="status" id="vcheck-msg">{{ vMsg() }}</div> }
       </section>
     }
     @if (m.access.state === 'locked' && m.access.reason !== 'phone_unverified') {
       <section class="card locked">
         <h2>{{ 'الحساب مقفول' | t:'Account locked' }}</h2>
-        <p>{{ m.access.reason === 'trial_ended' ? ('التجربة خلصت.' | t:'The trial has ended.') : m.access.reason === 'subscription_ended' ? ('الاشتراك خلص.' | t:'The subscription has ended.') : ('الحساب مقفول من الإدارة.' | t:'The account was locked by the admin.') }} {{ 'المحاضرات القديمة لسه موجودة وتقدر تمسحها. لفتح الحساب كلمنا على واتساب.' | t:'Your old lectures are still here and you can delete them. To unlock the account, contact us on WhatsApp.' }}</p>
-        @if (wa(); as link) { <a class="btn teal" [href]="link" target="_blank" rel="noopener">{{ 'افتح واتساب' | t:'Open WhatsApp' }}</a> }
-        @else { <p class="small muted">{{ 'رقم التواصل لسه متظبطش من الإدارة. جرّب تتواصل معاهم بأي طريقة تانية.' | t:'The contact number has not been set by the admin yet. Try reaching them another way.' }}</p> }
+        <p>{{ m.access.reason === 'trial_ended' ? ('التجربة خلصت.' | t:'The trial has ended.') : m.access.reason === 'subscription_ended' ? ('الاشتراك خلص.' | t:'The subscription has ended.') : ('الحساب مقفول من الإدارة.' | t:'The account was locked by the admin.') }} {{ 'المحاضرات القديمة لسه موجودة وتقدر تمسحها.' | t:'Your old lectures are still here and you can delete them.' }}</p>
+        @if (waPretty(); as num) {
+          <p class="small muted">{{ 'لفتح الحساب كلمنا على واتساب:' | t:'To unlock the account, message us on WhatsApp:' }} <b dir="ltr">{{ num }}</b></p>
+          <a class="btn teal" [href]="wa()" target="_blank" rel="noopener">{{ 'افتح واتساب واطلب فتح الحساب' | t:'Open WhatsApp and ask to unlock' }}</a>
+        }
+        @else { <p class="small muted">{{ 'لفتح الحساب كلّم الإدارة على أي وسيلة تانية — رقم التواصل لسه متظبطش من الإدارة.' | t:'To unlock the account, reach the admins another way — the contact number has not been set by the admin yet.' }}</p> }
       </section>
     }
     @if (rem(); as r) {
@@ -60,7 +87,7 @@ import { MySubjects } from './my-subjects';
     <div class="grid" [style.margin-top.rem]="1">
       <div style="display:grid;gap:1.2rem">
         @if (m.access.state !== 'locked') {
-          <section class="card">
+          <section class="card" [class.hidden]="!panelOpen()">
             <h2>{{ 'محاضرة جديدة' | t:'New lecture' }}</h2>
             @if (subjects().length === 0) {
               <div class="row"><div class="field grow" style="margin:0"><label for="sn">{{ 'اسم المادة' | t:'Subject name' }}</label><input id="sn" [(ngModel)]="newSubject" placeholder="مثال: تشريح"></div>
@@ -69,24 +96,23 @@ import { MySubjects } from './my-subjects';
             } @else {
               <div class="field"><label for="ti">{{ 'العنوان (اختياري)' | t:'Title (optional)' }}</label><input id="ti" [(ngModel)]="title"></div>
               <div class="drop" [class.on]="over()" (dragover)="$event.preventDefault();over.set(true)" (dragleave)="over.set(false)" (drop)="drop($event)">
-                <p style="margin:.2rem 0 .8rem">{{ 'اسحب ملف هنا أو اختار: تسجيل صوتي أو نص أو PDF فيه نص أو صور (لحد 10 مرة واحدة). بنحوّله لنص ونمسح الأصل.' | t:'Drag a file here or choose one: an audio recording, text, a PDF with text, or photos (up to 10 at once). We turn it into text and delete the original.' }}</p>
+                <p style="margin:.2rem 0 .8rem">{{ 'تسجيل صوتي، أو نص، أو PDF فيه نص، أو صور. لحد 10 ملفات مرة واحدة.' | t:'Audio, text, a PDF with text, or photos. Up to 10 at once.' }}</p>
                 <div class="row" style="justify-content:center">
                   <label class="btn ghost" tabindex="0">{{ 'اختار ملف' | t:'Choose a file' }}<input type="file" hidden accept="audio/*,image/jpeg,image/png,image/webp,.pdf,.txt,.md" multiple (change)="pick($event)"></label>
                   @if (!cam()) { <button class="btn ghost" id="cam-open" (click)="startCam()">{{ 'صوّر بالكاميرا' | t:'Use the camera' }}</button> }
-                  @if (!recording()) { <button class="btn coral" (click)="startRec()">{{ 'سجّل دلوقتي' | t:'Record now' }}</button> }
+                  @if (!recording()) { <button class="btn" (click)="startRec()">{{ 'سجّل دلوقتي' | t:'Record now' }}</button> }
                   @else { <button class="btn" (click)="stopRec()"><span class="rec"><i class="recdot pulse"></i>{{ 'وقّف' | t:'Stop' }} ({{ secs() }}{{ 'ث' | t:'s' }})</span></button> }
                 </div>
                 @if (cam()) {
                   <div id="cam-panel" style="margin-top:.8rem">
                     <video id="camv" autoplay playsinline muted style="width:100%;max-height:50vh;border-radius:.5rem;background:#000"></video>
                     <div class="row" style="justify-content:center;margin-top:.5rem">
-                      <button class="btn coral" id="cam-shot" (click)="shot()">{{ 'التقط صورة' | t:'Take photo' }}</button>
+                      <button class="btn" id="cam-shot" (click)="shot()">{{ 'التقط صورة' | t:'Take photo' }}</button>
                       <button class="btn teal" id="cam-done" [disabled]="!shots().length" (click)="finishShots()">{{ 'خلّص وارفع' | t:'Done, upload' }} ({{ shots().length }})</button>
                       <button class="btn ghost" (click)="stopCam()">{{ 'إلغاء' | t:'Cancel' }}</button>
                     </div>
                   </div>
                 }
-                <p class="small muted" style="margin:.8rem 0 0">{{ 'الملخص بيتعمل بعد ما التسجيل يخلص. تقدر تكمّل تتصفح وهو شغال.' | t:'The summary is made after the recording ends. You can keep browsing meanwhile.' }}</p>
               </div>
             }
             @if (note()) { <div class="note" role="status" id="dup-note">{{ note() }}</div> }
@@ -100,16 +126,21 @@ import { MySubjects } from './my-subjects';
           </section>
         }
         <section class="card">
-          <h2>{{ 'محاضراتك' | t:'Your lectures' }}</h2>
+          <div class="lec-head">
+            <h2>{{ 'محاضراتك' | t:'Your lectures' }}</h2>
+            @if (lectures().length) { <span class="pill">{{ lectures().length }}</span> }
+          </div>
           @if (!loaded()) { <p class="muted pulse">{{ 'بنحمّل…' | t:'Loading…' }}</p> }
           @else if (lectures().length === 0) { <p class="muted">{{ 'لسه مفيش محاضرات. ارفع أول واحدة وهتظهر هنا.' | t:'No lectures yet. Upload your first one and it will show here.' }}</p> }
           @for (l of lectures(); track l.id) {
             <div class="lec">
               <i class="dot" [style.background]="dot(l)" [class.pulse]="busy(l)"></i>
               <div class="grow">
-                <a class="t" [routerLink]="['/محاضرة', l.id]">{{ l.title }}</a>
+                <a class="t" [routerLink]="['/محاضرة', l.id]"><bdi>{{ l.title }}</bdi></a>
                 <div class="small muted">{{ l.duration_min ? l.duration_min + (' دقيقة · ' | t:' min · ') : '' }}{{ mbv(l.bytes) }}</div>
-                @if (l.error_ar) { <div class="small" style="color:var(--bad)">{{ l.error_ar }}</div> }
+                @if (l.error === 'similar_content') { <div class="small muted" style="color:var(--warn,#a60)">{{ l.error_ar }}</div> }
+                @else if (l.error_ar) { <div class="small" style="color:var(--bad)">{{ l.error_ar }}</div> }
+                @if (busy(l)) { <div class="small muted wait" style="display:flex;gap:.4rem;align-items:center;margin-top:.25rem"><i class="dot pulse"></i> {{ slow(l) ? ('لسه شغال، المحاضرات الطويلة بتاخد وقت أطول.' | t:'Still working, long lectures take longer.') : ('بنقرا محاضرتك ونجهّزها — عادة بتاخد من دقيقة لدقيقتين.' | t:'Reading your lecture and preparing it, usually one to two minutes.') }}</div> }
               </div>
               <span class="pill" [class]="'pill ' + tone(l)">{{ label(l) | t:enLabel(l) }}</span>
               @if (l.error === 'image_content_not_converted') { <button class="btn ghost small" (click)="retry(l, true)">{{ 'كمّل من غير الصور' | t:'Continue without the images' }}</button> }
@@ -131,7 +162,7 @@ import { MySubjects } from './my-subjects';
         <section class="card">
           <h3>{{ 'المساحة' | t:'Storage' }}</h3>
           <div class="bar" role="progressbar" aria-label="المساحة المستخدمة" [attr.aria-valuenow]="pct()" aria-valuemin="0" aria-valuemax="100"><i [style.width.%]="pct()"></i></div>
-          <p class="small" style="margin:.4rem 0 0">{{ mbv(m.storage.derived_bytes) }} {{ 'من' | t:'of' }} {{ mbv(m.storage.quota_bytes) }} · <b id="remain">{{ 'المتبقي' | t:'Remaining' }}: {{ mbv(max0(m.storage.quota_bytes - m.storage.derived_bytes)) }}</b></p>
+          <p class="small" style="margin:.4rem 0 0">{{ mbv(m.storage.derived_bytes) }} {{ 'من' | t:'of' }} {{ mbv(m.storage.quota_bytes) }} · <b id="remain">{{ 'المتبقي' | t:'Remaining' }}: {{ mbv(max0(m.storage.quota_bytes - m.storage.derived_bytes - (m.storage.temp_bytes ?? 0))) }}</b></p>
           @if (pct() >= 80) {
             <p class="small" role="alert" id="quota-warn" style="margin:.4rem 0 0;color:var(--bad,#a40)">{{ pct() >= 100 ? ('المساحة امتلأت. امسح حاجة قديمة أو اطلب زيادة.' | t:'Storage is full. Delete something old or ask for more.') : ('قربت تخلّص مساحتك (80% أو أكتر).' | t:'You have used 80% or more of your storage.') }}</p>
             @if (quotaReq() === 'pending') { <p class="small muted" id="quota-pending">{{ 'طلبك وصل للإدارة وهيتراجع.' | t:'Your request reached the admin and will be reviewed.' }}</p> }
@@ -148,6 +179,7 @@ export class HomePage implements OnInit, OnDestroy {
   api = inject(Api);
   lectures = signal<Card[]>([]); subjects = signal<{ id: number; name: string }[]>([]);
   loaded = signal(false); err = signal(''); note = signal(''); uploading = signal(''); over = signal(false);
+  panelOpen = signal(false);
   recording = signal(false); secs = signal(0);
   upPct = signal(0); attempt = signal(0); notes = signal<{ id: number; text: string }[]>([]);
   cam = signal(false); shots = signal<Blob[]>([]); private camStream?: MediaStream;
@@ -156,19 +188,45 @@ export class HomePage implements OnInit, OnDestroy {
   mbv = mb;
   max0(n: number) { return Math.max(0, n); }
   pct = computed(() => { const s = this.api.me()?.storage; return s ? Math.min(100, Math.round(100 * s.derived_bytes / s.quota_bytes)) : 0; });
-  wa() { const n = (this.api.me()?.whatsapp_number ?? '').replace(/\D/g, ''); if (n.length < 8) return ''; return `https://wa.me/${n}?text=${encodeURIComponent('عايز أفتح حسابي في نبراس')}`; }
+  /** The admin's WhatsApp number as digits, or '' when the admin has not set one yet. */
+  waDigits() { return (this.api.me()?.whatsapp_number ?? '').replace(/\D/g, ''); }
+  /** The same number the way a student would type it into WhatsApp: +20 10 0000 0001. Empty until the admin sets it.
+   *  The admin may store it as 01… or already with the country code (201…), so both shapes are handled. */
+  waPretty() {
+    const d = this.waDigits();
+    if (d.length < 8) return '';
+    const local = d.length === 12 && d.startsWith('20') ? d.slice(2) : d.replace(/^0/, '');
+    return local.length === 10 ? `+20 ${local.slice(0, 2)} ${local.slice(2, 6)} ${local.slice(6)}` : `+${d}`;
+  }
+  wa() { const n = this.waDigits(); if (n.length < 8) return ''; return `https://wa.me/${n}?text=${encodeURIComponent('عايز أفتح حسابي في ذاكر معي')}`; }
   busy(l: Card) { return STATUS[l.status]?.busy ?? false; }
+  slow(l: Card) { const t = Date.parse(l.created_at || ''); return !!t && Date.now() - t > 180000; }
   enLabel(l: Card) { return ({ queued: 'Queued', transcribing: 'Transcribing', converting: 'Converting to text', processing: 'Studying it', awaiting_approval: 'Waiting for admin approval', ready: 'Ready', failed: 'Failed', needs_ai: 'Waiting for AI' } as Record<string, string>)[l.status] ?? l.status; }
   label(l: Card) { return STATUS[l.status]?.label ?? l.status; }
   tone(l: Card) { return STATUS[l.status]?.tone ?? ''; }
   dot(l: Card) { const t = this.tone(l); return t === 'ok' ? 'var(--ok)' : t === 'bad' ? 'var(--bad)' : t === 'warn' ? 'var(--amber)' : 'var(--sky)'; }
   quotaReq = signal<string | null>(null);
   async askQuota() { try { await this.api.askQuota(); } catch { /* already pending is fine */ } this.quotaReq.set('pending'); }
-  async ngOnInit() { await this.load(); void this.loadRem(); this.schedule(); try { this.quotaReq.set((await this.api.quotaRequest()).status); } catch { /* optional */ } }
+  async ngOnInit() { await this.load(); if (!this.lectures().length) this.panelOpen.set(true); void this.loadRem(); this.schedule(); try { this.quotaReq.set((await this.api.quotaRequest()).status); } catch { /* optional */ } }
   ngOnDestroy() { this.stopCam(); clearTimeout(this.timer); clearInterval(this.tick); }
   vcode = ''; vErr = signal(''); vBusy = signal(false);
   async verify() { this.vBusy.set(true); this.vErr.set(''); try { await this.api.verifyPhone(this.vcode); await this.api.refresh(); await this.load(); } catch (e) { this.vErr.set(e instanceof ApiError ? e.message : 'مفيش اتصال بالسيرفر.'); } this.vBusy.set(false); }
-  async recheck() { await this.api.refresh(); await this.load(); }
+  vMsg = signal('');
+  /** «حدّث الحالة» has to answer. A button that refreshes silently reads as broken, so say what the refresh found. */
+  async recheck() {
+    this.vBusy.set(true); this.vMsg.set('');
+    try {
+      await this.api.refresh();
+      await this.load();
+      const a = this.api.me()?.access;
+      this.vMsg.set(a?.state === 'locked' && a?.reason === 'phone_unverified'
+        ? 'لسه مستني تفعيل الإدارة. أول ما نتأكد من رقمك الحساب هيفتح لوحده، ومش محتاج تعمل حاجة تانية.'
+        : 'تمام، الحساب مفتوح. جرّب تعمل أي حاجة تاني.');
+    } catch {
+      this.vMsg.set('مفيش اتصال بالسيرفر. جرّب تاني بعد شوية.');
+    }
+    this.vBusy.set(false);
+  }
   rem = signal<{ today: number; overdue: number; cards_due: number; titles: string[] } | null>(null);
   hideRem() { localStorage.setItem('nb_rem_off', new Date().toDateString()); this.rem.set(null); }
   private async loadRem() { try { const r = await this.api.reminders(); if ((r.today || r.overdue || r.cards_due) && localStorage.getItem('nb_rem_off') !== new Date().toDateString()) this.rem.set(r); } catch { /* optional */ } }
@@ -226,12 +284,20 @@ export class HomePage implements OnInit, OnDestroy {
   stopCam() { this.camStream?.getTracks().forEach(t => t.stop()); this.camStream = undefined; this.cam.set(false); this.shots.set([]); }
   async send(file: Blob, name: string, acceptLoss = false) {
     const fd = new FormData();
-    fd.set('subject_id', String(this.subjects()[0].id)); fd.set('title', this.title || name.replace(/\.[^.]+$/, ''));
+    // Only a title the student typed is sent; otherwise the server uses the file's own name, so a title never gets a
+    // subject number or any other prefix glued to it.
+    fd.set('subject_id', String(this.subjects()[0].id)); fd.set('title', this.title);
     fd.set('accept_loss', String(acceptLoss)); fd.set('file', file, name);
     this.err.set(''); this.note.set(''); this.uploading.set(name); this.upPct.set(0); this.attempt.set(0);
+    const seen = new Set(this.lectures().map(l => l.id));
     try { const r = await this.api.upload(fd, (p, a) => { this.upPct.set(p); this.attempt.set(a); }); if (r.duplicate) this.note.set(r.duplicate_ar ?? ''); this.title = ''; await this.load(); await this.api.refresh(); }
     catch (e) {
-      this.err.set(e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.');
+      // One failure gets one message: a rejected upload can leave a lecture row behind, and that row already carries the
+      // reason and its retry button, so the banner stays quiet instead of saying the same thing a second time.
+      const msg = e instanceof ApiError ? e.message : 'الخدمة مشغولة شوية دلوقتي. جرّب كمان شوية، وإحنا بنتابع الموضوع.';
+      try { await this.load(); } catch { /* the list keeps its old rows; the banner still reports the failure */ }
+      const row = this.lectures().find(l => !seen.has(l.id) && (l.error || l.status === 'failed' || l.status === 'needs_ai'));
+      this.err.set(row ? '' : msg);
     }
     this.uploading.set('');
   }
@@ -252,3 +318,5 @@ export class HomePage implements OnInit, OnDestroy {
     await this.api.remove(l.id); await this.load(); await this.api.refresh();
   }
 }
+
+

@@ -20,7 +20,7 @@ export function moveObj(o: SceneObj, dx: number, dy: number): SceneObj {
 
 /** Resize from the bottom-right handle; never smaller than 4% and never past the board edge. */
 export function resizeObj(o: SceneObj, dw: number, dh: number): SceneObj {
-  if (o.type === 'stroke' || o.type === 'arrow') {   // pen strokes and arrows scale their points from the top-left corner of their box
+  if (o.type === 'stroke' || o.type === 'marker' || o.type === 'arrow') {   // pen/marker strokes and arrows scale their points from the top-left corner of their box
     const w = Math.min(1 - o.x, Math.max(0.04, o.w + dw)), h = Math.min(1 - o.y, Math.max(0.04, o.h + dh));
     const kx = w / (o.w || 1), ky = h / (o.h || 1);
     return { ...o, w, h, points: o.points?.map(p => [clamp01(o.x + (p[0] - o.x) * kx), clamp01(o.y + (p[1] - o.y) * ky)]) };

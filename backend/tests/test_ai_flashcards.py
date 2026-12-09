@@ -40,9 +40,11 @@ def test_bad_or_ungrounded_cards_are_rejected_and_not_charged(db, bad):
     assert all(e.status == "released" for e in db.scalars(select(LedgerEntry)))
 
 
-def test_unknown_concept_and_no_provider(db):
+def test_a_concept_that_is_not_a_topic_is_answered_about_the_lecture_and_no_provider(db):
+    """No "unknown_concept" refusal: the run widens to the nearest topic / the lecture and abstains on the model's own output."""
     u = make_user(db); lec = ready_lecture(db, u)
-    assert run_goal(db, FakeProvider("{}"), u, "flashcards", "f4", lec.id, {"concept": "made up"}).status == "failed"
+    run = run_goal(db, FakeProvider("{}"), u, "flashcards", "f4", lec.id, {"concept": "made up"})
+    assert run.status == "abstained" and run.error == "no_lexical_support"
     assert run_goal(db, None, u, "flashcards", "f5", lec.id, {"concept": "الزورب"}).error == "ai_not_connected"
 
 
@@ -58,7 +60,7 @@ def test_endpoint_saves_cards_for_the_owner_only(db, monkeypatch):
     ac, ah = login("01270000001"); bc, bh = login("01270000002")
     assert bc.post(f"/api/lectures/{lec.id}/flashcards/generate", json={"concept": "الزورب", "request_id": "a"}, headers=bh).status_code == 404
     r = ac.post(f"/api/lectures/{lec.id}/flashcards/generate", json={"concept": "الزورب", "request_id": "a"}, headers=ah)
-    assert r.status_code == 200 and r.json() == {"saved": 1}
+    assert r.status_code == 200 and r.json()["saved"] == 1 and r.json()["anchor"] == "الزورب" and r.json()["note"] is None
     assert len(ac.get("/api/flashcards").json()) == 1 and bc.get("/api/flashcards").json() == []
     monkeypatch.setattr("app.api.student.get_provider", lambda: None)
     assert ac.post(f"/api/lectures/{lec.id}/flashcards/generate", json={"concept": "الزورب", "request_id": "b"}, headers=ah).status_code == 422

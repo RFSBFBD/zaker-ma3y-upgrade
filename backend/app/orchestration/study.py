@@ -197,6 +197,9 @@ def _cites(v: object, count: int) -> list[int]:
         return []
     out: list[int] = []
     for n in v:
+        if isinstance(n, str):   # models often send the segment number as a string ("3" or "٣") in an otherwise valid answer
+            t = n.strip().translate(_DIGITS)
+            n = int(t) if t.isdigit() else None
         if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= count and n not in out:
             out.append(n)
     return out[:8]
@@ -238,13 +241,13 @@ def parse_pack(raw: str, segs: list[Segment]) -> StudyPack | None:
     m = o.get("map") if isinstance(o.get("map"), dict) else {}
     nodes: list[MapNode] = []
     depth = {"root": 0}
-    for n in (m.get("nodes") or [])[:60] if isinstance(m.get("nodes"), list) else []:
+    for n in (m.get("nodes") or [])[:MAX_RAW_NODES] if isinstance(m.get("nodes"), list) else []:
         if not isinstance(n, dict):
             dropped += 1
             continue
         nid, label, parent = _s(n.get("id"), 20), _s(n.get("label"), 60), _s(n.get("parent"), 20) or "root"
         d = depth.get(parent, -1) + 1
-        if not nid or not label or nid in depth or parent not in depth or d > 3 or len(nodes) >= 40:
+        if not nid or not label or nid in depth or parent not in depth or d > 3 or len(nodes) >= MAX_RAW_NODES:
             dropped += 1
             continue
         depth[nid] = d
@@ -376,6 +379,11 @@ def _norm(t: str) -> str:
     return re.sub(r"\W+", " ", _DIACRITICS.sub("", t)).strip().lower()
 
 
+MAX_RAW_NODES = 120     # the model's own map, kept whole (a lecture that lists 44 items needs 44 nodes before they are folded)
+MAX_MAP_NODES = 40      # the study units a student is shown after folding (see condense_map)
+MIN_ITEM_GROUP = 3      # "عضلة 1", "عضلة 2", "عضلة 3": a list, not three topics
+
+
 def merge_packs(parts: list[StudyPack]) -> StudyPack:
     """Concatenate parts in lecture order. Exact duplicates (after normalising) are dropped, the citations of the
     dropped copy are added to the kept one. Map nodes of later parts get a per-part id prefix and hang under the first root."""
@@ -410,7 +418,7 @@ def merge_packs(parts: list[StudyPack]) -> StudyPack:
             nodes.append(MapNode(id=n.id if i == 0 else pre + n.id, label=n.label,
                                  parent="root" if n.parent == "root" else (n.parent if i == 0 else pre + n.parent)))
     kept = {n.id for n in nodes} | {"root"}
-    nodes = [n for n in nodes if n.parent in kept][:40]
+    nodes = [n for n in nodes if n.parent in kept][:MAX_RAW_NODES]
     brain: list[str] = []
     for p in parts:
         for b in p.brainstorm:
@@ -418,3 +426,136 @@ def merge_packs(parts: list[StudyPack]) -> StudyPack:
                 brain.append(b)
     return StudyPack(summary=summary[:60], explanation=explanation[:36], map=StudyMap(root=parts[0].map.root, nodes=nodes),
                      brainstorm=brain[:8], dropped=sum(p.dropped for p in parts))
+
+
+# ---------------- concept map: a list in the lecture is one topic, not one concept per item ----------------
+# Real case (lecture 20, 2026-12-08): the model returned «عضلات البطن» plus «عضلة 1» … «عضلة 36», so the lecture had
+# 40 "concepts", the student's progress screen listed 36 useless ones, and the quiz for the topic abstained.
+# The rules below are code, not only prompt wording, because a model can ignore the prompt. They run every time a map is
+# read, so a lecture processed before this change is fixed too (the stored map is never rewritten).
+
+_ITEM_TAIL = re.compile(
+    r"^(?P<head>.*?)[\s\-_:.،]*\(?\s*(?P<lo>[0-9\u0660-\u0669\u06f0-\u06f9]+)\s*"
+    r"(?:[\u2010\u2011\u2012\u2013\u2014:]+\s*(?P<hi>[0-9\u0660-\u0669\u06f0-\u06f9]+))?\s*\)?$")
+
+
+def norm_label(s: str) -> str:
+    """Same word, same label: diacritics and the alef/ya/ta-marbuta spelling variants are dropped, spaces collapse.
+    Used to match a label the student or the page sent against the stored map."""
+    t = _DIACRITICS.sub("", (s or "").lower()).translate(_DIGITS)
+    t = re.sub("[أإآ]", "ا", t).replace("ى", "ي").replace("ة", "ه").replace("ـ", "")
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def item_label(label: str) -> tuple[str, int, int] | None:
+    """("عضلة", 1, 1) for "عضلة 1"; ("العضلات", 37, 44) for "العضلات (37‑44)"; None for a real topic label.
+    A long phrase that only ends in a number is a topic, not a list item."""
+    t = _DIACRITICS.sub("", (label or "").strip())
+    m = _ITEM_TAIL.match(t)
+    if not m:
+        return None
+    head = m.group("head").strip(" -_:.،()[]")
+    if len(head) < 2 or len(head.split()) > 3:
+        return None
+    lo = int(m.group("lo").translate(_DIGITS))
+    hi = int(m.group("hi").translate(_DIGITS)) if m.group("hi") else lo
+    return (head, min(lo, hi), max(lo, hi))
+
+
+def condense_map(nodes: list, root: str = "") -> list[dict]:
+    """The content map as study units. Deterministic, no model call.
+
+    * a node that repeats the lecture's own title is not a topic: its children hang from the root;
+    * the same label twice (two windows of one lecture) is one node;
+    * MIN_ITEM_GROUP or more numbered siblings are ONE topic: under an existing topic node that node stays and takes
+      them as ``members``; otherwise a topic node named "عضلة 1‑36" replaces them.
+
+    A folded topic keeps its ``members`` (the labels that went into it) so retrieval can still search the item text,
+    and a student who asks about «عضلة 5» is answered about «عضلات البطن» instead of being refused."""
+    out: list[dict] = []
+    seen_ids: set[str] = set()
+    for n in nodes or []:
+        if not isinstance(n, dict):
+            continue
+        nid, label = str(n.get("id") or "").strip(), str(n.get("label") or "").strip()
+        if not nid or not label or nid in seen_ids:
+            continue
+        seen_ids.add(nid)
+        out.append({"id": nid, "label": label, "parent": str(n.get("parent") or "root")})
+    if not out:
+        return out
+    by_id = {n["id"]: n for n in out}
+    dead: set[str] = set()
+
+    root_n = norm_label(root)
+    for n in out:
+        if root_n and norm_label(n["label"]) == root_n:
+            dead.add(n["id"])
+    for n in out:
+        if n["parent"] in dead and n["id"] not in dead:
+            n["parent"] = "root"
+
+    first: dict[str, str] = {}
+    for n in out:
+        if n["id"] in dead:
+            continue
+        k = norm_label(n["label"])
+        if k in first:
+            dead.add(n["id"])
+        else:
+            first[k] = n["id"]
+    for n in out:
+        if n["parent"] in dead and n["id"] not in dead:
+            n["parent"] = "root"
+
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for n in out:
+        if n["id"] in dead:
+            continue
+        it = item_label(n["label"])
+        if it:
+            groups.setdefault((n["parent"], norm_label(it[0])), []).append(n)
+    replacement: dict[str, dict] = {}
+    made = 0
+    for (parent, _head), members in groups.items():
+        if len(members) < MIN_ITEM_GROUP:
+            continue
+        members.sort(key=lambda m: (item_label(m["label"]) or ("", 0, 0))[1])
+        head = item_label(members[0]["label"])[0]
+        lo = item_label(members[0]["label"])[1]
+        hi = max((item_label(m["label"]) or ("", 0, 0))[2] for m in members)
+        ids = {m["id"] for m in members}
+        labels = [m["label"] for m in members]
+        parent_node = by_id.get(parent)
+        parent_is_topic = parent_node is not None and parent != "root" and item_label(parent_node["label"]) is None
+        for m in members:
+            dead.add(m["id"])
+        if parent_is_topic:
+            parent_node["members"] = list(parent_node.get("members") or []) + labels
+            for n in out:
+                if n["parent"] in ids:
+                    n["parent"] = parent
+            continue
+        made += 1
+        gid = f"g{made}"
+        while gid in by_id or gid in dead:
+            made += 1
+            gid = f"g{made}"
+        group = {"id": gid, "label": f"{head} {lo}\u2011{hi}", "parent": parent, "members": labels}
+        by_id[gid] = group
+        replacement[members[0]["id"]] = group
+        for n in out:
+            if n["parent"] in ids:
+                n["parent"] = gid
+
+    kept: list[dict] = []
+    for n in out:
+        if n["id"] in replacement:
+            kept.append(replacement[n["id"]])
+        elif n["id"] not in dead:
+            kept.append(n)
+    alive = {n["id"] for n in kept} | {"root"}
+    for n in kept:
+        if n["parent"] not in alive:
+            n["parent"] = "root"
+    return kept[:MAX_MAP_NODES]

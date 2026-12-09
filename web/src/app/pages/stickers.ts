@@ -19,8 +19,8 @@ import { ModelViewer } from './model-viewer';
     .tools button{min-width:40px;min-height:40px}
     .dock{position:static;margin-top:.3rem;background:var(--card,#fff);border-top:1px solid var(--line);padding:.4rem 0;z-index:3}
     .chips{display:flex;gap:.3rem;flex-wrap:wrap;margin-bottom:.3rem}
-    .chips button{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:.15rem .6rem;cursor:pointer;font-size:.8rem}
-    .chips button[aria-pressed=true]{background:var(--ink);color:#fff}
+    .chips button{border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:.15rem .6rem;cursor:pointer;font-size:.8rem}
+    .chips button[aria-pressed=true]{background:var(--ink);color:var(--card)}
     .strip{display:flex;gap:.4rem;overflow-x:auto;padding-bottom:.2rem}
     .it{flex:0 0 auto;width:64px;border:1.5px solid var(--line);border-radius:10px;background:#fff;padding:2px;cursor:pointer;text-align:center;font-size:.65rem}
     .it img{width:100%;height:52px;object-fit:contain;display:block;-webkit-user-drag:auto}

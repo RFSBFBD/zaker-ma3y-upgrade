@@ -29,7 +29,7 @@ from ..models import AgentRun, AgentStep, AiCache, ChatMessage, Lecture, User
 from . import budget
 from .state_schema import validate_output
 from .provider import AiProvider, ProviderError, TransientProviderError
-from .study import (MAX_WINDOWS, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, parse_cards, parse_external, Segment, cache_key, estimate_tokens, numbered, parse_answer, parse_pack, retrieve, is_broad, BROAD_K,
+from .study import (MAX_WINDOWS, StudyPack, local_segments, merge_packs, remap_pack, split_windows, parse_quiz, parse_cards, parse_external, Segment, cache_key, estimate_tokens, numbered, parse_answer, parse_pack, retrieve, is_broad, BROAD_K,
                     segment_transcript, support_ratio, WEAK_BELOW)
 
 ABSTAIN_TEXT = "مش لاقي الإجابة دي في المحاضرة دي، فمش هخمّن. جرّب تسأل بصيغة تانية أو راجع مصدرك."
@@ -55,7 +55,17 @@ PACK_INSTRUCTIONS = """طلعلي JSON فقط بالشكل ده (من غير أ�
  "explanation":[{"title":"عنوان","text":"شرح مبسط","cites":[1,2]}],
  "map":{"root":"موضوع المحاضرة","nodes":[{"id":"a","label":"فرع","parent":"root"},{"id":"b","label":"فرع فرعي","parent":"a"}]},
  "brainstorm":["سؤال تفكير يخلي الطالب يربط الأفكار"]}
-قواعد: علّم important=true على 2 لـ 5 نقاط بس من الملخص، وهي أهم الحاجات اللي لازم تتحفظ. كل عنصر في summary وexplanation لازم يكون معاه cites بأرقام مقاطع موجودة. الخريطة بحد أقصى 3 مستويات و40 عقدة. brainstorm أسئلة فهم مش إجابات."""
+قواعد: علّم important=true على 2 لـ 5 نقاط بس من الملخص، وهي أهم الحاجات اللي لازم تتحفظ. كل عنصر في summary وexplanation لازم يكون معاه cites بأرقام مقاطع موجودة. الخريطة بحد أقصى 3 مستويات. brainstorm أسئلة فهم مش إجابات.
+
+الخريطة على مستوى الموضوع، مش العنصر: عقدة واحدة لكل موضوع أو مجموعة الطالب يقدر يسأل عليها سؤال مفهوم (4 لـ 10 عقد، مفيش عقدة لعنصر واحد).
+- لو المحاضرة فيها قائمة عناصر متشابهة (العضلة 1 تنشأ من…، العضلة 2 تنشأ من…، العضلة 3…)، اكتب عقدة واحدة باسم المجموعة زي «عضلات البطن»، وبحد أقصى عقدتين توضح التقسيم زي «العضلات 1‑12» و«العضلات 13‑24». ممنوع عقدة لكل عنصر من القائمة.
+- ممنوع تكرر عنوان المحاضرة كعقدة، وممنوع عقدتين بنفس الاسم.
+- اسم العقدة موضوع حقيقي (زي «الأضلاع والفقرة الصدرية»)، مش رقم ولا «جزء 1»."""
+
+
+# Goals the platform runs on its own (processing an uploaded lecture). Their model calls are our cost, not the
+# student's hourly allowance; everything else is something the student asked for.
+BACKGROUND_GOALS = frozenset({"study_pack"})
 
 
 class StepFailed(Exception):
@@ -98,7 +108,8 @@ class Ctx:
         if self.run.llm_calls >= int(get_num(self.db, "max_llm_calls_per_run")):
             raise StepFailed("llm_call_limit")
         attempt = int(self.state.get("attempt", 1))
-        r = budget.reserve(self.db, self.user, kind, units, est, f"run{self.run.id}:{step}:{attempt}", self.run.id)
+        r = budget.reserve(self.db, self.user, kind, units, est, f"run{self.run.id}:{step}:{attempt}", self.run.id,
+                       source="background" if self.run.goal in BACKGROUND_GOALS else "user")
         if not r.ok:
             raise StepFailed(r.reason or "budget")
         if r.duplicate:
@@ -196,13 +207,22 @@ def t_estimate_cost(c: Ctx) -> dict[str, Any]:
     if c.state.get("cached"):
         return {"_skip": "cached"}
     assert c.provider
-    n = len(split_windows(c.segs))
+    wins = split_windows(c.segs)
+    n = len(wins)
     if n > MAX_WINDOWS:
         raise StepFailed("lecture_too_long")
-    if n > int(get_num(c.db, "max_llm_calls_per_run")):
-        raise StepFailed("lecture_needs_more_calls")  # fail closed before any call: the per-run call cap is never raised silently
-    est = c.provider.estimate_cost(estimate_tokens(numbered(c.segs)) + PROMPT_OVERHEAD * n, OUT_TOKENS_PACK * n)
-    return {"est_cost": round(est, 6)}
+    # The per-run call cap is a cost guard, not a size limit. A long lecture is studied in slices: this run takes the
+    # next `cap` windows, carries the finished slices forward, and queues the next slice as its own run. No window is
+    # ever paid for twice and the cap itself is never raised.
+    cap = max(1, int(get_num(c.db, "max_llm_calls_per_run")))
+    win_from = max(0, min(int(c.state.get("win_from") or 0), n))
+    win_to = min(n, win_from + cap)
+    if win_to <= win_from:
+        raise StepFailed("lecture_needs_more_calls")
+    slice_segs = [sg for w in wins[win_from:win_to] for sg in w]
+    k = win_to - win_from
+    est = c.provider.estimate_cost(estimate_tokens(numbered(slice_segs)) + PROMPT_OVERHEAD * k, OUT_TOKENS_PACK * k)
+    return {"est_cost": round(est, 6), "win_from": win_from, "win_to": win_to, "more": win_to < n}
 
 
 @tool("approval_gate", "Pause for an admin when the estimated cost is over the approval threshold")
@@ -220,8 +240,11 @@ def t_generate_pack(c: Ctx) -> dict[str, Any]:
         return {"_skip": "cached"}
     assert c.provider
     system, _ = policy_for(c.profile)
-    wins = split_windows(c.segs)
-    if len(wins) == 1:
+    all_wins = split_windows(c.segs)
+    win_from = int(c.state.get("win_from") or 0)
+    win_to = int(c.state.get("win_to") or len(all_wins))
+    wins = all_wins[win_from:win_to] or all_wins[:1]
+    if len(all_wins) == 1:
         prompt = f"{PACK_INSTRUCTIONS}\n\n{untrusted.wrap('lecture_segments', numbered(c.segs))}"
         res = c.llm("generate_pack", "process", 0, c.state.get("est_cost", 0.0),
                     lambda: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
@@ -233,9 +256,9 @@ def t_generate_pack(c: Ctx) -> dict[str, Any]:
     per = c.state.get("est_cost", 0.0) / len(wins)
     for i, w in enumerate(wins):
         loc = local_segments(w)
-        prompt = (f"{PACK_INSTRUCTIONS}\n\nده الجزء {i + 1} من {len(wins)} من المحاضرة. لخّص الجزء ده بس.\n"
+        prompt = (f"{PACK_INSTRUCTIONS}\n\nده الجزء {win_from + i + 1} من {len(all_wins)} من المحاضرة. لخّص الجزء ده بس.\n"
                   f"{untrusted.wrap('lecture_segments', numbered(loc))}")
-        res = c.llm(f"generate_pack_{i + 1}", "process", 0, per,
+        res = c.llm(f"generate_pack_{win_from + i + 1}", "process", 0, per,
                     lambda prompt=prompt: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
         part = parse_pack(res.text, loc)
         if not part:
@@ -281,10 +304,27 @@ def t_persist_pack(c: Ctx) -> dict[str, Any]:
     if not pack:
         raise StepFailed("bad_model_output")
     assert c.lecture
+    done = list(c.state.get("done_packs") or [])
+    if c.state.get("more"):
+        # A long lecture is studied in slices. Keep this slice, queue the next one as its own run, and only call the
+        # lecture ready when the last slice lands.
+        parts = done + [pack]
+        win_to = int(c.state.get("win_to") or 0)
+        c.lecture.status, c.lecture.error = "processing", None
+        c.lecture.pack = {"partial_parts": parts, "win_to": win_to}   # progress survives a crash or a restart
+        c.lecture.pack_bytes = 0
+        from ..jobs.queue import enqueue
+        enqueue(c.db, "study_pack", {"lecture_id": c.lecture.id, "win_from": win_to, "done_packs": parts},
+                f"pack:{c.lecture.id}:w{win_to}")
+        c.db.commit()
+        return {"saved": False, "more": True, "win_to": win_to}
+    if done:
+        pack = merge_packs([StudyPack(**p) for p in done] + [StudyPack(**pack)]).model_dump()
     c.lecture.pack = pack
     c.lecture.pack_bytes = len(json.dumps(pack, ensure_ascii=False).encode())
     c.lecture.status = "ready"
-    c.lecture.error = None
+    if c.lecture.error != "similar_content":   # a note about similar content is not an error: keep it
+        c.lecture.error = None
     from ..core.push import push_user
     push_user(c.db, c.user.id, "نبراس", "المحاضرة جاهزة. تقدر تذاكرها دلوقتي.", f"/محاضرة/{c.lecture.id}")   # generic text only, never the lecture's content
     if not c.state.get("cached") and c.provider:
@@ -340,7 +380,7 @@ def t_generate_answer(c: Ctx) -> dict[str, Any]:
     style = f"{style}\n{SUMMARY_MODES.get(c.state.get('mode', ''), '')}\n{DEPTHS.get(c.state.get('depth', ''), '')}\n{lang_instruction(c.state.get('lang'))}".strip()
     prompt = (f"{untrusted.wrap('student_question', c.state['question'][:600])}\n{style}\n\n"
               'جاوب فقط من المقاطع دي. طلعلي JSON فقط: {"answer":"...","cites":[أرقام],"supported":true}. '
-              f"اكتب الإجابة كاملة جوه حقل answer كنص واحد (بما فيها أي خطوات أو نقاط)، ولا تنهيها بنقطتين من غير ما تكتب اللي بعدها. لو الإجابة مش في المقاطع خلي supported=false. ولو السؤال بيسأل عن جانب محدد (زي حالة أو شخص أو مكان أو سبب) مش مذكور في المقاطع، خلي supported=false حتى لو المقاطع بتتكلم عن الموضوع العام.\n{untrusted.wrap('lecture_segments', body)}")
+              f"اكتب الإجابة كاملة جوه حقل answer كنص واحد (بما فيها أي خطوات أو نقاط)، ولا تنهيها بنقطتين من غير ما تكتب اللي بعدها. الإجابة الكاملة معناها إنك تغطي السؤال كله: لو محتاج ٣ جمل أو خطوات اكتبهم كلهم، وممنوع ترد بجملة واحدة مختصرة إلا لو السؤال فعلاً إجابته كلمة واحدة. الدقة الطبية: ممنوع تضيف أي تشريح أو وظيفة عضو أو علاقة بين أعضاء مش مذكورة حرفيًا في المقاطع؛ لو التفصيلة المهمة مش في المحاضرة قول إنها مش موجودة في المحاضرة بدل ما تخمّن. كل جملة فيها معلومة لازم يكون ليها رقم مقطع من المقاطع في cites، وممنوع تستشهد بمقطع مش فيه المعلومة. لو الإجابة مش في المقاطع خلي supported=false. ولو السؤال بيسأل عن جانب محدد (زي حالة أو شخص أو مكان أو سبب) مش مذكور في المقاطع، خلي supported=false حتى لو المقاطع بتتكلم عن الموضوع العام.\n{untrusted.wrap('lecture_segments', body)}")
     res = c.llm("generate_answer", "question", 1, est, lambda: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
     ans = parse_answer(res.text, ctx_segs)
     if ans:
@@ -358,15 +398,18 @@ def t_verify_answer(c: Ctx) -> dict[str, Any]:
     from ..learning import xcheck
     src = "\n".join(x.text for x in cited)
     if xcheck.is_cross(ans["answer"], src):
-        # different script from the source: lexical overlap is meaningless, so anchors + a judge call decide
-        if xcheck.unanchored(ans["answer"], src):
+        # different script from the source: lexical overlap is meaningless, so a number anchor plus a judge call decide.
+        # Numbers must appear in the segments the model was given (an invented figure abstains before the judge). Latin
+        # terms go to the judge instead: a correct Arabic answer reuses medical terms that a cheap lexical check cannot
+        # fairly judge (it abstained on answers that were right), and the judge is a separate fail-closed call.
+        context = "\n".join(by_n[n].text for n in c.state.get("hits", []) if n in by_n) or src
+        if xcheck.unanchored(ans["answer"], context, terms=False):
             raise Abstain("unanchored_claim")
         return {"cross": True}
     ratio = support_ratio(ans["answer"], cited)
     if ratio < 0.05:
         raise Abstain("no_lexical_support")
     return {"support": round(ratio, 3)}
-
 
 @tool("verify_cross_language", "Judge call for answers whose language differs from the cited source; fails closed", kind="llm")
 def t_verify_cross(c: Ctx) -> dict[str, Any]:
@@ -482,21 +525,43 @@ def t_persist_web(c: Ctx) -> dict[str, Any]:
 # ------------------------------------------------------------------ tools: quiz (one question about one concept)
 @tool("retrieve_concept", "Find the lecture segments about the concept (no model call)")
 def t_retrieve_concept(c: Ctx) -> dict[str, Any]:
-    from ..learning.mastery import concepts_of
+    """Never refuse a concept. The study units are the lecture's topics (a list item such as «عضلة 5» belongs to
+    «عضلات البطن»), so the search widens instead of failing: the topic, the items folded into it, the nearest topic,
+    then the whole lecture. The student is told which one answered (anchor_kind), and the question is saved on that
+    anchor so progress lands on a real topic."""
+    from ..learning.mastery import canonical_concept, concepts_of, members_of
+    from ..learning.clarify import pick_concept
+    from .study import keywords
     if not c.lecture or c.lecture.user_id != c.user.id or not c.lecture.transcript:
         raise StepFailed("lecture_not_found")
-    concept = c.state.get("concept", "")
-    if concept not in concepts_of(c.lecture):
-        raise StepFailed("unknown_concept")
-    hits = retrieve(c.segs, concept, 3)
-    if not hits:  # a grouping node ("hormonal control") has no words of its own in the text: look under its child nodes
-        nodes = ((c.lecture.pack or {}).get("map") or {}).get("nodes") or []
-        ids = {n.get("id") for n in nodes if n.get("label") == concept}
-        kids = " ".join(str(n.get("label", "")) for n in nodes if n.get("parent") in ids)
-        hits = retrieve(c.segs, kids, 3) if kids else []
+    asked = str(c.state.get("concept") or "").strip()
+    concepts = concepts_of(c.lecture)
+    canon = canonical_concept(c.lecture, asked)
+    if canon and canon == asked:
+        anchor, kind = canon, "concept"
+    elif canon:                     # a list item, or another spelling of a topic: answer about the topic
+        anchor, kind = canon, "group"
+    else:
+        near = pick_concept(asked, "", concepts)   # a topic that is not this lecture's, spelled differently
+        if near:
+            anchor, kind = near, "nearest"
+        else:
+            anchor, kind = (concepts[0] if concepts else (c.lecture.title or "المحاضرة")), "lecture"
+    hits = retrieve(c.segs, anchor, 3)
+    if not hits and canon:
+        # a grouping node ("hormonal control") may have no words of its own: search the items that were folded into it
+        folded = members_of(c.lecture, anchor)
+        hits = retrieve(c.segs, " ".join(folded), 3) if folded else []
+    if not hits:
+        # lecture level: the title and the words that repeat through the lecture
+        hits = retrieve(c.segs, f"{c.lecture.title or ''} {' '.join(keywords(c.lecture.transcript))}", 3)
+    if not hits:
+        hits = list(c.segs[:3])
+        kind = "lecture"
     if not hits:
         raise Abstain("nothing_retrieved")
-    return {"hits": [h.n for h in hits]}
+    c.state["concept"], c.state["anchor_kind"] = anchor, kind
+    return {"hits": [h.n for h in hits], "anchor": anchor, "anchor_kind": kind}
 
 
 @tool("generate_quiz", "One model call: one multiple-choice question from the retrieved segments only", kind="llm")
@@ -618,6 +683,9 @@ PLANS: dict[str, list[str]] = {
     "web": ["web_search", "generate_web", "persist_web"],
     "quiz": ["retrieve_concept", "generate_quiz", "verify_quiz", "persist_quiz"],
     "flashcards": ["retrieve_concept", "generate_flashcards", "verify_flashcards", "persist_flashcards"],
+    # medical answers grounded per sentence in the student's content and the approved library (orchestration/sourced.py)
+    "answer_sourced": ["retrieve_sourced", "generate_sourced", "verify_sourced", "persist_sourced"],
+    "simplify_sourced": ["load_simplify_refs", "generate_simplify", "verify_simplify", "persist_simplify"],
 }
 
 
@@ -706,6 +774,11 @@ def run_goal(db: Session, provider: AiProvider | None, user: User, goal: str, id
             if lecture and goal == "study_pack":
                 lecture.status = "needs_ai" if e.code == "ai_not_connected" else "failed"
                 lecture.error = e.code
+                if e.code == "lecture_too_long":
+                    # The content was refused for size, so it is not kept and not charged: the same rule a duplicate
+                    # upload follows. Without this the student paid quota for a lecture they never got.
+                    lecture.transcript, lecture.md_bytes = "", 0
+                    lecture.pack, lecture.pack_bytes = None, 0
             return _finish(db, run, "failed", e.code)
         db.commit()
     return _finish(db, run, "done")
@@ -730,12 +803,18 @@ def _finish_abstain(db: Session, run: AgentRun, user: User, lecture: Lecture | N
         from ..models import LedgerEntry
         for e in db.scalars(select(LedgerEntry).where(LedgerEntry.run_id == run.id, LedgerEntry.kind == "question")):
             e.status = "released"  # an abstained quiz is not charged to the student's question count
-    if run.goal in ("answer", "web") and lecture:
+    if run.goal in ("answer", "web", "answer_sourced") and lecture:
         # The model may have been called and its reservation settled; an abstained answer is not charged
         # to the student's trial question count.
         from ..models import LedgerEntry
         for e in db.scalars(select(LedgerEntry).where(LedgerEntry.run_id == run.id, LedgerEntry.kind == "question")):
             e.status = "released"
+        from ..knowledge.grounding import NO_SUPPORT_TEXT
+        text = WEB_ABSTAIN if run.goal == "web" else (NO_SUPPORT_TEXT if run.goal == "answer_sourced" else ABSTAIN_TEXT)
         db.add(ChatMessage(lecture_id=lecture.id, user_id=user.id, role="user", content=state.get("question", "")))
-        db.add(ChatMessage(lecture_id=lecture.id, user_id=user.id, role="assistant", content=WEB_ABSTAIN if run.goal == "web" else ABSTAIN_TEXT, abstained=True, source="web" if run.goal == "web" else "lecture"))
+        db.add(ChatMessage(lecture_id=lecture.id, user_id=user.id, role="assistant", content=text, abstained=True, source="web" if run.goal == "web" else "lecture"))
     return _finish(db, run, "abstained", a.reason)
+
+
+from . import sourced  # noqa: E402,F401  (registers the medical-knowledge tools used by the answer_sourced plan)
+from . import simplify_more  # noqa: E402,F401  (registers the «بسّطها أكتر» tools used by the simplify_sourced plan)

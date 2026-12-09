@@ -39,23 +39,28 @@ class SignupInput:
 
 def signup(db: Session, i: SignupInput) -> User:
     name = i.name.strip()
+    # Every field problem is collected and reported together, so the form can show them all in one go instead of making
+    # the student fix one thing, resubmit, and discover the next.
+    errors: list[str] = []
     if not 2 <= len(name) <= 80:
-        raise SignupError("الاسم مطلوب")
+        errors.append("الاسم مطلوب")
     phone = normalize_phone(i.phone)
     if not phone:
-        raise SignupError("رقم التليفون مش صحيح (موبايل مصري)")
+        errors.append("رقم التليفون مش صحيح (موبايل مصري)")
     if (p := password_problem(i.password, phone)):
-        raise SignupError(p)
+        errors.append(p)
     f = FACULTIES.get(i.faculty_id)
     if not f:
-        raise SignupError("اختار الكلية")
+        errors.append("اختار الكلية")
     other = (i.faculty_other or "").strip()[:80] or None
-    if f.free_text_name and not other:
-        raise SignupError("اكتب اسم الكلية")
+    if f and f.free_text_name and not other:
+        errors.append("اكتب اسم الكلية")
     if i.level not in LEVELS:
-        raise SignupError("اختار الفرقة")
+        errors.append("اختار الفرقة")
     if i.stage not in STAGES:
-        raise SignupError("اختار المرحلة")
+        errors.append("اختار المرحلة")
+    if errors:
+        raise SignupError("\n".join(errors))
     # Hash before the duplicate check so a duplicate and a new number cost the same work: the signup answer
     # must not differ in status, body or timing, otherwise the endpoint is still an "is this number
     # registered?" oracle.

@@ -14,6 +14,36 @@ def _trust(monkeypatch, on: bool) -> None:
     monkeypatch.setattr(config.get_settings(), "trust_proxy", on)
 
 
+def _secret(monkeypatch, value: str) -> None:
+    from app.core import config
+    monkeypatch.setattr(config.get_settings(), "proxy_secret", value)
+
+
+def test_bridge_header_with_the_secret_is_the_client(monkeypatch):
+    """Render's own proxy is the socket peer, so the peer is never a Cloudflare address: the bridge proves itself
+    with the shared secret instead, and the address it names is the student."""
+    _trust(monkeypatch, True)
+    _secret(monkeypatch, "s3cret")
+    assert client_ip(req({"X-Nibras-Client-IP": "41.33.10.7", "X-Nibras-Proxy-Secret": "s3cret",
+                          "X-Forwarded-For": "41.33.10.7, 172.70.1.1"}, peer="10.9.9.9")) == "41.33.10.7"
+
+
+def test_bridge_header_without_the_secret_is_ignored(monkeypatch):
+    """A direct hit on Render with a forged bridge header must not choose its own rate-limit key."""
+    _trust(monkeypatch, True)
+    _secret(monkeypatch, "s3cret")
+    assert client_ip(req({"X-Nibras-Client-IP": "1.2.3.4"}, peer="41.33.10.7")) == "41.33.10.7"
+    assert client_ip(req({"X-Nibras-Client-IP": "1.2.3.4", "X-Nibras-Proxy-Secret": "wrong"},
+                         peer="41.33.10.7")) == "41.33.10.7"
+
+
+def test_bridge_header_ignored_when_no_secret_is_configured(monkeypatch):
+    _trust(monkeypatch, True)
+    _secret(monkeypatch, "")
+    assert client_ip(req({"X-Nibras-Client-IP": "1.2.3.4", "X-Nibras-Proxy-Secret": ""},
+                         peer="41.33.10.7")) == "41.33.10.7"
+
+
 def test_cf_connecting_ip_wins_when_trusted(monkeypatch):
     _trust(monkeypatch, True)
     assert client_ip(req({"CF-Connecting-IP": "41.33.10.5", "X-Forwarded-For": "172.70.1.1, 10.0.0.1"})) == "41.33.10.5"

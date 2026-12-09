@@ -80,3 +80,11 @@ def test_trial_question_cap_counts_only_live_entries(db):
     assert budget.reserve(db, u, "question", 1, 0.001, "q2").reason == "question_cap"
     budget.release(db, a.id)
     assert budget.reserve(db, u, "question", 1, 0.001, "q3").ok
+
+
+def test_trial_questions_left_is_none_when_trial_cap_is_open(db):
+    u = make_user(db)
+    set_setting(db, "trial_chat_questions", "0"); db.commit()
+    assert budget.usage_today(db, u)["trial_questions_left"] is None
+    set_setting(db, "trial_chat_questions", "5"); db.commit()
+    assert budget.usage_today(db, u)["trial_questions_left"] == 5

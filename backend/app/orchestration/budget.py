@@ -26,8 +26,16 @@ REASON_AR = {
     "daily_tokens": "وصلت لحد الاستهلاك اليومي المسموح. جرب بكرة.",
     "daily_global_requests": "الحد اليومي لطلبات الذكاء الاصطناعي في المنصة خلص. جرب بكرة.",
     "daily_user": "وصلت للحد اليومي بتاعك. جرب بكرة.",
+    "hourly_requests": "وصلت حد الاستخدام دلوقتي، جرّب بعد شوية.",
     "daily_calls": "وصلت للحد اليومي الكلي لاستخدام الذكاء الاصطناعي. جرب بكرة.",
 }
+
+
+# Reasons that mean "too much, too fast" rather than "your request is wrong": the API answers them with 429.
+CAP_CODES = frozenset({
+    "hourly_requests", "daily_requests", "daily_tokens", "daily_user",
+    "daily_global", "daily_global_requests", "question_cap", "recording_cap", "per_recording_cap",
+})
 
 
 @dataclass
@@ -85,7 +93,7 @@ def day_start(now: datetime) -> datetime:
 
 
 def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, idem_key: str,
-            run_id: int | None = None, now: datetime | None = None) -> Reservation:
+            run_id: int | None = None, now: datetime | None = None, source: str = "user") -> Reservation:
     now = now or datetime.now(timezone.utc)
     db.execute(text("SELECT pg_advisory_xact_lock(7001)"))
     dup = db.scalar(select(LedgerEntry).where(LedgerEntry.idem_key == idem_key))
@@ -144,8 +152,17 @@ def reserve(db: Session, user: User, kind: str, units: float, est_cost: float, i
         u_cap = get_num(db, "user_daily_budget_usd")   # 0 = no cap
         if u_cap and mine + est_cost > u_cap:
             return Reservation(False, reason="daily_user")
+        hour_cap = int(get_num(db, "ai_hourly_requests_per_student"))   # 0 = no cap
+        if hour_cap:
+            # Only calls the student actually asked for. Processing their lecture is our work, not their usage:
+            # it must not eat the hourly allowance they then need for questions.
+            used_h = db.scalar(select(func.count()).select_from(LedgerEntry).where(
+                LedgerEntry.user_id == user.id, LedgerEntry.created_at >= now - timedelta(hours=1), live,
+                LedgerEntry.cache_hit.is_(False), LedgerEntry.source == "user")) or 0
+            if used_h + 1 > hour_cap:
+                return Reservation(False, reason="hourly_requests")
     entry = LedgerEntry(user_id=user.id, run_id=run_id, kind=kind, units=units, cost_usd=est_cost,
-                        idem_key=idem_key, status="reserved", created_at=now)
+                        idem_key=idem_key, status="reserved", created_at=now, source=source)
     db.add(entry)
     db.flush()
     return Reservation(True, entry.id)
@@ -188,7 +205,8 @@ def usage_today(db: Session, user: User, now: datetime | None = None) -> dict:
     trial_left = None
     if access.state == "trial":
         q = db.scalar(select(func.count()).select_from(LedgerEntry).where(LedgerEntry.user_id == user.id, LedgerEntry.kind == "question", live)) or 0
-        trial_left = max(0, int(get_num(db, "trial_chat_questions")) - q)
+        cap = int(get_num(db, "trial_chat_questions"))   # 0 = no cap: nothing to count down, so do not show a zero
+        trial_left = max(0, cap - q) if cap else None
     reset = next_day_start(now)
     return {"requests_used": used_req, "requests_limit": max_req or None, "tokens_used": int(used_tok), "tokens_limit": max_tok or None,
             "blocked": bool(lim.get("blocked")) and access.state != "admin", "trial_questions_left": trial_left, "answers_from_cache_today": free,

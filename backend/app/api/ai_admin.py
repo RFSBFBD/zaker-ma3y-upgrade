@@ -1,4 +1,5 @@
 from __future__ import annotations
+import json
 from datetime import datetime, timezone
 from typing import Literal
 from urllib.parse import urlparse
@@ -9,7 +10,9 @@ from sqlalchemy import Integer, select, update
 from sqlalchemy.orm import Session
 
 from ..core import secrets
+from ..core.settings_store import get_setting, set_setting
 from ..models import AiProviderRow, AiRoute, AuditLog, User
+from ..orchestration import tiers
 from .deps import admin_user, get_db
 
 router = APIRouter(prefix="/api/admin/ai")
@@ -18,13 +21,14 @@ TASKS = ("summary", "explain", "qa", "quiz", "flashcards", "concept_map", "video
 
 class ProviderBody(BaseModel):
     name: str = Field(min_length=2, max_length=60)
-    kind: Literal["gemini", "cloudflare", "openai_compat"]
+    kind: Literal["gemini", "cloudflare", "openai_compat", "openrouter", "anthropic", "self_hosted"]
     base_url: str = Field(default="", max_length=200)
     model: str = Field(default="", max_length=100)
     account_id: str = Field(default="", max_length=80)
     api_key: str = Field(default="", max_length=400)       # write-only: empty on edit keeps the stored key
     enabled: bool = True
     priority: int = Field(default=100, ge=1, le=1000)      # among fallbacks: lower is tried first
+    weight: int = Field(default=100, ge=1, le=1000)        # keys at the same priority split the traffic by this weight
     daily_requests: int = Field(default=0, ge=0, le=10000000)   # the provider's own daily limit as the admin knows it (0 = unknown): drives the early warning
     daily_tokens: int = Field(default=0, ge=0, le=10000000000)
 
@@ -40,7 +44,7 @@ class RouteBody(BaseModel):
 
 def _view(p: AiProviderRow) -> dict:
     return {"id": p.id, "name": p.name, "kind": p.kind, "base_url": p.base_url, "model": p.model, "account_id": p.account_id,
-            "enabled": p.enabled, "role": p.role, "priority": p.priority, "daily_requests": p.daily_requests, "daily_tokens": p.daily_tokens,
+            "enabled": p.enabled, "role": p.role, "priority": p.priority, "weight": p.weight, "daily_requests": p.daily_requests, "daily_tokens": p.daily_tokens,
             "key": ("••••" + p.key_last4) if p.key_enc else ""}   # the key itself is never returned
 
 
@@ -48,13 +52,22 @@ def _audit(db: Session, admin: User, action: str, detail: dict) -> None:
     db.add(AuditLog(actor_id=admin.id, action=action, detail=detail))   # details never contain the key
 
 
-def _check_url(u: str) -> None:
-    if u and (urlparse(u).scheme != "https" or not urlparse(u).hostname):
+def _check_url(u: str, kind: str = "") -> None:
+    """A public endpoint must be https and must not resolve into a private network (that guard stops a provider row from
+    being pointed at an internal service). The self-hosted kind exists precisely to call a model on our own network, so it
+    is exempt from both rules and only needs a real http(s) URL."""
+    if not u:
+        return
+    if kind == "self_hosted":
+        uu = urlparse(u)
+        if uu.scheme not in ("http", "https") or not uu.hostname or uu.username or uu.password:
+            raise HTTPException(422, "base_url_invalid")
+        return
+    if urlparse(u).scheme != "https" or not urlparse(u).hostname:
         raise HTTPException(422, "base_url_must_be_https")
-    if u:
-        from ..core.netguard import is_private_host
-        if is_private_host(urlparse(u).hostname or ""):
-            raise HTTPException(422, "base_url_private_host")
+    from ..core.netguard import is_private_host
+    if is_private_host(urlparse(u).hostname or ""):
+        raise HTTPException(422, "base_url_private_host")
 
 
 def _get(db: Session, pid: int) -> AiProviderRow:
@@ -75,15 +88,76 @@ def providers(db: Session = Depends(get_db), admin: User = Depends(admin_user)) 
     return {"providers": [_view(p) for p in rows], "routes": {t: routes.get(t, {"provider_id": None, "model": ""}) for t in TASKS}, "can_store_keys": can_store}
 
 
+def _enabled(db: Session) -> list[AiProviderRow]:
+    """Every provider the admin switched on, whatever its role: the preset routes tasks to them, and a task route is what
+    makes a provider active, so the admin does not have to set a role as well as a route."""
+    return list(db.scalars(select(AiProviderRow).where(AiProviderRow.enabled.is_(True))
+                           .order_by(AiProviderRow.priority, AiProviderRow.id)))
+
+
+def _preset_view(db: Session) -> dict:
+    rows = _enabled(db)
+    want = tiers.recommended(rows)
+    by_id = {r.id: r for r in rows}
+    cur = {r.task: r.provider_id for r in db.scalars(select(AiRoute))}
+    def cell(pid: int | None) -> dict:
+        r = by_id.get(pid) if pid else None
+        return {"provider_id": pid, "name": r.name if r else None, "tier": tiers.tier_of(r) if r else None}
+    return {"recommended": {t: cell(want[t]) for t in TASKS}, "current": {t: cell(cur.get(t)) for t in TASKS},
+            "auto": get_setting(db, "ai_preset_auto") == "1", "providers": len(rows)}
+
+
+def _write_preset(db: Session, admin: User, want: dict[str, int | None], auto: bool) -> None:
+    for task in TASKS:
+        r = db.get(AiRoute, task) or AiRoute(task=task)
+        r.provider_id, r.model = want.get(task), ""
+        db.add(r)
+    set_setting(db, "ai_preset_state", json.dumps({t: want.get(t) for t in TASKS}))
+    _audit(db, admin, "ai_preset_applied", {"auto": auto, "routes": {t: want.get(t) for t in TASKS}})
+
+
+def _auto_preset(db: Session, admin: User) -> None:
+    """Apply the split as soon as a second key makes it possible, and never overwrite a route the admin set by hand.
+    With one key every task already points at it, so the moment a paid or local provider appears is exactly the moment
+    cheap work can move to the free tier."""
+    if get_setting(db, "ai_preset_auto") != "1":
+        return
+    rows = _enabled(db)
+    if len({tiers.tier_of(r) for r in rows}) < 2:
+        return   # one tier only: nothing to split, and pinning routes would freeze the admin's own ordering
+    cur = {r.task: r.provider_id for r in db.scalars(select(AiRoute))}
+    state = json.loads(get_setting(db, "ai_preset_state") or "{}")
+    if state:
+        if any(cur.get(t) != state.get(t) for t in TASKS):
+            return   # the admin changed a route by hand: leave the routing alone
+    elif any(cur.get(t) for t in TASKS):
+        return       # routes exist that this preset never wrote
+    _write_preset(db, admin, tiers.recommended(rows), True)
+
+
+@router.get("/preset")
+def preset_preview(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    return _preset_view(db)
+
+
+@router.post("/preset")
+def preset_apply(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    rows = _enabled(db)
+    if not rows:
+        raise HTTPException(422, "no_provider")
+    _write_preset(db, admin, tiers.recommended(rows), False)
+    return _preset_view(db)
+
+
 @router.post("/providers", status_code=201)
 def add(body: ProviderBody, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
-    _check_url(body.base_url)
-    if body.kind == "openai_compat" and not body.base_url:
+    _check_url(body.base_url, body.kind)
+    if body.kind in ("openai_compat", "self_hosted") and not body.base_url:
         raise HTTPException(422, "base_url_required")
     if db.scalar(select(AiProviderRow.id).where(AiProviderRow.name == body.name)):
         raise HTTPException(409, "name_taken")
     p = AiProviderRow(name=body.name, kind=body.kind, base_url=body.base_url, model=body.model, account_id=body.account_id, enabled=body.enabled,
-                      priority=body.priority, daily_requests=body.daily_requests, daily_tokens=body.daily_tokens)
+                      priority=body.priority, weight=body.weight, daily_requests=body.daily_requests, daily_tokens=body.daily_tokens)
     if body.api_key:
         try:
             p.key_enc, p.key_last4, p.key_set_at = secrets.encrypt(body.api_key), body.api_key[-4:], datetime.now(timezone.utc)
@@ -91,12 +165,13 @@ def add(body: ProviderBody, db: Session = Depends(get_db), admin: User = Depends
             raise HTTPException(503, "secret_key_not_configured")
     db.add(p); db.flush()
     _audit(db, admin, "ai_provider_added", {"id": p.id, "name": p.name, "kind": p.kind, "key_set": bool(p.key_enc)})
+    _auto_preset(db, admin)
     return _view(p)
 
 
 @router.put("/providers/{pid}")
 def edit(pid: int, body: ProviderBody, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
-    p = _get(db, pid); _check_url(body.base_url)
+    p = _get(db, pid); _check_url(body.base_url, body.kind)
     other = db.scalar(select(AiProviderRow.id).where(AiProviderRow.name == body.name, AiProviderRow.id != pid))
     if other:
         raise HTTPException(409, "name_taken")
@@ -107,12 +182,13 @@ def edit(pid: int, body: ProviderBody, db: Session = Depends(get_db), admin: Use
         except secrets.SecretsUnavailable:
             raise HTTPException(503, "secret_key_not_configured")
     p.name, p.kind, p.base_url, p.model, p.account_id, p.enabled = body.name, body.kind, body.base_url, body.model, body.account_id, body.enabled
-    p.priority, p.daily_requests, p.daily_tokens = body.priority, body.daily_requests, body.daily_tokens
+    p.priority, p.weight, p.daily_requests, p.daily_tokens = body.priority, body.weight, body.daily_requests, body.daily_tokens
     if rotated:
         p.cooldown_until = None   # a new key: try it again right away
     if not p.enabled and p.role != "none":
         p.role = "none"
     _audit(db, admin, "ai_provider_edited", {"id": p.id, "key_rotated": rotated})
+    _auto_preset(db, admin)
     return _view(p)
 
 
@@ -121,6 +197,8 @@ def delete(pid: int, db: Session = Depends(get_db), admin: User = Depends(admin_
     p = _get(db, pid)
     _audit(db, admin, "ai_provider_deleted", {"id": p.id, "name": p.name})
     db.delete(p)
+    db.flush()
+    _auto_preset(db, admin)
 
 
 @router.put("/providers/{pid}/role")
@@ -132,6 +210,7 @@ def set_role(pid: int, body: RoleBody, db: Session = Depends(get_db), admin: Use
         db.execute(update(AiProviderRow).where(AiProviderRow.role == "primary", AiProviderRow.id != pid).values(role="none"))   # one primary; any number of fallbacks, tried by priority
     p.role = body.role
     _audit(db, admin, "ai_provider_role", {"id": p.id, "role": body.role})
+    _auto_preset(db, admin)
     return _view(p)
 
 
@@ -196,7 +275,7 @@ def usage(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> d
     errs = db.execute(select(C.error, func.count()).where(C.created_at >= month, C.ok.is_(False)).group_by(C.error).order_by(func.count().desc()).limit(10)).all()
     recent = db.execute(select(C.created_at, C.task, C.provider, C.model, C.ms, C.error).where(C.ok.is_(False)).order_by(C.id.desc()).limit(20)).all()
     latency = [{"provider": r[0], "calls": r[1], "avg_ms": int(r[2]), "ok": int(r[3] or 0)} for r in calls]
-    from ..core.settings_store import get_num
+    from ..core.settings_store import get_num, get_setting
     alerts = []
     if get_num(db, "daily_global_budget_usd") and tot(day)["cost_usd"] >= 0.8 * get_num(db, "daily_global_budget_usd"):
         alerts.append({"code": "daily_budget_80", "cost_usd": tot(day)["cost_usd"], "budget_usd": get_num(db, "daily_global_budget_usd")})
@@ -216,6 +295,26 @@ def usage(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> d
                           "cooldown_until": pr.cooldown_until.isoformat() if cooling and pr.cooldown_until else None, "status": status})
         if pr.enabled and pr.role != "none" and status != "ok":
             alerts.append({"code": "provider_" + status, "provider": pr.name, "percent_used": worst})
+    hour_cap = int(get_num(db, "ai_hourly_requests_per_student"))
+    share = get_num(db, "ai_alert_share_pct")
+    burst = int(get_num(db, "ai_alert_burst_per_min"))
+    if hour_cap or burst:
+        live_rows = (L.status != "released", L.cache_hit.is_(False))
+        by_student = db.execute(select(L.user_id, func.count()).where(
+            L.created_at >= now - timedelta(hours=1), *live_rows).group_by(L.user_id)).all()
+        for uid, n in by_student:
+            if hour_cap and share and n >= hour_cap * share / 100:
+                u = db.get(User, uid)
+                alerts.append({"code": "student_hourly_at_cap" if n >= hour_cap else "student_hourly_near_cap",
+                               "user_id": uid, "student": (u.name if u else ""), "requests_last_hour": n, "cap": hour_cap})
+        if burst:
+            per_min = db.execute(select(L.user_id, func.count()).where(
+                L.created_at >= now - timedelta(minutes=1), *live_rows).group_by(L.user_id)).all()
+            for uid, n in per_min:
+                if n >= burst:
+                    u = db.get(User, uid)
+                    alerts.append({"code": "student_burst", "user_id": uid, "student": (u.name if u else ""),
+                                   "requests_last_minute": n, "limit_per_minute": burst})
     live = [p for p in prov_rows if p["enabled"] and p["role"] != "none"]
     if live and all(p["status"] in ("out", "cooling_down") for p in live):
         alerts.append({"code": "all_providers_exhausted"})
@@ -227,6 +326,7 @@ def usage(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> d
             alerts.append({"code": "rotate_key", "provider": pr.name, "age_days": age})
     return {"alerts": alerts, "providers": prov_rows, "latency": latency, "errors": [{"error": e, "count": n} for e, n in errs],
             "recent_errors": [{"at": r[0].isoformat(), "task": r[1], "provider": r[2], "model": r[3], "ms": r[4], "error": r[5]} for r in recent],
+            "ai_enabled": get_setting(db, "ai_enabled"), "hourly_cap": hour_cap,
             "today": tot(day), "month": tot(month), "by_service": group(L.kind), "by_model": group(L.model), "by_student": [{**r, "name": (db.get(User, r["key"]).name if r["key"] and db.get(User, r["key"]) else "")} for r in group(L.user_id)]}
 
 
@@ -245,3 +345,18 @@ def student_limits(uid: int, body: LimitsBody, db: Session = Depends(get_db), ad
     u.ai_limits = {k: v for k, v in {"requests": body.requests or None, "tokens": body.tokens or None, "blocked": body.blocked or None}.items() if v} or None
     _audit(db, admin, "ai_student_limits", {"user_id": uid, "limits": u.ai_limits})
     return {"user_id": uid, "limits": u.ai_limits}
+
+
+class EmergencyBody(BaseModel):
+    off: bool = True
+    reason: str = Field(default="", max_length=200)
+
+
+@router.post("/emergency")
+def emergency(body: EmergencyBody, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    """Emergency stop (or restart) for all AI work. Only the on/off switch moves: providers, keys, limits and routes stay as they are."""
+    from ..core.settings_store import get_setting, set_setting
+    set_setting(db, "ai_enabled", "0" if body.off else "1")
+    _audit(db, admin, "ai_emergency", {"off": body.off, "reason": body.reason})
+    db.commit()
+    return {"ai_enabled": get_setting(db, "ai_enabled")}

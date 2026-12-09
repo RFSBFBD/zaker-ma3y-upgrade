@@ -1,11 +1,17 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-palette="rose">
 <head>
   <meta charset="utf-8">
-  <title>نبراس | مذاكرة طب بذكاء</title>
+  <title>ذاكر معي | مذاكرة طب بذكاء</title>
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#10202f">
+  <meta name="theme-color" content="#FBF3EC">
+  <!-- Cairo ships with this build (src/fonts.css): the CSP is default-src 'self', so a Google Fonts
+       link is blocked and the page falls back to the system font. Preload the two weights painted first. -->
+  <link rel="preload" href="/fonts/cairo-arabic-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/cairo-arabic-700.woff2" as="font" type="font/woff2" crossorigin>
+  <!-- Set theme/language before the first paint. A separate file because the CSP allows no inline script. -->
+  <script src="/theme-init.js"></script>
 </head>
 <body>
   <app-root></app-root>

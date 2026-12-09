@@ -11,7 +11,16 @@ const HOP_BY_HOP = new Set([
 ]);
 
 export const onRequest = async (context) => {
-  const origin = (context.env.API_ORIGIN || '').replace(/\/+$/, '');
+  // Preview builds of a branch (<branch>.nebras-9d6.pages.dev) deploy this same bridge, but the project's
+  // API_ORIGIN variable is set for the production environment only, so every preview answered 500 and nobody
+  // could sign in there. Previews fall back to the production API; the main site never does, and an explicit
+  // API_ORIGIN still wins everywhere.
+  const PREVIEW_FALLBACK_ORIGIN = 'https://nibras-api-thpw.onrender.com';
+  const host = new URL(context.request.url).hostname;
+  // Only this project's own branch previews (<branch>.nebras-9d6.pages.dev), never any other *.pages.dev site
+  // and never the main site itself.
+  const isPreview = host.endsWith('.nebras-9d6.pages.dev') && host !== 'nebras-9d6.pages.dev';
+  const origin = (context.env.API_ORIGIN || (isPreview ? PREVIEW_FALLBACK_ORIGIN : '')).replace(/\/+$/, '');
   if (!origin) {
     return new Response(
       JSON.stringify({ detail: { code: 'api_origin_missing', message: 'API_ORIGIN is not set for this Pages project.' } }),
@@ -29,17 +38,16 @@ export const onRequest = async (context) => {
   // their own rate-limit key and get unlimited login attempts.
   const clientIp = context.request.headers.get('cf-connecting-ip') || '';
   headers.delete('x-forwarded-for');
-  if (clientIp) headers.set('x-forwarded-for', clientIp);
-  // The identity headers below are ours alone: anything the browser sent under those names is dropped.
-  headers.delete('x-client-ip');
-  headers.delete('x-proxy-secret');
-  // Cloudflare rewrites cf-connecting-ip on the way out (it becomes this worker's egress address), so the
-  // student's address travels in our own header, authenticated by a secret only this bridge and the API know.
-  // Without PROXY_SECRET the bridge sends neither, and the API keeps its previous behaviour.
-  const proxySecret = context.env.PROXY_SECRET || '';
-  if (clientIp && proxySecret) {
-    headers.set('x-client-ip', clientIp);
-    headers.set('x-proxy-secret', proxySecret);
+  // A Worker subrequest leaves Cloudflare's own address as the last X-Forwarded-For hop, so the API cannot read
+  // the student's address from it and every student shared one rate-limit bucket. This header is set here and
+  // only here (any client-supplied value is dropped), and the API prefers it when the peer is a known proxy.
+  headers.delete('x-nibras-client-ip');
+  headers.delete('x-nibras-proxy-secret');
+  if (clientIp) {
+    headers.set('x-forwarded-for', clientIp);
+    headers.set('x-nibras-client-ip', clientIp);
+    // Proof for the API that this header came from the bridge and not from the caller.
+    if (context.env.PROXY_SECRET) headers.set('x-nibras-proxy-secret', context.env.PROXY_SECRET);
   }
 
   const method = context.request.method;

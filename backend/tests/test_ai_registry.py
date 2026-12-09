@@ -1,11 +1,21 @@
 from __future__ import annotations
 import httpx
+import pytest
 
 from app.orchestration import registry
 from app.core import secrets
+from app.core.settings_store import set_setting
 from app.models import AiProviderRow, AiRoute
 from conftest import make_user
 from test_library import login
+
+
+@pytest.fixture(autouse=True)
+def _no_auto_preset(db):
+    """These tests exercise the resolution chain itself. The admin's recommended split would pin task routes and hide
+    the chain behind a single provider, so it is switched off here (it has its own tests in test_ai_preset.py)."""
+    set_setting(db, "ai_preset_auto", "0")
+    db.commit()
 
 KEY_A, KEY_B = "key-A-1111", "key-B-2222"
 

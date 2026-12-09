@@ -1,0 +1,52 @@
+name: keepalive-worker
+# Deploys the Cloudflare Worker that keeps the Render service warm (see infra/keepalive-worker/README.md).
+# Token: prefers CLOUDFLARE_WORKERS_TOKEN (a token with Workers Scripts: Edit). The Pages token (CLOUDFLARE_API_TOKEN)
+# is Pages-scoped only: deploying a Worker with it fails with "No access to the specified resource", so a dedicated
+# token is used when it exists and the Pages token is only a fallback.
+on:
+  push:
+    branches: [main, deploy/render-cloudflare]
+    paths:
+      - "infra/keepalive-worker/**"
+      - ".github/workflows/keepalive-worker.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: keepalive-worker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Without a Workers-scoped token there is nothing to deploy with: say so once and stop green instead of
+      # failing the workflow on every push that touches this folder.
+      - id: gate
+        name: Do we have a Workers token?
+        env:
+          T: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
+        run: |
+          if [ -n "$T" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=keepalive::CLOUDFLARE_WORKERS_TOKEN is not set, so the worker was not deployed. Add a Cloudflare token with Account > Workers Scripts > Edit as that secret."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+      - uses: cloudflare/wrangler-action@v3
+        if: steps.gate.outputs.run == 'true'
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: infra/keepalive-worker
+          command: deploy
+      - name: Store the internal key as a Worker secret
+        if: steps.gate.outputs.run == 'true'
+        working-directory: infra/keepalive-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NIBRAS_INTERNAL_KEY: ${{ secrets.NIBRAS_INTERNAL_KEY }}
+        run: printf '%s' "$NIBRAS_INTERNAL_KEY" | npx wrangler secret put NIBRAS_INTERNAL_KEY --name nibras-keepalive

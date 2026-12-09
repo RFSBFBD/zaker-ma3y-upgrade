@@ -9,10 +9,8 @@ class Settings(BaseSettings):
     secure_cookies: bool = False
     # True only when the API is reachable ONLY through the bundled nginx (which overwrites X-Forwarded-For with the real peer).
     trust_proxy: bool = False
-    # Shared secret that authenticates the Pages bridge. When set, the bridge's x-client-ip header is the
-    # client address: Cloudflare rewrites cf-connecting-ip at Render's edge with the worker's own egress
-    # address, so that header cannot identify a student on its own. Unset = the previous behaviour, unchanged.
-    proxy_secret: str | None = None
+    # Shared secret the Pages bridge sends with the real client IP. Empty => the bridge header is ignored.
+    proxy_secret: str = ""
     # Forwarded client-IP headers are read only when the socket peer is one of these networks. Without that
     # check, anyone who reaches the API directly (the Render URL is public) could send their own
     # CF-Connecting-IP and choose their own rate-limit key, which is the same as having no IP limit.
@@ -52,9 +50,24 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "max_llm_calls_per_run": "3",
     "max_steps_per_run": "12",
     "ai_enabled": "1",
+    "ai_preset_auto": "1",        # apply the recommended split by itself as soon as a second provider exists
+    "ai_preset_state": "",        # the routes the preset last wrote (JSON); empty = never applied
+    "ai_router_enabled": "1",     # 1 = the router picks the key (lane + difficulty + health); 0 = the plain priority chain
+    "ai_router_race_ms": "4000",  # a student's answer: if the leading key is silent this long, a second key starts the same call in parallel (0 = never race)
+    "ai_router_retry_transient": "1",   # a dropped connection or a 5xx is retried once on the same key before moving on
+    "ai_router_max_parallel": "4",      # independent work (the parts of one lecture) runs at most this many at a time
+    "ai_router_light_chars": "2500",    # a prompt up to this size is light work: the free/local tier leads
+    "ai_router_heavy_chars": "12000",   # a prompt from this size is heavy work: the paid tier leads
+    # OpenRouter: one key from the environment (OPENROUTER_API_KEY) and many vendors behind it. The list below is the
+    # model order, and the first model that can serve the request wins. Changing the model is this setting, not a deploy.
+    "ai_openrouter_enabled": "1",
+    "ai_openrouter_models": "openai/gpt-oss-120b,google/gemini-2.5-flash-lite,deepseek/deepseek-v4-flash",
     "ai_daily_requests_global": "0",          # 0 = off. Hard stop for ALL students once the platform made this many model calls today (free-tier request caps)
     "ai_daily_requests_per_student": "0",
-    "ai_daily_calls_per_student": "40",        # ONE cap on every model call of the Cairo day, all kinds together. 0 = off; the admin can change it
+    "ai_hourly_requests_per_student": "60",   # 0 = off. Per-account abuse cap: model calls in any rolling hour
+    "ai_alert_share_pct": "80",                # alert the admin once an account reaches this share of the hourly cap
+    "ai_alert_burst_per_min": "20",            # alert the admin when one account makes this many calls in a single minute
+    "ai_daily_calls_per_student": "40",        # ONE cap on every model call of the Cairo day, all kinds together. 0 = off
     "ai_daily_tokens_per_student": "0",
     "ai_off_summary": "0",
     "ai_off_explain": "0",
@@ -66,7 +79,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "ai_off_admin": "0",
     "max_upload_mb": "200",
     "max_recording_min": "240",  # longest recording accepted (each 10 minutes is one free-tier AI request)
-    "dup_similarity": "0.6",  # near-duplicate block on the extracted text (0.3 to 1.0)
+    "dup_similarity": "0.85",  # when the "looks like another lecture" note appears (0.3 to 1.0); it never blocks
     "default_quota_mb": "50",
     "temp_quota_mb": "400",
     "failed_retention_hours": "24",

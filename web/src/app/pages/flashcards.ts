@@ -42,7 +42,8 @@ import { T } from '../i18n';
     <label for="gl">{{ 'المحاضرة' | t:'Lecture' }}</label>
     <select id="gl" [(ngModel)]="genLecture">@for (l of lectures(); track l.id) { <option [ngValue]="l.id">{{ l.title }}</option> }</select>
     <label for="gc">{{ 'المفهوم' | t:'Concept' }}</label><input id="gc" dir="auto" maxlength="120" [(ngModel)]="genConcept">
-    <button class="btn teal" id="genbtn" style="margin-top:.6rem" [disabled]="busy()" (click)="generate()">{{ 'اعمل بطاقات (لحد 3)' | t:'Generate (up to 3)' }}</button>
+    <button class="btn teal" id="genbtn" style="margin-top:.6rem" [disabled]="busy()" [attr.aria-busy]="busy() ? 'true' : null" (click)="generate()">{{ busy() ? ('بنجهّز البطاقات…' | t:'Preparing the cards…') : ('اعمل بطاقات (لحد 3)' | t:'Generate (up to 3)') }}</button>
+    @if (genErr()) { <p id="generr" role="alert" style="color:var(--bad,#a40)">{{ genErr() }}</p> }
     @if (genMsg()) { <p id="genmsg" role="status">{{ genMsg() }}</p> }
   </section>
   <section class="card" style="margin-top:1rem"><h2>{{ 'كل البطاقات' | t:'All cards' }}</h2>
@@ -55,18 +56,22 @@ export class FlashcardsPage implements OnInit {
   stats = signal<{ total: number; due: number; reviewed_today: number } | null>(null);
   queue = signal<FlashCard[]>([]); all = signal<FlashCard[]>([]); shown = signal(false); err = signal('');
   front = ''; back = ''; genLecture: number | null = null; genConcept = '';
-  lectures = signal<{ id: number; title: string }[]>([]); busy = signal(false); genMsg = signal('');
+  lectures = signal<{ id: number; title: string }[]>([]); busy = signal(false); genMsg = signal(''); genErr = signal('');
   cur() { return this.queue()[0] ?? null; }
   async ngOnInit() {
     await this.load();
     try { const ls = (await this.api.lectures()).filter(l => l.status === 'ready'); this.genLecture = ls[0]?.id ?? null; this.lectures.set(ls); } catch { /* optional section */ }
   }
+  /** The message belongs next to the button that was pressed. It used to land at the top of the page, off screen, so a click with an
+   *  empty concept looked like nothing happened at all. */
   async generate() {
-    this.err.set(''); this.genMsg.set('');
-    if (this.genLecture == null || !this.genConcept.trim()) { this.err.set('اختار محاضرة واكتب المفهوم.'); return; }
+    this.err.set(''); this.genMsg.set(''); this.genErr.set('');
+    const concept = this.genConcept.trim();
+    if (this.genLecture == null) { this.genErr.set('اختار المحاضرة الأول.'); return; }
+    if (!concept) { this.genErr.set('اكتب المفهوم الأول، وبعدين اضغط اعمل بطاقات.'); return; }
     this.busy.set(true);
-    try { const r = await this.api.genCards(this.genLecture, this.genConcept.trim()); this.genMsg.set(r.saved ? `اتضافت ${r.saved} بطاقة.` : 'البطاقات دي موجودة قبل كده.'); await this.load(); }
-    catch (e) { this.err.set(e instanceof ApiError && e.code === 'no_grounded_cards' ? 'مقدرتش أطلع بطاقات مدعومة بنص المحاضرة للمفهوم ده.' : e instanceof ApiError && e.code === 'ai_not_connected' ? 'الذكاء الاصطناعي مش متوصل دلوقتي.' : 'مقدرناش نعمل البطاقات.'); }
+    try { const r = await this.api.genCards(this.genLecture, concept); const tail = r.note ? ' ' + r.note : (r.anchor_kind && r.anchor_kind !== 'concept' && r.anchor ? ` البطاقات على الموضوع «${r.anchor}».` : ''); this.genMsg.set((r.saved ? `اتضافت ${r.saved} بطاقة.` : 'البطاقات دي موجودة قبل كده.') + tail); await this.load(); }
+    catch (e) { this.genErr.set(e instanceof ApiError ? e.message : 'مقدرناش نعمل البطاقات.'); }
     finally { this.busy.set(false); }
   }
   async load() {

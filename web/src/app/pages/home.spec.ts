@@ -130,4 +130,16 @@ describe('HomePage storage warning', () => {
     await c.send(new Blob(['x']), 'a.txt'); f.detectChanges();
     expect(el.querySelector('#dup-note')?.textContent).toContain('اترفع قبل كده');
   });
+  it('«حدّث الحالة» always answers: still waiting, account open, or no connection', async () => {
+    const { f, api } = await mount(ME('locked', '', 'phone_unverified'), []);
+    vi.spyOn(api, 'refresh').mockResolvedValue(undefined as any);
+    await f.componentInstance.recheck();
+    expect(f.componentInstance.vMsg()).toContain('لسه مستني');
+    api.me.set(ME('trial', ''));
+    await f.componentInstance.recheck();
+    expect(f.componentInstance.vMsg()).toContain('الحساب مفتوح');
+    vi.spyOn(api, 'refresh').mockRejectedValue(new Error('offline'));
+    await f.componentInstance.recheck();
+    expect(f.componentInstance.vMsg()).toContain('مفيش اتصال');
+  });
 });

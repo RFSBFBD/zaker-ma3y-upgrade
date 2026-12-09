@@ -1,5 +1,5 @@
 """Note canvas: a list of objects the student places on a 4:3 board (coordinates are fractions 0..1).
-Tools: pen strokes, arrows, rectangles, ellipses, text, frames, comments, and 3D models from the library.
+Tools: pen and highlighter (marker) strokes with a chosen colour, thickness and opacity, arrows, rectangles, ellipses, text, frames, comments, and 3D models from the library.
 Everything is validated and clamped on the server; a 3D object may only point at a published library model the student's faculty can see."""
 from __future__ import annotations
 import re
@@ -34,12 +34,14 @@ class Reply(BaseModel):
 
 class Obj(BaseModel):
     id: str = Field(min_length=1, max_length=24, pattern=r"^[A-Za-z0-9_-]+$")
-    type: Literal["stroke", "arrow", "rect", "ellipse", "text", "frame", "comment", "model3d", "image"]
+    type: Literal["stroke", "marker", "arrow", "rect", "ellipse", "text", "frame", "comment", "model3d", "image"]
     x: float = 0.1
     y: float = 0.1
     w: float = 0.2
     h: float = 0.2
     color: str = "#10202f"
+    width: float = 2.5                       # stroke thickness in board pixels (pen and marker; arrow line)
+    alpha: float = 1.0                       # 0.05..1: the highlighter is a wide, see-through stroke
     text: str = Field("", max_length=300)
     points: list[list[float]] = []
     item_id: int | None = None
@@ -63,7 +65,7 @@ class SceneBody(BaseModel):
 def clean(o: Obj) -> dict:
     d = {"id": o.id, "type": o.type, "x": _c(o.x), "y": _c(o.y), "color": o.color, "z": o.z}
     d["w"], d["h"] = min(1.0 - d["x"], max(0.03, _c(o.w))), min(1.0 - d["y"], max(0.03, _c(o.h)))
-    if o.type in ("stroke", "arrow"):
+    if o.type in ("stroke", "marker", "arrow"):
         if len(o.points) > MAX_POINTS or any(len(p) != 2 for p in o.points):
             raise HTTPException(422, "bad_points")
         d["points"] = [[round(_c(p[0]), 4), round(_c(p[1]), 4)] for p in o.points]
@@ -71,6 +73,8 @@ def clean(o: Obj) -> dict:
             raise HTTPException(422, "bad_points")
         if o.type == "arrow":
             d["points"] = d["points"][:2]
+        d["width"] = round(min(24.0, max(1.0, float(o.width))), 2)
+        d["alpha"] = round(min(1.0, max(0.05, float(o.alpha))), 2)
     if o.type in ("text", "comment", "frame"):
         d["text"] = " ".join(o.text.split())[:300] if o.type != "text" else o.text.strip()[:300]
     if o.type == "comment":

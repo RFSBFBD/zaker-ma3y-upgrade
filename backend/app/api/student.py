@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -9,6 +10,7 @@ from ..core.settings_store import get_num
 from ..lectures import service, storage
 from ..core.errorlog import FRIENDLY, SYSTEM_CODES, log_error
 from ..core import abuse
+from ..orchestration import budget as budget_caps
 from ..models import ChatMessage, Job, Lecture, Subject, Upload, User
 from ..orchestration import budget
 from ..orchestration.agent import run_goal
@@ -17,6 +19,21 @@ from ..orchestration.provider import get_image_provider, get_provider
 from .deps import current_user, get_db
 
 router = APIRouter(prefix="/api")
+
+_COUNTER_PREFIX = re.compile(r"^\d{1,3}\s*[-_]+\s*")
+
+
+def derived_title(filename: str | None) -> str:
+    """The title taken from the file name, without the download counter a browser or a download manager puts in
+    front of it ("17-same-style-5.txt" is the lecture "same-style-5"). Nothing else is invented: a name that is
+    left as it is stays as it is."""
+    name = filename or ""
+    stem = name.rsplit(".", 1)[0] if "." in name else name
+    return _COUNTER_PREFIX.sub("", stem).strip() or "محاضرة"
+
+
+UPLOAD_EXT = {"mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "weba", "webm", "mp4", "m4v", "mov", "mkv",
+              "pdf", "txt", "md", "srt", "vtt", "rtf"}
 
 ERROR_AR = {
     "locked": "الحساب مقفول. كلم الإدارة على واتساب عشان يتفتح.",
@@ -40,6 +57,10 @@ ERROR_AR = {
     "recording_too_long": "التسجيل أطول من الحد المسموح. قسّمه لأجزاء.",
     "daily_calls": "وصلت للحد اليومي الكلي لاستخدام الذكاء الاصطناعي. جرب بكرة.",
     "duplicate_content": "المحتوى ده (أو شبيه جدًا بيه) موجود عندك في محاضرة تانية. ماتخزّنش تاني ومااتحسبش عليك. امسح المحاولة دي.",
+    "similar_content": "المحتوى ده شبه محاضرة تانية عندك. رفعناه عادي، بس خد بالك ممكن يكون نفس المحتوى مرتين.",
+    "upload_lost": "الملف الأصلي مش موجود ومقدرناش نكمّل التحويل. ارفع المحاضرة تاني.",
+    "lecture_needs_more_calls": "المحاضرة طويلة على معالجة واحدة. هنقسّمها أجزاء ونجهّزها كلها.",
+    "lecture_too_long": "المحاضرة أطول من الحد. قسّمها لأجزاء وارفعهم واحد واحد.",
     "provider_error": FRIENDLY,
     "bad_model_output": FRIENDLY,
     "server_busy": FRIENDLY,
@@ -55,13 +76,15 @@ def _run_failed(db: Session, user: User, run) -> None:
     if (run.error or "") in SYSTEM_CODES:
         log_error(db, user.id, "ai", run.error, "agent run failed", getattr(run, "lecture_id", None))
         db.commit()
-    raise HTTPException(422, {"code": run.error, "message": ERROR_AR.get(run.error or "", FRIENDLY)})
+    # A usage cap means "too many requests", not a bad request: 429 with the same body the client already reads.
+    status = 429 if (run.error or "") in budget_caps.CAP_CODES else 422
+    raise HTTPException(status, {"code": run.error, "message": ERROR_AR.get(run.error or "", FRIENDLY)})
 
 
 def lecture_card(db: Session, lec: Lecture) -> dict:
     return {
         "id": lec.id, "title": lec.title, "subject_id": lec.subject_id, "source": lec.source, "status": lec.status,
-        "duration_min": round(lec.duration_min, 1), "error": lec.error, "error_ar": ERROR_AR.get(lec.error or "", None),
+        "duration_min": round(lec.duration_min, 1), "error": lec.error, "error_ar": (ERROR_AR.get(lec.error or "", FRIENDLY) if lec.error else None),
         "bytes": lec.md_bytes + lec.pack_bytes, "created_at": lec.created_at.isoformat(),
     }
 
@@ -108,11 +131,20 @@ def _ask_web(db: Session, user: User, lec: Lecture, q: str, rid: str) -> dict:
         m = ChatMessage(lecture_id=lec.id, user_id=user.id, role="assistant", content=saved.content, source="web", web_sources=saved.web_sources, served_from_cache=True)
         db.add(m); db.commit()
         return {**_web_payload(m), "saved": True}
-    run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "web", f"web:{user.id}:{lec.id}:{rid[:60]}", lec.id, {"question": q})
+    run = run_goal(db, registry.resolve(db, "explain", get_provider, user_id=user.id), user, "web", f"web:{user.id}:{lec.id}:{rid[:60]}", lec.id, {"question": q})
     if run.status == "failed":
         _run_failed(db, user, run)
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id).order_by(ChatMessage.id.desc()).limit(1)).one()
     return _web_payload(last)
+
+
+
+def require_ai(db: Session = Depends(get_db), user: User = Depends(current_user)) -> User:
+    """A locked account keeps its saved content readable but gets no AI work. The student page closes these controls too;
+    this is the check that actually holds when a request is sent straight to the API."""
+    if get_access(db, user).state == "locked":
+        raise HTTPException(403, "account_locked")
+    return user
 
 
 @router.get("/subjects")
@@ -138,10 +170,16 @@ def lectures(db: Session = Depends(get_db), user: User = Depends(current_user)) 
 async def upload(request: Request, subject_id: int = Form(...), title: str = Form(""), accept_loss: bool = Form(False),
                  file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
     abuse.limit_or_429(db, user, "upload", 20, 3600)
+    # A file whose extension is not on the list is refused before anything is stored or recorded: sniffing alone classified
+    # an .exe as "text" (no null bytes in the first 4 KB), so it was accepted and then failed later with a confusing reason.
+    name = (file.filename or "").strip()
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if ext and ext not in UPLOAD_EXT:
+        raise HTTPException(422, {"code": "unsupported_type", "message": ERROR_AR["unsupported_type"]})
     limit = int(get_num(db, "max_upload_mb") * storage.MB)
     sp = await storage.spool_upload(file, limit)        # streamed to disk in 1 MB pieces, never the whole file in RAM
     try:
-        lec, new = service.ingest_spooled(db, user, subject_id, title or (file.filename or "محاضرة").rsplit(".", 1)[0], sp, accept_loss)
+        lec, new = service.ingest_spooled(db, user, subject_id, title or derived_title(file.filename), sp, accept_loss)
     except service.IngestError as e:
         raise HTTPException(422, {"code": e.code, "message": ERROR_AR.get(e.code, e.code)})
     out = {**lecture_card(db, lec), "new": new}
@@ -176,11 +214,18 @@ def lecture(lecture_id: int, db: Session = Depends(get_db), user: User = Depends
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id:
         raise HTTPException(404, "not_found")
+    if service.heal_one(db, lec):   # opening a stuck lecture repairs it now instead of waiting for the cron tick
+        db.refresh(lec)
     from ..models import QaFeedback
     my = {f.message_id: f.rating for f in db.scalars(select(QaFeedback).where(QaFeedback.user_id == user.id))}
-    from ..orchestration.study import segment_transcript, segment_time, keywords
+    from ..orchestration.study import condense_map, segment_transcript, segment_time, keywords
+    # The map is drawn as the student studies it: numbered list items folded into their topic, so the picture and the
+    # progress list show the same units (the stored map keeps every node, nothing is rewritten here).
+    pack = lec.pack
+    if isinstance(pack, dict) and isinstance(pack.get("map"), dict):
+        pack = {**pack, "map": {**pack["map"], "nodes": condense_map(pack["map"].get("nodes") or [], pack["map"].get("root") or "")}}
     segs = [{"n": x.n, "text": x.text, "t": segment_time(x.text)} for x in segment_transcript(lec.transcript or "")]
-    return {**lecture_card(db, lec), "pack": lec.pack, "transcript": lec.transcript, "segments": segs, "keywords": keywords(lec.transcript or ""),
+    return {**lecture_card(db, lec), "pack": pack, "transcript": lec.transcript, "segments": segs, "keywords": keywords(lec.transcript or ""),
             "chat": [{"id": m.id, "role": m.role, "content": m.content, "cites": m.cites or [], "abstained": m.abstained, "source": m.source, "web_sources": m.web_sources or [], "cite_refs": m.cite_refs or [], "cached": bool(m.served_from_cache), "rating": my.get(m.id)}
                      for m in db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lec.id, ChatMessage.thread_id.is_(None) if not lec.active_thread_id else ChatMessage.thread_id == lec.active_thread_id).order_by(ChatMessage.id))]}
 
@@ -199,7 +244,7 @@ def delete(lecture_id: int, db: Session = Depends(get_db), user: User = Depends(
 
 
 @router.post("/lectures/{lecture_id}/ask-external")
-def ask_external(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def ask_external(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     """Opt-in: the student asks for a general-knowledge answer after the lecture could not support one. Always labelled as external,
     never cited, never mixed with lecture answers. Costs one AI question."""
     from ..orchestration.agent import EXTERNAL_LABEL
@@ -211,7 +256,7 @@ def ask_external(lecture_id: int, body: AskBody, db: Session = Depends(get_db), 
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
     before = db.scalar(select(ChatMessage.id).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)) or 0
-    run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "external", f"ext:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q})
+    run = run_goal(db, registry.resolve(db, "explain", get_provider, user_id=user.id), user, "external", f"ext:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q})
     if run.status != "done":
         _run_failed(db, user, run)
     last = db.scalar(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id, ChatMessage.id > before, ChatMessage.role == "assistant").order_by(ChatMessage.id.desc()).limit(1))
@@ -221,7 +266,7 @@ def ask_external(lecture_id: int, body: AskBody, db: Session = Depends(get_db), 
 
 
 @router.post("/lectures/{lecture_id}/ask")
-def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     abuse.limit_or_429(db, user, "ask", 30, 60)
     q = body.question.strip()
     if not 2 <= len(q) <= 600:
@@ -243,7 +288,7 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
         owned = {x.id for x in db.scalars(select(Lecture).where(Lecture.id.in_(extra), Lecture.user_id == user.id, Lecture.status == "ready"))}
         if owned != set(extra):
             raise HTTPException(404, "not_found")
-        run = run_goal(db, registry.resolve(db, "qa", get_provider), user, "answer", f"askm:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id,
+        run = run_goal(db, registry.resolve(db, "qa", get_provider, user_id=user.id), user, "answer", f"askm:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id,
                        {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang), "extra_lectures": extra})
         if run.status == "failed":
             _run_failed(db, user, run)
@@ -266,7 +311,7 @@ def ask(lecture_id: int, body: AskBody, db: Session = Depends(get_db), user: Use
         db.commit()
         return {"id": m.id, "content": m.content, "cites": [], "abstained": False, "intent": intent, "cached": True, "reviewed": True, "source": "library"}
     before = db.scalar(select(func.max(ChatMessage.id)).where(ChatMessage.lecture_id == lecture_id)) or 0
-    run = run_goal(db, registry.resolve(db, "qa", get_provider), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang)})
+    run = run_goal(db, registry.resolve(db, "qa", get_provider, user_id=user.id), user, "answer", f"ask:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": intent, "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
         _run_failed(db, user, run)
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
@@ -291,7 +336,7 @@ def message_feedback(message_id: int, body: FeedbackBody, db: Session = Depends(
     if body.rating not in ("up", "down") or body.reason not in ("", "wrong", "unclear"):
         raise HTTPException(422, "bad_feedback")
     m = db.get(ChatMessage, message_id)
-    if not m or m.user_id != user.id or m.role != "assistant" or m.abstained or m.source not in ("lecture", "web"):
+    if not m or m.user_id != user.id or m.role != "assistant" or m.abstained or m.source not in ("lecture", "web", "kb"):
         raise HTTPException(404, "not_found")
     fb = db.scalar(select(QaFeedback).where(QaFeedback.message_id == m.id, QaFeedback.user_id == user.id))
     if fb:
@@ -340,7 +385,7 @@ class IllustrationBody(BaseModel):
 
 
 @router.post("/lectures/{lecture_id}/illustration")
-def illustration(lecture_id: int, body: IllustrationBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def illustration(lecture_id: int, body: IllustrationBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
@@ -368,7 +413,7 @@ def record_progress(lecture_id: int, body: MasteryBody, db: Session = Depends(ge
     try:
         mastery.record(db, user.id, lec, body.concept, body.correct)
     except ValueError:
-        raise HTTPException(422, "unknown_concept")
+        raise HTTPException(422, {"code": "unknown_concept", "message": "المفهوم ده مش من مواضيع المحاضرة دي."})
     return mastery.progress(db, user.id, lec)
 
 
@@ -384,12 +429,29 @@ class ChoiceBody(BaseModel):
     choice: int
 
 
+ANCHOR_NOTE = {
+    "group": "«{asked}» جزء من موضوع «{anchor}»، فالسؤال والبطاقات على الموضوع كله.",
+    "nearest": "مفيش موضوع اسمه «{asked}» في المحاضرة دي، فالسؤال والبطاقات على أقرب موضوع: «{anchor}».",
+    "lecture": "مفيش موضوع مخصوص لـ«{asked}» في المحاضرة دي، فالسؤال والبطاقات على المحاضرة عمومًا.",
+}
+
+
+def _anchor(db: Session, run, asked: str) -> dict:
+    """What the question is really about, plus the sentence that tells the student (None when it is the concept itself)."""
+    from ..models import AgentStep
+    st = db.scalar(select(AgentStep).where(AgentStep.run_id == run.id, AgentStep.tool == "retrieve_concept"))
+    o = (st.output or {}) if st else {}
+    anchor, kind = o.get("anchor"), o.get("anchor_kind")
+    note = ANCHOR_NOTE.get(kind or "")
+    return {"anchor": anchor, "anchor_kind": kind, "note": note.format(asked=asked, anchor=anchor) if note and anchor else None}
+
+
 def _public(q) -> dict:
     return {"id": q.id, "concept": q.concept, "question": q.question, "options": q.options}
 
 
 @router.post("/lectures/{lecture_id}/quiz")
-def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     from ..models import QuizItem
     abuse.limit_or_429(db, user, "quiz", 20, 60)
     lec = db.get(Lecture, lecture_id)
@@ -403,24 +465,31 @@ def make_quiz(lecture_id: int, body: QuizBody, db: Session = Depends(get_db), us
         raise HTTPException(422, "bad_quiz_options")
     level = body.difficulty or (adaptive.level_for(m.box, m.wrong, m.right) if m else "foundation")
     items = []
+    meta = {"anchor": None, "anchor_kind": None, "note": None}
     for i in range(body.count):
         before = db.scalar(select(QuizItem.id).where(QuizItem.lecture_id == lecture_id, QuizItem.user_id == user.id).order_by(QuizItem.id.desc()).limit(1)) or 0
-        run = run_goal(db, registry.resolve(db, "quiz", get_provider), user, "quiz", f"quiz:{user.id}:{lecture_id}:{body.request_id[:50]}:{i}", lecture_id,
+        run = run_goal(db, registry.resolve(db, "quiz", get_provider, user_id=user.id), user, "quiz", f"quiz:{user.id}:{lecture_id}:{body.request_id[:50]}:{i}", lecture_id,
                        {"concept": body.concept, "level": level, "qtype": body.qtype})
         if run.status == "abstained":
             if items:
                 break  # keep what was grounded; never pad with ungrounded questions
-            raise HTTPException(422, {"code": "no_grounded_question", "message": "مقدرتش أطلع سؤال مدعوم بنص المحاضرة للمفهوم ده."})
+            # Never "we could not make a question for this concept": the search already widened to the topic and the
+            # lecture, so a refusal here is the model failing, and the student reads it as a service hiccup.
+            log_error(db, user.id, "ai", "no_grounded_question", "quiz abstained after widening", lecture_id)
+            db.commit()
+            raise HTTPException(422, {"code": "no_grounded_question", "message": FRIENDLY})
         if run.status != "done":
             if items:
                 break
             _run_failed(db, user, run)
+        if not items:
+            meta = _anchor(db, run, body.concept)
         item = db.scalar(select(QuizItem).where(QuizItem.lecture_id == lecture_id, QuizItem.user_id == user.id, QuizItem.id > before).order_by(QuizItem.id.desc()).limit(1))
         if item:
             items.append(item)
     if body.count == 1:
-        return _public(items[0])
-    return {"items": [_public(q) for q in items], "requested": body.count}
+        return {**_public(items[0]), **meta}
+    return {"items": [_public(q) for q in items], "requested": body.count, **meta}
 
 
 class CardsGenBody(BaseModel):
@@ -429,20 +498,22 @@ class CardsGenBody(BaseModel):
 
 
 @router.post("/lectures/{lecture_id}/flashcards/generate")
-def make_cards(lecture_id: int, body: CardsGenBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def make_cards(lecture_id: int, body: CardsGenBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     """AI cards for one concept of a ready lecture. Counts as one AI question (trial cap, budget, limits). Abstains rather than invent."""
     abuse.limit_or_429(db, user, "cards", 20, 60)
     lec = db.get(Lecture, lecture_id)
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
-    run = run_goal(db, registry.resolve(db, "flashcards", get_provider), user, "flashcards", f"cards:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"concept": body.concept})
+    run = run_goal(db, registry.resolve(db, "flashcards", get_provider, user_id=user.id), user, "flashcards", f"cards:{user.id}:{lecture_id}:{body.request_id[:60]}", lecture_id, {"concept": body.concept})
     if run.status == "abstained":
-        raise HTTPException(422, {"code": "no_grounded_cards", "message": "مقدرتش أطلع بطاقات مدعومة بنص المحاضرة للمفهوم ده."})
+        log_error(db, user.id, "ai", "no_grounded_cards", "cards abstained after widening", lecture_id)
+        db.commit()
+        raise HTTPException(422, {"code": "no_grounded_cards", "message": FRIENDLY})
     if run.status != "done":
         _run_failed(db, user, run)
     from ..models import AgentStep, Flashcard
     st = db.scalar(select(AgentStep).where(AgentStep.run_id == run.id, AgentStep.tool == "persist_flashcards"))
-    return {"saved": (st.output or {}).get("saved", 0) if st else 0}
+    return {"saved": (st.output or {}).get("saved", 0) if st else 0, **_anchor(db, run, body.concept)}
 
 
 @router.post("/quiz/{item_id}/answer")
@@ -471,7 +542,7 @@ class ClarifyBody(BaseModel):
 
 
 @router.post("/lectures/{lecture_id}/clarify")
-def clarify(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def clarify(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     """The student marks one explanation section as unclear. The section text comes from the stored pack, never
     from the client. Effects: the closest concept is marked not-understood (self-rating), a simpler grounded
     re-explanation is asked through the normal answer path (cited, abstains if unsupported), and the client
@@ -490,7 +561,7 @@ def clarify(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), u
     if concept:
         mastery_mod.record(db, user.id, lec, concept, False)
     q = f"بسّطلي الجزء ده من الشرح: {sec.get('title', '')}"[:600]
-    run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "answer", f"clarify:{user.id}:{lecture_id}:{body.section}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": "simplify", "lang": lang_mod.clean(body.lang)})
+    run = run_goal(db, registry.resolve(db, "explain", get_provider, user_id=user.id), user, "answer", f"clarify:{user.id}:{lecture_id}:{body.section}:{body.request_id[:60]}", lecture_id, {"question": q, "intent": "simplify", "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
         _run_failed(db, user, run)
     last = db.scalars(select(ChatMessage).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)).one()
@@ -505,7 +576,7 @@ class SummaryBody(BaseModel):
 
 
 @router.post("/lectures/{lecture_id}/summary")
-def summary(lecture_id: int, body: SummaryBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def summary(lecture_id: int, body: SummaryBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     """A grounded, cited summary of the whole lecture in one of 4 modes and 3 depths. Not stored in the chat. Abstains if unsupported."""
     from ..learning import lang as lang_mod
     from ..learning.modes import DEPTHS, SUMMARY_MODES
@@ -516,7 +587,7 @@ def summary(lecture_id: int, body: SummaryBody, db: Session = Depends(get_db), u
     if not lec or lec.user_id != user.id or lec.status != "ready":
         raise HTTPException(404, "not_found")
     before = db.scalar(select(ChatMessage.id).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)) or 0
-    run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "answer", f"summary:{user.id}:{lecture_id}:{body.mode}:{body.depth}:{body.request_id[:50]}", lecture_id,
+    run = run_goal(db, registry.resolve(db, "explain", get_provider, user_id=user.id), user, "answer", f"summary:{user.id}:{lecture_id}:{body.mode}:{body.depth}:{body.request_id[:50]}", lecture_id,
                    {"question": f"لخص المحاضرة: {lec.title}"[:300], "intent": "summarize", "mode": body.mode, "depth": body.depth, "whole": True, "lang": lang_mod.clean(body.lang)})
     if run.status == "failed":
         _run_failed(db, user, run)
@@ -524,6 +595,15 @@ def summary(lecture_id: int, body: SummaryBody, db: Session = Depends(get_db), u
     last = msgs[-1] if msgs else None
     if last is None:
         raise HTTPException(409, "retry_with_new_request_id")
+    if run.status == "abstained":
+        # An abstain is not a summary. It used to come back as HTTP 200 whose body was a refusal line, which the page
+        # showed as if it were the summary; the student now gets the same error shape as any other failure, carrying
+        # the same Arabic sentence as the message, so the page can offer a retry instead of a fake success.
+        text = last.content
+        for m in msgs:
+            db.delete(m)
+        db.commit()
+        raise HTTPException(422, {"code": "no_summary", "message": text})
     out = {"content": last.content, "cites": last.cites or [], "abstained": last.abstained, "mode": body.mode, "depth": body.depth}
     for m in msgs:
         db.delete(m)
@@ -532,7 +612,7 @@ def summary(lecture_id: int, body: SummaryBody, db: Session = Depends(get_db), u
 
 
 @router.post("/lectures/{lecture_id}/explain")
-def explain_section(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+def explain_section(lecture_id: int, body: ClarifyBody, db: Session = Depends(get_db), user: User = Depends(require_ai)) -> dict:
     """Re-explain one stored explanation section in the language the student chose. Grounded, cited, abstains if unsupported.
     Does not touch mastery. Needs a connected AI provider; without one it fails with ai_not_connected."""
     from ..learning import lang as lang_mod
@@ -550,7 +630,7 @@ def explain_section(lecture_id: int, body: ClarifyBody, db: Session = Depends(ge
         return {"id": 0, "content": cached["text"], "cites": cached["cites"], "abstained": False, "intent": "explain", "cached": True, "lang": body.lang}
     q = f"اشرحلي الجزء ده: {secs[body.section].get('title', '')}\n{secs[body.section].get('text', '')[:600]}"[:1200]
     before = db.scalar(select(ChatMessage.id).where(ChatMessage.lecture_id == lecture_id).order_by(ChatMessage.id.desc()).limit(1)) or 0
-    run = run_goal(db, registry.resolve(db, "explain", get_provider), user, "answer", f"explain:{user.id}:{lecture_id}:{body.section}:{body.lang}:{body.request_id[:60]}", lecture_id,
+    run = run_goal(db, registry.resolve(db, "explain", get_provider, user_id=user.id), user, "answer", f"explain:{user.id}:{lecture_id}:{body.section}:{body.lang}:{body.request_id[:60]}", lecture_id,
                    {"question": q, "intent": "explain", "lang": body.lang})
     if run.status == "failed":
         _run_failed(db, user, run)

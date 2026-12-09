@@ -33,6 +33,9 @@ class User(Base):
     quota_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # admin override of the default quota
     my_subjects: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)  # library subject tags the student follows; None = never chosen
     ai_limits: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)  # admin override: {requests, tokens, blocked}; None = global defaults
+    # explicit, off by default: "allow my content to help improve the platform". Retrieval and answering
+    # never depend on it; a training dataset may only read a student's rows when this is on (knowledge/training.py).
+    ai_training_opt_in: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     phone_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # new signup waiting for the admin to allow it or to hand over a WhatsApp code
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # student asked to delete: kept DELETED_RETENTION_DAYS, restorable by an admin, then erased
     signup_ip_hash: Mapped[str | None] = mapped_column(String(16), nullable=True)  # short salted-free hash of the signup IP; only used for the admin same-network signal
@@ -123,6 +126,7 @@ class ChatMessage(Base):
     web_sources: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)   # [{title,url,licence}] when source == "web"
     served_from_cache: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     cache_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the stored answer this message was saved as, or served from
+    grounding: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)   # per-sentence attribution: {sentences:[{text,refs,support}], sources:[{number,kind,title,page,licence,attribution}], dropped}
     thread_id: Mapped[int | None] = mapped_column(ForeignKey("chat_threads.id", ondelete="CASCADE"), nullable=True, index=True)   # NULL = default chat
     created_at: Mapped[datetime] = _ts()
 
@@ -142,6 +146,9 @@ class LedgerEntry(Base):
     tokens_in: Mapped[int | None] = mapped_column(Integer, nullable=True)
     tokens_out: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cache_hit: Mapped[bool] = mapped_column(Boolean, default=False)
+    # who asked for this model call: "user" (a question, quiz or explanation the student triggered) or
+    # "background" (processing their lecture: study_pack). The hourly abuse cap counts user calls only.
+    source: Mapped[str] = mapped_column(String(12), default="user")
     created_at: Mapped[datetime] = _ts()
 
 
@@ -349,6 +356,7 @@ class AiProviderRow(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     role: Mapped[str] = mapped_column(String(10), default="none")      # primary | fallback | none (several fallbacks allowed: tried by priority)
     priority: Mapped[int] = mapped_column(Integer, default=100)        # lower = tried first among fallbacks
+    weight: Mapped[int] = mapped_column(Integer, default=100)          # keys at the same priority share traffic in proportion to this
     daily_requests: Mapped[int] = mapped_column(Integer, default=0)    # the provider's own free-tier daily limit as the admin knows it; 0 = unknown
     daily_tokens: Mapped[int] = mapped_column(Integer, default=0)
     cooldown_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)   # set after a quota/auth failure: skipped until then
@@ -364,17 +372,30 @@ class AiRoute(Base):
 
 
 class AiCallLog(Base):
-    """One external AI call: which provider/model, how long it took, and the error CLASS if it failed (never prompt text, never the key)."""
+    """One external AI attempt: which key/model served it, how long it took, what it cost, and the error CLASS if it
+    failed (never prompt text, never the key). The router writes one row per attempt, so the losing side of a race and
+    a retry on the same key are both visible: the admin's numbers are the tokens that were really spent."""
     __tablename__ = "ai_call_log"
+    __table_args__ = (Index("ix_ai_call_log_provider_created", "provider_id", "created_at"),
+                      Index("ix_ai_call_log_user_created", "user_id", "created_at"))
     id: Mapped[int] = mapped_column(primary_key=True)
     task: Mapped[str] = mapped_column(String(30), default="")
-    provider: Mapped[str] = mapped_column(String(30), default="")
+    provider: Mapped[str] = mapped_column(String(30), default="")     # the admin's name for the key, so two keys of one vendor are told apart
     model: Mapped[str] = mapped_column(String(100), default="")
     ms: Mapped[int] = mapped_column(Integer, default=0)
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
     error: Mapped[str] = mapped_column(String(40), default="")
-    tokens: Mapped[int] = mapped_column(Integer, default=0)
+    tokens: Mapped[int] = mapped_column(Integer, default=0)           # tokens_in + tokens_out, kept for the older screens
     created_at: Mapped[datetime] = _ts()
+    provider_id: Mapped[int | None] = mapped_column(ForeignKey("ai_providers.id", ondelete="SET NULL"), nullable=True)
+    lane: Mapped[str] = mapped_column(String(12), default="")         # answer | content | drill | video | admin
+    difficulty: Mapped[str] = mapped_column(String(10), default="")   # light | standard | heavy
+    tokens_in: Mapped[int] = mapped_column(Integer, default=0)
+    tokens_out: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)   # whose request spent it
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    raced: Mapped[bool] = mapped_column(Boolean, default=False)       # this call was one side of a race
 
 
 class Flashcard(Base):
@@ -498,6 +519,51 @@ class SharedAnswer(Base):
     source_url: Mapped[str] = mapped_column(String(300))
     status: Mapped[str] = mapped_column(String(10), default="draft", index=True)   # draft | published | retired
     from_cache_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = _ts()
+
+
+class MedicalSource(Base):
+    """An approved reference the platform may quote: a textbook, guideline or reference text with a licence that
+    allows commercial use, a credit line, and a human review. Nothing is quotable until an admin publishes it."""
+    __tablename__ = "medical_sources"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    title_en: Mapped[str] = mapped_column(String(200), default="")
+    kind: Mapped[str] = mapped_column(String(20), default="textbook")   # textbook | guideline | reference | paper | notes
+    authors: Mapped[str] = mapped_column(String(500), default="")
+    edition: Mapped[str] = mapped_column(String(60), default="")
+    publisher: Mapped[str] = mapped_column(String(200), default="")
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    url: Mapped[str] = mapped_column(String(400), default="")            # https page the student can open to check it
+    licence: Mapped[str] = mapped_column(String(40))                     # one of knowledge.licences.ALLOWED
+    attribution: Mapped[str] = mapped_column(String(500))                # the credit line shown under an answer
+    language: Mapped[str] = mapped_column(String(8), default="ar")       # ar | en
+    faculties: Mapped[list[str]] = mapped_column(JSONB, default=list)    # faculty ids this source serves, or ["*"]
+    subjects: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    notes: Mapped[str] = mapped_column(Text, default="")                 # admin's own note about the source, never shown to students
+    status: Mapped[str] = mapped_column(String(10), default="draft", index=True)   # draft | published | retired
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    checksum: Mapped[str] = mapped_column(String(64), index=True)        # sha256 of the body text: the same book twice is refused
+    chars: Mapped[int] = mapped_column(Integer, default=0)
+    chunks: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = _ts()
+
+
+class MedicalChunk(Base):
+    """One citable piece of a source: a paragraph or a short group of paragraphs under one heading, with its page.
+    Vectors are optional (bge-m3 through the provider the admin configured) and are only a ranking aid."""
+    __tablename__ = "medical_chunks"
+    __table_args__ = (UniqueConstraint("source_id", "n", name="uq_medical_chunk_n"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("medical_sources.id", ondelete="CASCADE"), index=True)
+    n: Mapped[int] = mapped_column(Integer)
+    heading: Mapped[str] = mapped_column(String(200), default="")
+    page: Mapped[str] = mapped_column(String(20), default="")
+    text: Mapped[str] = mapped_column(Text)
+    tokens: Mapped[int] = mapped_column(Integer, default=0)
+    vecs: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    vecs_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = _ts()
 
 

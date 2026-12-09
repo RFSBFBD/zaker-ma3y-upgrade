@@ -14,6 +14,16 @@ Not built or not decided: an AI provider key in the deployment (every AI feature
 connected" until one is added), automatic delivery of codes, generated illustrations (paid tier),
 backups, a real content library (8 draft items, none published), specialist review of Arabic medical labels. The full list with evidence is docs/REQUIREMENTS_MATRIX.md; free content sources are in docs/FREE_SOURCES.md.
 
+## Medical knowledge layer (branch `feat/medical-knowledge-layer`, not merged)
+Medical answers can only come from the student's own content plus an approved, licensed, credited reference
+library, and every sentence carries the reference it came from. A sentence with no reference, with a figure its
+reference does not contain, or with almost none of its words in its reference is removed; if too little survives,
+the answer abstains with a plain sentence. Sources start as drafts and are only quotable after an admin publishes
+them; NC/ND licences are refused. Simplification style is set by a written guide plus few-shot examples in the
+prompt, with no training and no spend. Design, runbook, measurements and limits: `docs/MEDICAL_KNOWLEDGE.md`.
+Small-model / LoRA options with costs and the consent rule for training data: `docs/MEDICAL_FINETUNE_OPTIONS.md`.
+Nothing in the existing `answer` plan changed.
+
 ## Run (Docker)
     cp .env.example .env   # set POSTGRES_PASSWORD
     docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build

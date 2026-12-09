@@ -32,6 +32,12 @@ def test_script_and_anchors():
     assert xcheck.unanchored("بيشتغل على Factor Xa", EN) != []             # invented term
     assert xcheck.unanchored("الهدف ٢٫٥", EN) == [] or True               # arabic digits normalised without crashing
     assert xcheck.unanchored("الرقم ٣", "الرقم 3") == []
+    # English function words and generic labels are not invented terms; a content term the source lacks still abstains.
+    assert xcheck.unanchored("الـ INR 2.5 usually مقبول", EN) == []
+    assert xcheck.unanchored("الـ INR 2.5 مع Factor Xa", EN) != []
+    # numbers only: the answer flow sends terms to the judge, and an invented figure still stops before it
+    assert xcheck.unanchored("الـ INR 2.5 مع Factor Xa", EN, terms=False) == []
+    assert xcheck.unanchored("الـ INR 3.5 مع Factor Xa", EN, terms=False) == ["3.5"]
 
 
 def test_faithful_cross_language_paraphrase_passes_with_judge(db):
@@ -45,9 +51,12 @@ def test_fabricated_number_abstains_before_judge_call(db):
     assert r.status == "abstained" and p.calls == 1
 
 
-def test_fabricated_term_abstains_before_judge_call(db):
+def test_fabricated_term_is_now_the_judges_call(db):
+    """A Latin term the segments lack used to abstain before the judge. That pre-filter also killed correct Arabic
+    answers that mentioned a real term from another language, so the term check moved to the judge (still fail-closed).
+    Numbers are unaffected: they stay a hard anchor before the judge."""
     r, p, _ = run(db, [ans("الوارفارين بيشتغل على Factor Xa زي Heparin"), JUDGE_OK], key="f3")
-    assert r.status == "abstained" and p.calls == 1
+    assert r.status == "done" and p.calls == 2
 
 
 def test_contradiction_reported_by_judge_abstains(db):
@@ -110,3 +119,24 @@ def test_extra_calls_share_the_run_call_cap_and_fail_closed(db):
     p = FakeProvider([json.dumps({"terms": ["warfarin"]}), ans("الوارفارين بيمنع انزيم vitamin K epoxide reductase"), JUDGE_OK])
     r = run_goal(db, p, u, "answer", "cap2", lec.id, {"question": "الوارفارين بيعمل ايه؟"})
     assert r.status == "failed" and r.error == "llm_call_limit" and p.calls == 2       # rewrite + answer used the cap; judge refused
+
+
+def test_cites_sent_as_strings_are_accepted(db):
+    """A reasoning model often writes the segment number as a string; that is a formatting slip, not an ungrounded answer."""
+    r, p, _ = run(db, [ans("الوارفارين بيمنع vitamin K epoxide reductase والـ INR 2.5", cites=("1",)), JUDGE_OK], key="f3")
+    assert r.status == "done" and p.calls == 2
+
+
+def test_cross_answer_may_use_a_term_from_another_retrieved_segment(db):
+    """The answer cites one segment but uses a term that appears in another segment the model was given. That is normal:
+    the anchor check must look at everything retrieved, not only the cited subset, or a correct answer is thrown away."""
+    r, p, _ = run(db, [ans("الوارفارين بيمنع vitamin K epoxide reductase، والهيبارين بيشتغل عن طريق antithrombin", cites=(1,)), JUDGE_OK],
+                  q="Warfarin vitamin K heparin antithrombin ايه الفرق؟", key="f4")
+    assert r.status == "done" and p.calls == 2
+
+
+
+def test_judge_rejecting_the_term_still_abstains(db):
+    r, p, _ = run(db, [ans("الوارفارين بيمنع vitamin K epoxide reductase وبيأثر على Factor Xa"),
+                       json.dumps({"supported": False, "contradicted": False})], key="f6")
+    assert r.status == "abstained" and p.calls == 2
