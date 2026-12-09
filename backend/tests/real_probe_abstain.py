@@ -28,6 +28,7 @@ class Rec:
 
 
 def test_abstain_probe(db):
+    rounds = int(os.environ.get("PROBE_ROUNDS", "4"))
     key = os.environ.get("OPENROUTER_API_KEY", "")
     assert key
     u = make_user(db, phone="01012397777")
@@ -36,7 +37,7 @@ def test_abstain_probe(db):
         lec = mk_lecture(db, u, t); lec.status = "ready"; db.commit(); lecs[t] = lec
     rec = Rec(OpenRouterProvider(key, ["openai/gpt-oss-120b"]))
     bad = 0
-    for rnd in (1, 2, 3, 4):
+    for rnd in range(1, rounds + 1):
         for text, q in QS:
             n0 = len(rec.rows)
             run = run_goal(db, rec, u, "answer", f"ab-{uuid.uuid4()}", lecs[text].id, {"question": q, "intent": "ask", "lang": None})
@@ -47,4 +48,4 @@ def test_abstain_probe(db):
             print("%s r%d %-34s %-9s err=%-24s calls=%d" % (tag, rnd, q[:34], run.status, run.error or "-", len(outs)))
             for i, o in enumerate(outs):
                 print("      call%d len=%-4d %s" % (i, len(o), (o or "<EMPTY>").replace("\n", " ")[:240]))
-    print("\nABSTAIN PROBE: %d of %d runs not done" % (bad, 16))
+    print("\nABSTAIN PROBE: %d of %d runs not done" % (bad, len(rows)))
