@@ -428,7 +428,12 @@ def t_verify_cross(c: Ctx) -> dict[str, Any]:
     from ..learning import xcheck
     ans = c.state["answer"]
     by_n = {s.n: s for s in c.segs}
-    body = numbered([by_n[n] for n in ans["cites"] if n in by_n])
+    # Judge against everything the model was given, not only the cited segments. A PDF page header is often Arabic
+    # ("## صفحة 1") while its body is English, so a citation that lands on the header makes the pair look cross-language
+    # and hands the judge a header with no claim in it: a correct English answer was abstained on that way. The number
+    # anchor in verify_answer already checks this same wider set, so the judge sees no segment the gate has not seen.
+    nums = list(dict.fromkeys([*c.state.get("hits", []), *ans["cites"]]))
+    body = numbered([by_n[n] for n in nums if n in by_n])
     prompt = xcheck.judge_prompt(ans["answer"], body)
     system, _ = policy_for(c.profile)
     est = c.provider.estimate_cost(estimate_tokens(body) + estimate_tokens(ans["answer"]) + PROMPT_OVERHEAD, 60)

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from ..access import service as access
 from ..identity import service as ident_service
 from ..core.config import DEFAULT_SETTINGS, get_settings
+from ..core.setting_types import SettingValueError, validate_setting
 from ..core.settings_store import all_settings, set_setting
 from ..jobs.queue import enqueue
 from ..lectures import storage
@@ -65,17 +66,13 @@ def overview(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -
 @router.put("/settings")
 def update_settings(body: SettingsBody, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
     for k, v in body.values.items():
-        if k not in DEFAULT_SETTINGS:
-            raise HTTPException(422, f"unknown setting {k}")
-        if k == "whatsapp_number":
-            if v != "" and not (v.isascii() and v.isdigit() and 8 <= len(v) <= 15):
-                raise HTTPException(422, "whatsapp_number_invalid")
-        else:
-            try:
-                float(v)
-            except ValueError:
-                raise HTTPException(422, f"{k} must be a number")
-        set_setting(db, k, v)
+        # Each setting is checked against its own type: numbers as numbers, "0"/"1" flags as flags, and the
+        # text and list settings (the WhatsApp number, the OpenRouter model order) as the text they are.
+        try:
+            clean = validate_setting(k, v)
+        except SettingValueError as e:
+            raise HTTPException(422, e.code)
+        set_setting(db, k, clean)
     _audit(db, admin, "settings_changed", {"keys": list(body.values)})
     return all_settings(db)
 
