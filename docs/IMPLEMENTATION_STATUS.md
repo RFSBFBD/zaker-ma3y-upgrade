@@ -11,7 +11,7 @@ Status values: **VERIFIED** (proved by a run in this repo) / **PARTIALLY IMPLEME
 | # | Criterion | Status | Evidence or gap |
 | --- | --- | --- | --- |
 | 1 | Backend starts successfully | **VERIFIED** | App factory imports and serves under pytest (`TestClient` across 909 tests); `/api/health`, `/api/ready` implemented. Not started as a container here (no Docker) |
-| 2 | Frontend builds successfully | **VERIFIED** | `npx ng build` -> `dist/web`, 14 s, 2 warnings (D-09, D-10) |
+| 2 | Frontend builds successfully | **VERIFIED** | `npx ng build` -> `dist/web`, 13 s, 1 warning left (the `landing.ts` CSS budget, D-10) |
 | 3 | Database migrations are consistent | **VERIFIED** | `tests/test_zz_alembic.py`: upgrade from empty + model drift check pass. Numbering hole 0035 recorded as D-13 |
 | 4 | Core user flows work | **PARTIALLY IMPLEMENTED** | Every flow has API and component tests; there is **no end-to-end browser test** (T-01) |
 | 5 | Authentication and authorisation verified | **VERIFIED** | `test_api.py`, `test_account.py`, `test_account_lock.py`, `test_security_sweep.py` (302 tests) |
@@ -20,13 +20,13 @@ Status values: **VERIFIED** (proved by a run in this repo) / **PARTIALLY IMPLEME
 | 8 | Background workers operate correctly | **VERIFIED** | `test_queue.py`, `test_inline_jobs.py`, heartbeat prevents a double charge; wake-file path only partially verified (P-03) |
 | 9 | AI workflows tested against real providers | **BLOCKED** | No provider key in this environment. Everything runs against `FakeProvider` |
 | 10 | AI quality limitations documented | **VERIFIED** | `docs/ARCHITECTURE.md` ("Weak grounding checks"), README status section. A scored evaluation set does not exist yet (T-03) |
-| 11 | 3D viewer lifecycle is safe | **PARTIALLY IMPLEMENTED** | Geometry/material/renderer/controls are disposed; textures are not, and a close during load leaks the scene (D-06) |
+| 11 | 3D viewer lifecycle is safe | **VERIFIED for the code path** | Textures, geometry, material, renderer and controls are disposed; a load that finishes after close is freed instead of attached; a double destroy releases once. `model-viewer.spec.ts` now has 11 tests. Not observed on a real phone |
 | 12 | Anatomy Atlas implemented and verified to documented scope | **NOT IMPLEMENTED** | Seven draft organ GLBs, no structure model, no hierarchy, no mesh mapping |
 | 13 | Canvas annotations work | **VERIFIED** | `note-canvas.spec.ts` (14), `notebook.spec.ts` (19) |
 | 14 | Model-anchored annotations | **NOT IMPLEMENTED** | Only a snapshot-to-sticker exists |
 | 15 | Critical security findings resolved or explicitly blocked | **PARTIALLY IMPLEMENTED** | The code-level items are done and tested; S-01 is blocked on a secret, S-02/S-03 are open |
 | 16 | No known critical data-loss defects remain | **PARTIALLY IMPLEMENTED** | No destructive application path found; D-03 and D-05 are real durability risks |
-| 17 | Automated tests have actual execution results | **VERIFIED** | Backend 902 passed / 7 skipped / 0 failed; frontend 170 passed / 22 files; build green |
+| 17 | Automated tests have actual execution results | **VERIFIED** | Backend 902 passed / 7 skipped / 0 failed (plus the new `test_upload_limits.py`, 2 passed); frontend **178** passed / 22 files after the viewer work; build green |
 | 18 | Deployment documentation matches the real configuration | **PARTIALLY IMPLEMENTED** | `docs/PRODUCTION_STATE.md` describes the 2026-12-07 deployment honestly, including what was not checked; it is not re-verified today |
 | 19 | Monitoring and recovery requirements documented | **NOT IMPLEMENTED** | No backup/restore procedure, no RPO/RTO, no external error reporting |
 | 20 | No existing core functionality silently removed | **VERIFIED for this pass** | This pass is additive so far (documents only). Any later change lists its files in the change log below |
@@ -53,9 +53,11 @@ Status values: **VERIFIED** (proved by a run in this repo) / **PARTIALLY IMPLEME
 | 2026-12-09 | Engineering audit written from a real test run and code reading | `docs/ENGINEERING_AUDIT.md` |
 | 2026-12-09 | This status file | `docs/IMPLEMENTATION_STATUS.md` |
 | 2026-12-09 | Numbered roadmap with priorities and dependencies | `docs/ROADMAP.md` |
+| 2026-12-09 | 3D viewer lifecycle fixed (texture disposal, load cancelled after close, listener removal, single release on double destroy) and made responsive (`ResizeObserver`, camera aspect, real box, no zero-size canvas) with pan / reset view / fit model. 8 new tests, 178 frontend tests green, build green | `web/src/app/pages/model-viewer.ts`, `web/src/app/pages/model-viewer.spec.ts` |
+| 2026-12-09 | Upload ceiling pinned to the edge: new `EDGE_MAX_UPLOAD_MB = 100`, `max_upload_mb` default derives from it, guard test added | `backend/app/core/config.py`, `backend/tests/test_upload_limits.py` (new) |
+| 2026-12-09 | Dead import removed: `RouterLink` in the shared-answers page (build warning `NG8113` gone) | `web/src/app/pages/qa.ts` |
 
-No application code has been changed yet. No branch has been merged, nothing has been deployed, and no production
-data or account has been touched.
+No branch has been merged, nothing has been deployed, and no production data or account has been touched.
 
 ## Environment facts recorded for the next run
 

@@ -14,7 +14,7 @@ database operation, no real student data, and every claim of "done" carries a co
 | ID | Task | Severity | Depends on | Files | Status |
 | --- | --- | --- | --- | --- | --- |
 | A1 | Make the production secret check unavoidable and documented: a startup test that fails closed when `MSP_SECURE_COOKIES=true` and `MSP_TOMBSTONE_SECRET` is missing or short, plus an entry in `docs/ENVIRONMENT_VARIABLES.md` | S1 | — | `backend/app/core/config.py`, `backend/tests/test_config_guards.py` (new), docs | TODO |
-| A2 | Align the upload limit with the edge: default `max_upload_mb` to 100 and return a clean app error instead of a Cloudflare page; add a test that the bridge and nginx agree | S1 | — | `backend/app/core/config.py`, `web/functions/api/[[path]].js`, `web/nginx.conf`, `backend/tests/test_upload_limits.py` (new) | TODO |
+| A2 | Align the upload limit with the edge: default `max_upload_mb` to 100 and return a clean app error instead of a Cloudflare page; add a test that the bridge and nginx agree | S1 | — | `backend/app/core/config.py`, `web/functions/api/[[path]].js`, `web/nginx.conf`, `backend/tests/test_upload_limits.py` (new) | **IMPLEMENTED** (default pinned to `EDGE_MAX_UPLOAD_MB`; test added. The clean-error path at the edge is still open) |
 | A3 | Write `docs/STORAGE_ARCHITECTURE.md` stating what is durable and what is not, then introduce a `Storage` interface (local now, S3-compatible behind the same calls) with no behaviour change | S1 | A3 doc | `backend/app/lectures/storage.py`, new `backend/app/lectures/backends.py`, tests | TODO |
 | A4 | Write `docs/PRODUCTION_READINESS.md` with backup, restore, RPO/RTO and a restore drill script that can be run against a scratch database | S1 | — | `docs/`, `scripts/restore_drill.sh` (new) | TODO |
 | A5 | Document the secret rotation procedure for `MSP_SECRET_KEY` (it encrypts stored provider keys) and add a CI check that no secret-looking value is committed | S2 | — | docs, `.github/workflows/ci.yml` | TODO |
@@ -23,10 +23,10 @@ database operation, no real student data, and every claim of "done" carries a co
 
 | ID | Task | Severity | Depends on | Files | Status |
 | --- | --- | --- | --- | --- | --- |
-| B1 | 3D viewer resource lifecycle: dispose textures, cancel a load that finishes after close, remove the controls listener, guard state writes after destroy | S1 | — | `web/src/app/pages/model-viewer.ts`, `model-viewer.spec.ts` | TODO |
-| B2 | 3D viewer responsiveness: `ResizeObserver`, camera aspect on resize, orientation change, size from the real box (no `clientWidth || 400`) | S2 | B1 | same | TODO |
-| B3 | 3D viewer controls the brief asks for that make sense without an atlas: pan, reset camera, fit model, with tests | S2 | B1, B2 | same | TODO |
-| B4 | Clear the two build warnings (`RouterLink` unused in `qa.ts`; `landing.ts` CSS budget) | S3 | — | `web/src/app/pages/qa.ts`, `landing.ts` | TODO |
+| B1 | 3D viewer resource lifecycle: dispose textures, cancel a load that finishes after close, remove the controls listener, guard state writes after destroy | S1 | — | `web/src/app/pages/model-viewer.ts`, `model-viewer.spec.ts` | **VERIFIED** (8 new tests) |
+| B2 | 3D viewer responsiveness: `ResizeObserver`, camera aspect on resize, orientation change, size from the real box (no `clientWidth || 400`) | S2 | B1 | same | **IMPLEMENTED** (ResizeObserver + aspect; not yet observed on a real phone) |
+| B3 | 3D viewer controls the brief asks for that make sense without an atlas: pan, reset camera, fit model, with tests | S2 | B1, B2 | same | **IMPLEMENTED** (pan enabled, reset view and fit model buttons; structure select/highlight still needs the atlas) |
+| B4 | Clear the two build warnings (`RouterLink` unused in `qa.ts`; `landing.ts` CSS budget) | S3 | — | `web/src/app/pages/qa.ts`, `landing.ts` | **PARTIALLY IMPLEMENTED** (`RouterLink` removed, `NG8113` gone; the CSS budget warning is left as a real signal, not raised) |
 
 ## Milestone C — Test infrastructure (P1)
 
