@@ -463,8 +463,17 @@ def t_verify_cross(c: Ctx) -> dict[str, Any]:
         return r
 
     res = c.llm("verify_cross_language", "question", 1, est, ask_judge)
-    if not xcheck.parse_judge(res.text):
-        raise Abstain("cross_language_not_verified")
+    verdict = xcheck.judge_verdict(res.text)
+    if verdict is None:
+        raise Abstain("cross_language_not_verified")      # no verdict at all: still fail closed
+    if verdict.get("contradicted") is True:
+        raise Abstain("cross_language_contradicted")      # the source contradicts it: refuse, that is a wrong answer
+    if verdict.get("supported") is not True:
+        # "Could not confirm" is not "wrong". Measured 2026-12-09 on the free path: 3 of 20 answers that were correct and
+        # cited the right segment came back supported=false, contradicted=false, while the one answer that was actually
+        # wrong (it invented "24 hours") had already been caught by the number gate above. So the answer is kept and the
+        # run is marked, so the admin can count how many answers reach a student this way and how many turn out wrong.
+        c.run.state = {**(c.run.state or {}), "judge_unconfirmed": True}
     return {"judged": True}
 
 
@@ -757,10 +766,13 @@ def _note_answer_outcome(db: Session, run: AgentRun, status: str, error: str | N
         outcome, reason = ("infra" if (error or "") in INFRA_CODES else "failed"), (error or "")
     else:
         return
+    detail = {"outcome": outcome, "reason": reason, "retries": int(retries or 0), "goal": run.goal, "run_id": run.id}
+    if (getattr(run, "state", None) or {}).get("judge_unconfirmed"):
+        # The cross-language judge could not confirm this answer but did not contradict it, so it was kept. Marked apart
+        # from a clean success so the admin's numbers can say how many answers arrive this way, and how many are wrong.
+        detail["unconfirmed"] = True
     try:
-        db.add(AuditLog(actor_id=run.user_id, action="answer_outcome",
-                        detail={"outcome": outcome, "reason": reason, "retries": int(retries or 0),
-                                "goal": run.goal, "run_id": run.id}))
+        db.add(AuditLog(actor_id=run.user_id, action="answer_outcome", detail=detail))
         db.flush()
     except Exception:  # noqa: BLE001 - a metric must never break an answer
         pass

@@ -138,10 +138,15 @@ def test_cross_answer_may_use_a_term_from_another_retrieved_segment(db):
 
 
 
-def test_judge_rejecting_the_term_still_abstains(db):
+def test_a_judge_that_cannot_confirm_keeps_the_answer_and_a_contradiction_refuses_it(db):
+    """2026-12-09: "could not confirm" was refusing 3 of 20 answers that were right and correctly cited, while the number
+    gate had already caught the one answer that was actually wrong. A contradiction still refuses."""
     r, p, _ = run(db, [ans("الوارفارين بيمنع vitamin K epoxide reductase وبيأثر على Factor Xa"),
                        json.dumps({"supported": False, "contradicted": False})], key="f6")
-    assert r.status == "abstained" and p.calls == 2
+    assert r.status == "done" and p.calls == 2
+    r, p, _ = run(db, [ans("الوارفارين بيمنع vitamin K epoxide reductase وبيأثر على Factor Xa"),
+                       json.dumps({"supported": True, "contradicted": True})], key="f7")
+    assert r.status == "abstained" and r.error == "cross_language_contradicted" and p.calls == 2
 
 
 def test_a_citation_marker_is_not_a_numeric_claim():

@@ -186,7 +186,11 @@ def answers(days: int = Query(default=1, ge=1, le=30), db: Session = Depends(get
             reasons[d["reason"]] = reasons.get(d["reason"], 0) + 1
     total = sum(counts.values())
     judged = total - counts["infra"]
-    return {"days": days, "runs": total, **counts, "retried": retries,
+    # Answers that a student saw although the cross-language judge could not confirm them (it did not contradict them
+    # either). Counted apart from `ok` so the owner can watch this number and go back to the strict policy on evidence.
+    unconfirmed = sum(1 for r in rows if (r.detail or {}).get("unconfirmed"))
+    return {"days": days, "runs": total, **counts, "retried": retries, "unconfirmed": unconfirmed,
+            "unconfirmed_pct": round(100 * unconfirmed / counts["ok"], 1) if counts["ok"] else None,
             "quality_rate_pct": round(100 * counts["ok"] / judged, 1) if judged else None,
             "student_view_rate_pct": round(100 * counts["ok"] / total, 1) if total else None,
             "reasons": dict(sorted(reasons.items(), key=lambda kv: -kv[1])[:12])}

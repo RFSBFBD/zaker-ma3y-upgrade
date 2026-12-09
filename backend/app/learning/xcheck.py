@@ -81,6 +81,19 @@ JUDGE_SHAPE_REMINDER = ('رد بالـ JSON بس، من غير أي كلام ق�
                         '{"supported": true, "contradicted": false}')
 
 
+def judge_verdict(raw: str) -> dict | None:
+    """The verdict object, only when both keys carry real booleans.
+
+    The framing is repaired (a wrapper key, a stray code fence); the verdict is not: a reply with no object carrying both
+    keys, or with ``"true"`` as a string, is not a verdict and the caller fails closed."""
+    o = judge_object(raw)
+    if not isinstance(o, dict):
+        return None
+    if not isinstance(o.get("supported"), bool) or not isinstance(o.get("contradicted"), bool):
+        return None
+    return o
+
+
 def parse_judge(raw: str) -> bool:
     """True only for exactly supported=true and contradicted=false (real booleans).
 
