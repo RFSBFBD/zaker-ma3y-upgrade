@@ -2,11 +2,23 @@
 from __future__ import annotations
 from sqlalchemy import func, select
 
+import pytest
+
 from app.core.settings_store import set_setting
 from app.models import AuditLog
 from app.orchestration import budget
 from conftest import make_user
 from test_library import login
+
+
+@pytest.fixture(autouse=True)
+def _restore_the_call_cap(db):
+    """This file turns the per-student daily call cap on and commits it. The setting is a row in the database, not a
+    fixture, so without this it leaks into every later test in the same process: a full-suite run then fails in
+    test_budget_guards with reason 'daily_calls' while the same test passes in a smaller batch. CI caught it."""
+    yield
+    set_setting(db, "ai_daily_calls_per_student", "0")
+    db.commit()
 
 
 def test_one_daily_cap_covers_every_kind(db):

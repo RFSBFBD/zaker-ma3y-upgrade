@@ -21,6 +21,9 @@ def test_both_money_caps_are_on_by_default(db):
 
 def test_the_default_caps_stop_a_runaway_but_not_a_student(db):
     """A real question costs about 0.0002 USD: hundreds fit under the student cap, a runaway loop does not."""
+    from app.core.settings_store import set_setting
+    set_setting(db, "ai_daily_calls_per_student", "0")   # this test is about the money cap, not the call-count cap
+    db.commit()
     u = make_user(db)
     for i in range(50):                                   # 50 questions = about 0.01 USD: still inside the cap
         assert budget.reserve(db, u, "question", 1, 0.0002, f"q{i}").ok
