@@ -36,7 +36,7 @@ database operation, no real student data, and every claim of "done" carries a co
 | --- | --- | --- | --- | --- | --- |
 | C1 | Speed up the backend suite: one schema per session plus a fast truncate between tests instead of `drop_all`/`create_all` per test. Target: full suite under 2 minutes, same results | S3 | — | `backend/tests/conftest.py` | **PARTIALLY IMPLEMENTED** — schema once per session + TRUNCATE per test; full suite ~270 s -> ~219 s (~19%), same 902 passed / 7 skipped. Target not met: the remaining cost is argon2id hashing in the signup fixtures |
 | C2 | End-to-end smoke in a real browser (Playwright) over the flows the brief names: signup, login, subject, upload, summary, Q&A, quiz, flashcards, notes, 3D library, admin | S2 | — | `web/e2e/` (new), `package.json`, CI | TODO |
-| C3 | A CI job that runs `pip-audit` and `npm audit --omit=dev` and fails on a high advisory | S2 | — | `.github/workflows/ci.yml` | TODO |
+| C3 | A CI job that runs `pip-audit` and `npm audit --omit=dev` and fails on a high advisory | S2 | — | `.github/workflows/ci.yml` | **VERIFIED** - `ci / audit` added; 57 runtime packages clean, front end clean (see `docs/SECURITY_AUDIT.md` section 9) |
 
 ## Milestone D — AI study system (P1/P2)
 
