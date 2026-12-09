@@ -357,9 +357,11 @@ class Router:
                 return cand.provider.estimate_cost(tokens_in, tokens_out, audio)
             except Exception:  # noqa: BLE001
                 return 0.0
-        first = self.candidates[0] if self.candidates else None
-        if first is not None and first.free:
-            return 0.0   # nothing is spent on the free tier: a "0 = no paid spending" cap must not block it
+        # Before the call nobody knows which key will serve, so money is reserved only when nothing free could serve it.
+        # A chain with a working free key reserves nothing: a free answer must never fill a student's money cap, which
+        # is exactly what happened in production on 2026-12-09 (a free student was blocked after ~30 questions).
+        if any(c.free and not c.skipped and c.quality > 0 for c in self.candidates):
+            return 0.0
         provider = self.primary
         try:
             return provider.estimate_cost(tokens_in, tokens_out, audio) if provider else 0.0
