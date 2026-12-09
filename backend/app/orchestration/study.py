@@ -282,6 +282,11 @@ def answer_object(raw: str):
     return jsonish.find(raw, ("answer", "supported"))
 
 
+def cites_ok(o: dict, allowed: list[Segment]) -> bool:
+    """Whether an answer object cites at least one segment the model was actually given (its own numbers, any format)."""
+    return bool(_cites(o.get("cites"), max((s.n for s in allowed), default=0)))
+
+
 def parse_answer(raw: str, allowed: list[Segment]) -> Answer | None:
     o = answer_object(raw)
     if o is None:

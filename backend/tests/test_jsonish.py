@@ -92,3 +92,26 @@ def test_an_analysis_only_reply_is_retried_once_and_then_answered(db, monkeypatc
     p2 = FakeProvider([json.dumps({"answer": "مش موجودة في المحاضرة", "cites": [1], "supported": False}, ensure_ascii=False)])
     run2 = run_goal(db, p2, u, "answer", "retry-answer-2", lec.id, {"question": "الزورب اتعمل سنة كام؟", "intent": "ask", "lang": None})
     assert run2.status == "abstained" and p2.calls == 1
+
+
+def test_a_citation_number_the_model_never_got_is_retried_once(db, monkeypatch):
+    """A real call answered correctly and cited [2] when only [1] was retrieved; the filter emptied it into an abstain.
+    The retry names the allowed numbers, and an invented citation that survives the retry is still refused."""
+    import json
+    from app.orchestration.agent import run_goal
+    from conftest import FakeProvider, make_user
+    from test_agent import mk_lecture
+
+    LEC = "الزورب بيتحسب من عدد اللمعان في الثانية."
+    u = make_user(db, phone="01280000051")
+    lec = mk_lecture(db, u, LEC); lec.status = "ready"; db.commit()
+    bad = {"answer": "الزورب بيتحسب من عدد اللمعان في الثانية.", "cites": [2], "supported": True}
+    good = {"answer": "الزورب بيتحسب من عدد اللمعان في الثانية.", "cites": [1], "supported": True}
+    p = FakeProvider([json.dumps(bad, ensure_ascii=False), json.dumps(good, ensure_ascii=False)])
+    run = run_goal(db, p, u, "answer", "retry-cites-1", lec.id, {"question": "إزاي الزورب بيتحسب؟", "intent": "ask", "lang": None})
+    assert run.status == "done", run.error
+    assert p.calls == 2 and "الأرقام المسموحة" in p.prompts[0] and "الأرقام المسموحة" in p.prompts[-1]
+
+    p2 = FakeProvider([json.dumps(bad, ensure_ascii=False), json.dumps(bad, ensure_ascii=False)])
+    run2 = run_goal(db, p2, u, "answer", "retry-cites-2", lec.id, {"question": "إزاي الزورب بيتحسب؟", "intent": "ask", "lang": None})
+    assert run2.status == "abstained" and run2.error == "unsupported_or_invalid" and p2.calls == 2

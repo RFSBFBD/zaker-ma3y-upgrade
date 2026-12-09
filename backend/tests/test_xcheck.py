@@ -73,8 +73,10 @@ def test_malformed_or_truthy_strings_from_judge_fail_closed(db):
 def test_judge_cannot_rescue_unsupported_or_uncited_answers(db):
     r, p, _ = run(db, [ans("الوارفارين بيمنع vitamin K", supported=False), JUDGE_OK], key="u1")
     assert r.status == "abstained" and p.calls == 1
+    # an answer with no usable citation now gets one retry (the model was never given the numbers it cited), and the
+    # guard still refuses when the retry does not produce a cited answer: the retry repairs the shape, not the verdict
     r, p, _ = run(db, [ans("الوارفارين بيمنع vitamin K", cites=()), JUDGE_OK], key="u2")
-    assert r.status == "abstained" and p.calls == 1
+    assert r.status == "abstained" and p.calls == 2
 
 
 def test_same_language_path_unchanged_and_no_judge_call(db):
