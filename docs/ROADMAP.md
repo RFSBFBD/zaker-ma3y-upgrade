@@ -42,7 +42,7 @@ database operation, no real student data, and every claim of "done" carries a co
 
 | ID | Task | Severity | Depends on | Files | Status |
 | --- | --- | --- | --- | --- | --- |
-| D1 | `docs/AI_SYSTEM.md`: the request path from student question to recorded evidence, the router, the budget, the grounding gate and its limits | S2 | — | `docs/` | TODO |
+| D1 | `docs/AI_SYSTEM.md`: the request path from student question to recorded evidence, the router, the budget, the grounding gate and its limits | S2 | — | `docs/` | **VERIFIED** |
 | D2 | An evaluation set with real questions and scored answers (accuracy, groundedness, citation correctness, Arabic quality, latency, tokens). Runs offline; never in CI without a key | S2 | a provider key (**BLOCKED**) | `backend/eval/` | BLOCKED |
 | D3 | Record a real provider run (one lecture end to end) and publish the numbers, or state plainly that it was not possible | S2 | a provider key (**BLOCKED**) | `docs/AI_SYSTEM.md` | BLOCKED |
 
@@ -50,7 +50,7 @@ database operation, no real student data, and every claim of "done" carries a co
 
 | ID | Task | Severity | Depends on | Files | Status |
 | --- | --- | --- | --- | --- | --- |
-| E1 | `docs/UNIVERSAL_ANATOMY_ATLAS.md`: the data model (systems, regions, structures, hierarchy, relationships, mesh mapping, stable structure ids, provenance, licence, human review) and the asset pipeline rules | S2 | — | `docs/` | TODO |
+| E1 | `docs/UNIVERSAL_ANATOMY_ATLAS.md`: the data model (systems, regions, structures, hierarchy, relationships, mesh mapping, stable structure ids, provenance, licence, human review) and the asset pipeline rules | S2 | — | `docs/` | **VERIFIED** (design written: 6 tables, the local-space annotation rule, the 10-step import pipeline) |
 | E2 | Schema for structures and mesh mapping, with a migration that adds tables and does not touch existing ones | S2 | E1 | `backend/app/models.py`, new migration | TODO |
 | E3 | Asset import pipeline: GLB validation (size, mesh count, vertex/index limits, material/texture limits, no external resources), metadata extraction, preview generation, provenance and licence check, publish gate | S2 | E1, E2 | `backend/app/atlas/` (new), `api/library.py` | TODO |
 | E4 | Structure-aware viewer: select, highlight, isolate, hide/show, transparency, labels, search | S2 | E2, E3, B1-B3 | `web/src/app/pages/` | TODO |
@@ -72,8 +72,8 @@ The brief requires twelve documents; only `ARCHITECTURE.md` existed. This pass a
 | F7 | `docs/DEPLOYMENT_GUIDE.md` | **VERIFIED** (this pass) |
 | F8 | `docs/DATABASE_SCHEMA.md` | **VERIFIED** (this pass) |
 | F9 | `docs/STORAGE_ARCHITECTURE.md` | **VERIFIED** (this pass; the `Storage` interface itself is still A3) |
-| F10 | `docs/AI_SYSTEM.md` | TODO (D1) |
-| F11 | `docs/UNIVERSAL_ANATOMY_ATLAS.md` | TODO (E1) |
+| F10 | `docs/AI_SYSTEM.md` | **VERIFIED** (this pass) |
+| F11 | `docs/UNIVERSAL_ANATOMY_ATLAS.md` | **VERIFIED** (this pass, design only) |
 | F12 | `docs/PRODUCTION_READINESS.md` | **VERIFIED** (this pass) |
 | F13 | `README.md` refresh | **NOT THIS BRANCH** — `docs/readme-zaker-ma3y` owns it |
 
