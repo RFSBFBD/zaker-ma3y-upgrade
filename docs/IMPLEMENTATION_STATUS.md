@@ -44,7 +44,7 @@ Status values: **VERIFIED** (proved by a run in this repo) / **PARTIALLY IMPLEME
 | 7 | Performance and scalability | **NOT VERIFIED** — no measurement harness; findings are from reading |
 | 8 | Automated testing | **PARTIALLY IMPLEMENTED** — 1072 tests pass, no E2E, no real-provider test |
 | 9 | CI/CD and deployment | **PARTIALLY IMPLEMENTED** — CI green by design, deploys on merge to `main` (a risk in itself), no rollback rehearsal |
-| 10 | Documentation | **IN PROGRESS** — 11 of 12 required documents were missing; this pass adds three |
+| 10 | Documentation | **PARTIALLY IMPLEMENTED** — 11 of 12 required documents were missing; this pass adds seven of them (AUDIT, STATUS, ROADMAP, ENV, SECURITY, TESTING, DEPLOYMENT, SCHEMA). Left: STORAGE_ARCHITECTURE (A3), AI_SYSTEM (D1), UNIVERSAL_ANATOMY_ATLAS (E1), PRODUCTION_READINESS (A4) |
 
 ## Change log for this pass
 
@@ -58,6 +58,7 @@ Status values: **VERIFIED** (proved by a run in this repo) / **PARTIALLY IMPLEME
 | 2026-12-09 | Dead import removed: `RouterLink` in the shared-answers page (build warning `NG8113` gone) | `web/src/app/pages/qa.ts` |
 | 2026-12-09 | `docs/ENVIRONMENT_VARIABLES.md`: every variable, required or optional, with the effect of leaving it out, and the `MSP_PROXY_SECRET` gap | `docs/ENVIRONMENT_VARIABLES.md` |
 | 2026-12-09 | Visual verification of the viewer in headless Chromium via a temporary harness (removed again; `git status` clean apart from the committed files). Evidence: `/downloads/viewer-shots/` | `web/src/app/pages/__viewer-harness.ts` (added and deleted), `app.routes.ts` (reverted) |
+| 2026-12-09 | `docs/DEPLOYMENT_GUIDE.md` (both run modes, the deploy-on-merge warning, a 12-point pre-deploy checklist, rollback) and `docs/DATABASE_SCHEMA.md` (41 tables by area, relationships, the 38 migrations and the missing 0035) | `docs/` |
 | 2026-12-09 | Test suite: schema built once per session, data cleared with TRUNCATE instead of drop/create per test. Full suite re-run in four chunks: **902 passed / 7 skipped, identical to the baseline**, ~270 s -> ~219 s | `backend/tests/conftest.py` |
 | 2026-12-09 | D-16 (default colour identity) **resolved as not a defect** after the owner's 2026-12-07 decision was confirmed: «ليل» and «ورد» are the approved palettes, the brief's paper/teal paragraph is stale. No colour was changed | `docs/ENGINEERING_AUDIT.md`, `docs/ROADMAP.md` |
 | 2026-12-09 | `docs/SECURITY_AUDIT.md` and `docs/TESTING_GUIDE.md` written | `docs/` |

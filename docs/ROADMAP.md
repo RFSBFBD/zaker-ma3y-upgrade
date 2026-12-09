@@ -67,8 +67,8 @@ The brief requires twelve documents; only `ARCHITECTURE.md` existed. This pass a
 | F4 | `docs/ENVIRONMENT_VARIABLES.md` | **VERIFIED** (this pass) |
 | F5 | `docs/SECURITY_AUDIT.md` | TODO |
 | F6 | `docs/TESTING_GUIDE.md` | TODO |
-| F7 | `docs/DEPLOYMENT_GUIDE.md` | TODO |
-| F8 | `docs/DATABASE_SCHEMA.md` | TODO |
+| F7 | `docs/DEPLOYMENT_GUIDE.md` | **VERIFIED** (this pass) |
+| F8 | `docs/DATABASE_SCHEMA.md` | **VERIFIED** (this pass) |
 | F9 | `docs/STORAGE_ARCHITECTURE.md` | TODO (A3) |
 | F10 | `docs/AI_SYSTEM.md` | TODO (D1) |
 | F11 | `docs/UNIVERSAL_ANATOMY_ATLAS.md` | TODO (E1) |
