@@ -129,6 +129,22 @@ def restore(uid: int, db: Session = Depends(get_db), admin: User = Depends(admin
     return {"ok": True}
 
 
+@router.post("/users/{uid}/delete")
+def delete_user(uid: int, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
+    """Remove an account from the panel. Soft, exactly like the student's own delete: disabled now, restorable inside the
+    15-day grace period, erased after it. An admin cannot delete their own row — that locks the panel for everybody — and
+    the audit line records who deleted whom."""
+    if uid == admin.id:
+        raise HTTPException(422, {"code": "self_delete", "message": "مينفعش تمسح حسابك انت. اطلب من أدمن تاني."})
+    u = _user(db, uid)
+    try:
+        ident_service.delete_account_by_admin(db, u, admin.id)
+    except ident_service.SignupError as e:
+        raise HTTPException(409, {"code": e.message, "message": "الحساب ده متمسوح خلاص."})
+    db.commit()
+    return {"ok": True, "id": uid}
+
+
 @router.post("/users/{uid}/phone-allow")
 def phone_allow(uid: int, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> dict:
     u = _user(db, uid)

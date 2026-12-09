@@ -86,6 +86,7 @@ const LABELS: Record<string, string> = {
           }
           <input class="q" type="number" min="1" max="5000" [(ngModel)]="quota[u.id]" [placeholder]="'م.ب' | t:'MB'" [attr.aria-label]="'الحصة بالميجا' | t:'Quota in MB'" dir="ltr">
           <button class="btn small ghost" (click)="setQuota(u.id)">{{ 'حفظ الحصة' | t:'Save quota' }}</button>
+          @if (!u.deleted_at) { <button class="btn small ghost" [attr.data-del]="u.id" (click)="delUser(u.id, u.name)">{{ 'حذف الحساب' | t:'Delete account' }}</button> }
         </div>
         @if (u.phone_pending && !u.deleted_at) { <div class="note" [attr.data-pending]="u.id">{{ 'تسجيل جديد مستني تأكيد الرقم. اسمح له يدخل، أو انسخ الكود وابعته بنفسك على واتساب على نفس الرقم.' | t:'New signup waiting for number confirmation. Allow him in, or copy the code and send it yourself on WhatsApp to this same number.' }}
           <div class="acts"><button class="btn small teal" [attr.data-allow]="u.id" (click)="act(u.id,'phone-allow')">{{ 'سماح' | t:'Allow' }}</button>
@@ -208,6 +209,13 @@ export class AdminPage implements OnInit {
   async approve(id: number) { this.err.set(''); try { await this.api.admin('POST', `/runs/${id}/approve`); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مش ممكن الموافقة على التشغيل ده'); } }
   async resetCode(id: number) { this.err.set(''); try { const r = await this.api.admin<{ code: string }>('POST', `/users/${id}/reset-code`, {}); this.codes[id] = r.code; this.msg.set('اتعمل كود استرجاع.'); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
   async verifyCode(id: number) { this.err.set(''); try { const r = await this.api.admin<{ code: string }>('POST', `/users/${id}/verify-code`, {}); this.vcodes[id] = r.code; this.msg.set('اتعمل كود تأكيد.'); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
+  /** Remove an account from the panel. Confirmed first; the server refuses the admin's own row. */
+  async delUser(id: number, name: string) {
+    this.err.set(''); this.msg.set('');
+    if (!confirm(`حذف حساب «${name}»؟ الحساب هيتقفل حالًا، وممكن استرجاعه خلال 15 يوم.`)) return;
+    try { await this.api.admin('POST', `/users/${id}/delete`); this.msg.set('اتمسح الحساب. قابل للاسترجاع 15 يوم.'); await this.load(); }
+    catch (e) { this.err.set(e instanceof ApiError ? e.message : 'مش قادر أمسح الحساب ده'); }
+  }
   async act(id: number, a: string, b?: object) { this.err.set(''); try { await this.api.admin('POST', `/users/${id}/${a}`, b ?? {}); await this.load(); } catch (e) { this.err.set(e instanceof ApiError ? e.message : 'خطأ'); } }
 
   pick(e: Event, k: 'preview' | 'model') { this.files[k] = (e.target as HTMLInputElement).files?.[0]; }
