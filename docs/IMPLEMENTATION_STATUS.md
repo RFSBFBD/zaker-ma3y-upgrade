@@ -20,7 +20,7 @@ Status values: **VERIFIED** (proved by a run in this repo) / **PARTIALLY IMPLEME
 | 8 | Background workers operate correctly | **VERIFIED** | `test_queue.py`, `test_inline_jobs.py`, heartbeat prevents a double charge; wake-file path only partially verified (P-03) |
 | 9 | AI workflows tested against real providers | **BLOCKED** | No provider key in this environment. Everything runs against `FakeProvider` |
 | 10 | AI quality limitations documented | **VERIFIED** | `docs/ARCHITECTURE.md` ("Weak grounding checks"), README status section. A scored evaluation set does not exist yet (T-03) |
-| 11 | 3D viewer lifecycle is safe | **VERIFIED for the code path** | Textures, geometry, material, renderer and controls are disposed; a load that finishes after close is freed instead of attached; a double destroy releases once. `model-viewer.spec.ts` now has 11 tests. Not observed on a real phone |
+| 11 | 3D viewer lifecycle is safe | **VERIFIED in a real browser** | Textures, geometry, material, renderer and controls are disposed; a load that finishes after close is freed instead of attached; a double destroy releases once. `model-viewer.spec.ts` has 11 tests, **and the viewer was driven in headless Chromium (Playwright 159, `--use-gl=swiftshader`, WebGL 2.0 via SwiftShader) at a 390x844 phone viewport**: the kidney model loaded, a drag turned it, the wheel zoomed it, reset view worked, and three close/reopen cycles left exactly one canvas and no page errors or WebGL-context errors. Screenshots: `/downloads/viewer-shots/1-loaded.png` … `5-after-three-reopens.png`. Still not observed on a physical phone |
 | 12 | Anatomy Atlas implemented and verified to documented scope | **NOT IMPLEMENTED** | Seven draft organ GLBs, no structure model, no hierarchy, no mesh mapping |
 | 13 | Canvas annotations work | **VERIFIED** | `note-canvas.spec.ts` (14), `notebook.spec.ts` (19) |
 | 14 | Model-anchored annotations | **NOT IMPLEMENTED** | Only a snapshot-to-sticker exists |
@@ -57,6 +57,7 @@ Status values: **VERIFIED** (proved by a run in this repo) / **PARTIALLY IMPLEME
 | 2026-12-09 | Upload ceiling pinned to the edge: new `EDGE_MAX_UPLOAD_MB = 100`, `max_upload_mb` default derives from it, guard test added | `backend/app/core/config.py`, `backend/tests/test_upload_limits.py` (new) |
 | 2026-12-09 | Dead import removed: `RouterLink` in the shared-answers page (build warning `NG8113` gone) | `web/src/app/pages/qa.ts` |
 | 2026-12-09 | `docs/ENVIRONMENT_VARIABLES.md`: every variable, required or optional, with the effect of leaving it out, and the `MSP_PROXY_SECRET` gap | `docs/ENVIRONMENT_VARIABLES.md` |
+| 2026-12-09 | Visual verification of the viewer in headless Chromium via a temporary harness (removed again; `git status` clean apart from the committed files). Evidence: `/downloads/viewer-shots/` | `web/src/app/pages/__viewer-harness.ts` (added and deleted), `app.routes.ts` (reverted) |
 | 2026-12-09 | Startup secret guard pinned by tests (public default refused in production, short value refused, long value accepted, local runs unaffected) | `backend/tests/test_config_guards.py` (new) |
 
 No branch has been merged, nothing has been deployed, and no production data or account has been touched.
@@ -66,5 +67,11 @@ No branch has been merged, nothing has been deployed, and no production data or 
 - Python 3.10 in this environment; the project requires >= 3.10 and CI uses 3.12. Both work.
 - `pip install -e ".[dev]"` installs in ~20 s; `npm ci` in ~16 s. Tests need no network after install.
 - One bash call is capped at ~120 s, so the backend suite is run in file chunks. A single call cannot finish it.
+- Headless Chromium works here: `npx playwright install chromium` (125 MB, ~10 s) and
+  `chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'] })` reports
+  `WebGL 2.0 (OpenGL ES 3.0 Chromium)` on the SwiftShader driver. So visual checks of the built app are possible
+  locally without a cloud browser. A static server with SPA fallback plus a Playwright route stub for `/api/**`
+  is enough to render any screen; `playwright` was installed as a dev dependency for the check and then removed
+  again, so C2 has to add it back deliberately.
 - `pgserver` starts a real PostgreSQL per test session; the `db` fixture recreates the schema per test, which is the
   main cost of the suite (D-12).
