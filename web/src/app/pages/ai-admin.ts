@@ -226,13 +226,14 @@ export class AiAdminPage implements OnInit {
     try { const settings = await this.api.admin('PUT', '/ai/router/settings', patch); this.rt.set({ ...(this.rt() ?? {}), settings }); this.routerMsg.set('اتحفظ.'); }
     catch (e) { this.routerMsg.set(e instanceof ApiError && e.code === 'light_above_heavy' ? 'حد «خفيف» لازم يكون أقل من «تقيل».' : 'معرفناش نحفظ إعداد الراوتر.'); }
   }
-  alertText(a: { code: string; provider?: string; age_days?: number; percent_used?: number | null; student?: string; requests_last_hour?: number; requests_last_minute?: number; cap?: number; limit_per_minute?: number }): string {
+  alertText(a: { code: string; provider?: string; age_days?: number; percent_used?: number | null; student?: string; requests_last_hour?: number; requests_last_minute?: number; cap?: number; limit_per_minute?: number; resets_at?: string | null }): string {
     const n = a.provider ?? '';
     switch (a.code) {
       case 'rotate_key': return 'غيّر مفتاح ' + n + ' (' + a.age_days + ' يوم)';
       case 'provider_warning': return 'المزود ' + n + ' وصل ' + a.percent_used + '% من حده اليومي. جهّز مفتاح تاني قبل ما يخلص.';
       case 'provider_out': return 'المزود ' + n + ' خلص حده اليومي. الطلبات بتروح للمزود اللي بعده.';
       case 'provider_cooling_down': return 'المزود ' + n + ' واقف مؤقتاً (حد أو مفتاح مرفوض). الطلبات بتروح للمزود اللي بعده.';
+      case 'provider_quota_exhausted': return 'المزود ' + n + ' خلصت حصته المجانية. هيرجع ' + (a.resets_at ? new Date(a.resets_at).toLocaleString('ar-EG') : 'لما المزود يجدّد الحصة') + '. الطلبات بتروح للمزود اللي بعده والطالب مش بيشوف خطأ.';
       case 'all_providers_exhausted': return 'كل المزودين خلصوا أو واقفين. الطلاب هيشوفوا رسالة "جرّب كمان شوية". أضف مفتاح جديد.';
       case 'no_backup_provider': return 'عندك مزود واحد بس (' + n + '). ضيف مزود احتياطي عشان التبديل التلقائي يشتغل.';
       case 'student_hourly_near_cap': return 'الحساب ' + (a.student || '') + ' قرّب من سقف الساعة: ' + a.requests_last_hour + '/' + a.cap + '.';
@@ -241,7 +242,7 @@ export class AiAdminPage implements OnInit {
       default: return 'الصرف اليومي عدى 80% من السقف';
     }
   }
-  statusText(s: string) { return ({ ok: 'تمام', warning: 'قرّب يخلص', out: 'خلص', cooling_down: 'واقف مؤقتاً' } as Record<string, string>)[s] ?? s; }
+  statusText(s: string) { return ({ ok: 'تمام', warning: 'قرّب يخلص', out: 'خلص', cooling_down: 'واقف مؤقتاً', quota_exhausted: 'خلصت حصته' } as Record<string, string>)[s] ?? s; }
   offs: Record<string, boolean> = {};
   off(t: string) { return !!this.offs[t]; }
   private fail(e: unknown) { this.err.set(e instanceof ApiError ? this.map(e.code) : 'حصل خطأ. جرب تاني.'); }

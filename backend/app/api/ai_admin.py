@@ -420,13 +420,26 @@ def usage(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> d
         pct_r = round(100 * n / pr.daily_requests) if pr.daily_requests else None
         pct_t = round(100 * tok / pr.daily_tokens) if pr.daily_tokens else None
         worst = max([x for x in (pct_r, pct_t) if x is not None], default=None)
-        status = "cooling_down" if cooling else "out" if worst is not None and worst >= 100 else "warning" if worst is not None and worst >= 100 * WARN_AT else "ok"
+        # A spent daily allowance is its own state, not "cooling down": no retry helps until the provider resets, and the
+        # admin needs to see which key is out of allowance and when it comes back.
+        if cooling and pr.cooldown_reason == "quota_exhausted":
+            status = "quota_exhausted"
+        else:
+            status = "cooling_down" if cooling else "out" if worst is not None and worst >= 100 else "warning" if worst is not None and worst >= 100 * WARN_AT else "ok"
         prov_rows.append({"id": pr.id, "name": pr.name, "role": pr.role, "enabled": pr.enabled, "requests_today": n, "tokens_today": tok,
                           "daily_requests": pr.daily_requests, "daily_tokens": pr.daily_tokens, "percent_used": worst,
                           "remaining_requests": max(0, pr.daily_requests - n) if pr.daily_requests else None,
-                          "cooldown_until": pr.cooldown_until.isoformat() if cooling and pr.cooldown_until else None, "status": status})
+                          "cooldown_until": pr.cooldown_until.isoformat() if cooling and pr.cooldown_until else None,
+                          "cooldown_reason": pr.cooldown_reason if cooling else "",
+                          "resets_at": pr.cooldown_until.isoformat() if cooling and pr.cooldown_until else None,
+                          "status": status})
         if pr.enabled and pr.role != "none" and status != "ok":
-            alerts.append({"code": "provider_" + status, "provider": pr.name, "percent_used": worst})
+            if status == "quota_exhausted":
+                # A spent allowance carries when it comes back, so the admin knows whether to wait or to add a key.
+                alerts.append({"code": "provider_quota_exhausted", "provider": pr.name, "percent_used": worst,
+                               "resets_at": pr.cooldown_until.isoformat() if pr.cooldown_until else None})
+            else:
+                alerts.append({"code": "provider_" + status, "provider": pr.name, "percent_used": worst})
     hour_cap = int(get_num(db, "ai_hourly_requests_per_student"))
     share = get_num(db, "ai_alert_share_pct")
     burst = int(get_num(db, "ai_alert_burst_per_min"))
@@ -448,7 +461,7 @@ def usage(db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> d
                     alerts.append({"code": "student_burst", "user_id": uid, "student": (u.name if u else ""),
                                    "requests_last_minute": n, "limit_per_minute": burst})
     live = [p for p in prov_rows if p["enabled"] and p["role"] != "none"]
-    if live and all(p["status"] in ("out", "cooling_down") for p in live):
+    if live and all(p["status"] in ("out", "cooling_down", "quota_exhausted") for p in live):
         alerts.append({"code": "all_providers_exhausted"})
     elif len(live) == 1:
         alerts.append({"code": "no_backup_provider", "provider": live[0]["name"]})

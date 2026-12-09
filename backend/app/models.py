@@ -364,6 +364,10 @@ class AiProviderRow(Base):
     daily_requests: Mapped[int] = mapped_column(Integer, default=0)    # the provider's own free-tier daily limit as the admin knows it; 0 = unknown
     daily_tokens: Mapped[int] = mapped_column(Integer, default=0)
     cooldown_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)   # set after a quota/auth failure: skipped until then
+    # Why the row is benched: "quota_exhausted" (the provider's own daily allowance is spent), "rate_limited" (a 429
+    # that asked us to slow down) or "key_rejected" (401/403). The admin sees the difference instead of one
+    # "cooling down" bucket, and a spent allowance says when it comes back.
+    cooldown_reason: Mapped[str] = mapped_column(String(20), default="", server_default="")
     # Does this provider train on what we send it? NULL = derive it (a free tier we do not run is treated as training, a
     # model on our own machine is not). The admin's own mark wins, so a provider whose terms differ can be corrected
     # without a code change. A provider marked True never receives real student content.
