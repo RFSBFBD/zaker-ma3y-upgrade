@@ -69,7 +69,9 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health")
     def health() -> dict:
-        return {"ok": True}  # liveness: the process is up
+        # Which build is actually serving. Render runs an image and its dashboard shows an image id, not a commit, so without
+        # this a deploy cannot be identified from outside. GIT_SHA is baked into the image at build time; absent -> null.
+        return {"ok": True, "version": os.environ.get("GIT_SHA") or None}
 
     @app.get("/api/ready")
     def ready() -> dict:

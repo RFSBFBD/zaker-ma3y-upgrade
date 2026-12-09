@@ -67,6 +67,8 @@ jobs:
           context: ./backend
           file: ./backend/Dockerfile
           push: true
+          build-args: |
+            GIT_SHA=${{ github.sha }}
           tags: |
             docker.io/${{ secrets.DOCKERHUB_USERNAME }}/nebras-api:latest
             docker.io/${{ secrets.DOCKERHUB_USERNAME }}/nebras-api:${{ github.sha }}
