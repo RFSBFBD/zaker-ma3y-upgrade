@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from app.core import abuse
 from app.core.settings_store import set_setting
 from app.models import AuditLog, RateEvent, User
+from app.access import service as access
 from conftest import make_user
 from test_library import login
 
@@ -139,3 +140,32 @@ def test_the_lock_starts_working_once_the_number_is_set(db):
     assert abuse.strike(db, u.id, "ask") is True          # the next strike locks it now that a number exists
     db.commit()
     assert db.get(User, u.id).status == "locked"
+
+
+def test_the_automatic_lock_says_it_was_automatic(db):
+    """The student reads «محاولات متكررة», not «من الإدارة»: the admin did not make this decision."""
+    set_setting(db, "whatsapp_number", WHATSAPP)
+    db.commit()
+    u = make_user(db, phone="01144444444")
+    for _ in range(abuse.STRIKE_LIMIT + 1):
+        abuse.strike(db, u.id, "ask")
+        db.commit()
+    fresh = db.get(User, u.id)
+    assert fresh.status == "locked" and fresh.locked_reason == "abuse"
+    assert access.get_access(db, fresh).reason == "abuse"
+
+
+def test_an_admin_lock_is_told_as_an_admin_lock(db):
+    u = make_user(db, phone="01155555555")
+    access.lock(db, u)
+    db.commit()
+    assert db.get(User, u.id).locked_reason == "admin"
+    assert access.get_access(db, u).reason == "admin"
+
+
+def test_opening_an_account_clears_the_reason(db):
+    u = make_user(db, phone="01166666666")
+    access.lock(db, u, "abuse")
+    access.activate(db, u, 30)
+    db.commit()
+    assert db.get(User, u.id).locked_reason is None

@@ -489,11 +489,11 @@ export class LandingPage implements OnInit {
   prefs = inject(Prefs);
 
   /**
-   * رقم الدعم على واتساب، جاي من `environment.supportPhone` (بيتبدل من ملف البيئة وقت البيلد).
-   * الرقم الافتراضي هنا احتياطي بس — ومفيش رقم مكتوب في أي مكان تاني في الصفحة.
+   * رقم الدعم على واتساب: مصدره إعدادات الأدمن (`whatsapp_number`) عن طريق `/api/public/contact`، فمفيش حاجة
+   * محتاجة بيلد جديد لما الرقم يتغير. `environment.supportPhone` بقى احتياطي بس لو النداء فشل.
    */
-  supportPhone = environment.supportPhone ?? '201509986867';
-  get waLink() { return `https://wa.me/${this.supportPhone}`; }
+  supportPhone = signal(environment.supportPhone ?? '201509986867');
+  get waLink() { return `https://wa.me/${this.supportPhone()}`; }
 
   /** سنة الحقوق بالأرقام العربي، بتتحسب كل مرة عشان ما تقدمش */
   year = new Date().getFullYear().toString().replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[+d]);
@@ -549,6 +549,8 @@ export class LandingPage implements OnInit {
   ngOnInit(): void {
     // اللاندنج بتفتح على الوضع الغامق زي المرجع، بس لو الزائر اختار وضع قبل كده بنحترم اختياره.
     try { if (!localStorage.getItem('nb.mode')) this.prefs.setMode('dark'); } catch { /* متجر مقفول */ }
+    // الرقم من الإعدادات: مصدر واحد لكل الشاشات، ومحمد مش محتاج بيلد جديد لما يغيّره.
+    void this.api.contact().then(n => { if (n) this.supportPhone.set(n); });
     if (this.api.me()) void this.router.navigate(['/الرئيسية']);
   }
 

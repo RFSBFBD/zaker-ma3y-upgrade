@@ -58,6 +58,7 @@ def strike(db: Session, user_id: int, action: str) -> bool:
             _tell_the_admins(db, user_id, action)
         return False
     user.status = "locked"
+    user.locked_reason = "abuse"                     # so the student reads «محاولات متكررة», not «من الإدارة»
     db.add(AuditLog(actor_id=None, action="account_auto_locked",
                     detail={"user_id": user_id, "strikes": STRIKE_LIMIT, "window_sec": STRIKE_WINDOW_SEC,
                             "last_action": action}))

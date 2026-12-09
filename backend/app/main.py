@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import admin, auth, internal, student, notes, library, quota_requests, ai_admin, ai_router_admin, flashcards, progress, plan, scene, chats, qa_review, problems, suggestions, knowledge
+from .api import admin, auth, internal, student, notes, library, quota_requests, ai_admin, ai_router_admin, flashcards, progress, plan, scene, chats, qa_review, problems, suggestions, knowledge, public
 from .core.config import get_settings
 
 
@@ -15,6 +15,7 @@ def create_app() -> FastAPI:
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in get_settings().cors_origins.split(",") if o.strip()],
                        allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
     app.include_router(auth.router)
+    app.include_router(public.router)
     app.include_router(student.router)
     app.include_router(notes.router)
     app.include_router(library.router)

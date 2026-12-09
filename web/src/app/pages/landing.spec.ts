@@ -106,4 +106,16 @@ describe('LandingPage', () => {
     expect(el.querySelector('#land-lang')).toBeTruthy();
     localStorage.clear();
   });
+
+  it('the support number comes from the admin setting, so changing it needs no rebuild', async () => {
+    const api = TestBed.inject(Api);
+    api.me.set(null);
+    vi.spyOn(api, 'contact').mockResolvedValue('201509986867');
+    const { el, f } = mount();
+    await f.whenStable();
+    f.detectChanges();
+    const links = [...el.querySelectorAll('a')].filter(a => (a.getAttribute('href') ?? '').includes('wa.me')) as HTMLAnchorElement[];
+    expect(links.length).toBeGreaterThan(0);
+    expect(links.every(a => a.getAttribute('href') === 'https://wa.me/201509986867')).toBe(true);
+  });
 });

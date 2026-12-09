@@ -119,6 +119,17 @@ export class Api {
     });
   }
 
+  /** The admin's WhatsApp number for the public pages. It comes from the admin setting, so changing the number never
+   *  needs a rebuild; an empty answer means the caller keeps whatever it already showed. */
+  async contact(): Promise<string> {
+    try {
+      const r = await this.call<{ whatsapp_number?: string }>('GET', '/api/public/contact', undefined, undefined, 8000);
+      return (r?.whatsapp_number ?? '').replace(/\D/g, '');
+    } catch {
+      return '';                                    // the landing keeps its build-time number rather than showing nothing
+    }
+  }
+
   private async call<T>(method: string, url: string, body?: unknown, form?: FormData, timeoutMs = CALL_TIMEOUT_MS): Promise<T> {
     const headers: Record<string, string> = {};
     const m = this.me();

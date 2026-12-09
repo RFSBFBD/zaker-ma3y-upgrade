@@ -65,6 +65,18 @@ describe('HomePage', () => {
     expect(a.href.startsWith('https://wa.me/201234567890?text=')).toBe(true);
   });
 
+  it('an automatic lock says why it happened, and does not blame the admin', async () => {
+    const { el } = await mount(ME('locked', '201509986867', 'abuse'), []);
+    const box = el.querySelector('.locked')?.textContent ?? '';
+    expect(box).toContain('محاولات متكررة');
+    expect(box).not.toContain('من الإدارة');
+  });
+
+  it('an admin lock still reads as the admin’s decision', async () => {
+    const { el } = await mount(ME('locked', '201509986867', 'admin'), []);
+    expect(el.querySelector('.locked')?.textContent).toContain('من الإدارة');
+  });
+
   it('an admin account is not labelled "locked" in the account card', async () => {
     const { el } = await mount(ME('admin', ''), []);
     const pill = el.querySelector('aside section.card p .pill') as HTMLElement;

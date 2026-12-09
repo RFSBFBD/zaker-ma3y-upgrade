@@ -66,7 +66,7 @@ import { MySubjects } from './my-subjects';
     @if (m.access.state === 'locked' && m.access.reason !== 'phone_unverified') {
       <section class="card locked">
         <h2>{{ 'الحساب مقفول' | t:'Account locked' }}</h2>
-        <p>{{ m.access.reason === 'trial_ended' ? ('التجربة خلصت.' | t:'The trial has ended.') : m.access.reason === 'subscription_ended' ? ('الاشتراك خلص.' | t:'The subscription has ended.') : ('الحساب مقفول من الإدارة.' | t:'The account was locked by the admin.') }} {{ 'المحاضرات القديمة لسه موجودة وتقدر تمسحها.' | t:'Your old lectures are still here and you can delete them.' }}</p>
+        <p>{{ m.access.reason === 'abuse' ? ('الحساب اتقفل مؤقتًا بسبب محاولات متكررة.' | t:'The account was locked temporarily after repeated attempts.') : m.access.reason === 'trial_ended' ? ('التجربة خلصت.' | t:'The trial has ended.') : m.access.reason === 'subscription_ended' ? ('الاشتراك خلص.' | t:'The subscription has ended.') : ('الحساب مقفول من الإدارة.' | t:'The account was locked by the admin.') }} {{ 'المحاضرات القديمة لسه موجودة وتقدر تمسحها.' | t:'Your old lectures are still here and you can delete them.' }}</p>
         @if (waPretty(); as num) {
           <p class="small muted">{{ 'لفتح الحساب كلمنا على واتساب:' | t:'To unlock the account, message us on WhatsApp:' }} <b dir="ltr">{{ num }}</b></p>
           <a class="btn teal" [href]="wa()" target="_blank" rel="noopener">{{ 'افتح واتساب واطلب فتح الحساب' | t:'Open WhatsApp and ask to unlock' }}</a>

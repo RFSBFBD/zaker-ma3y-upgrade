@@ -28,6 +28,9 @@ class User(Base):
     stage: Mapped[str] = mapped_column(String(20))
     role: Mapped[str] = mapped_column(String(10), default="student")
     status: Mapped[str] = mapped_column(String(10), default="trial")  # trial | active | locked
+    # Why the account is closed: "abuse" is the strike rule locking it by itself, "admin" is a person deciding.
+    # The student reads a different sentence for each, so the card never blames the admin for an automatic lock.
+    locked_reason: Mapped[str | None] = mapped_column(String(10), nullable=True)
     trial_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     active_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     quota_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # admin override of the default quota
