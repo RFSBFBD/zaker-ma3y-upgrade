@@ -76,3 +76,20 @@ def test_abstained_answers_always_carry_a_cites_list(db, monkeypatch):
     assert r.status_code == 200 and r.json()["abstained"] is True and r.json()["cites"] == []
     chat = c.get(f"/api/lectures/{lec.id}").json()["chat"]
     assert all(isinstance(m["cites"], list) for m in chat) and any(m["abstained"] for m in chat)
+
+
+def test_cards_abstain_says_what_happened_instead_of_service_busy(db, monkeypatch):
+    """Issue #26: an abstain was shown to the student as «الخدمة مشغولة», so a lecture that simply lacks the concept looked
+    like an outage and the student retried the same paid call. The 422 must carry a sentence about the lecture and the
+    student's own concept, and must never be the generic busy line."""
+    from app.core.errorlog import FRIENDLY
+    u = make_user(db, phone="01270000003"); lec = ready_lecture(db, u)
+    ungrounded = {"cards": [{"front": "سؤال عن الفضاء والمجرات البعيدة", "back": "نجوم وكواكب وأقمار", "cite": 1}]}
+    monkeypatch.setattr("app.api.student.get_provider", lambda: FakeProvider(json.dumps(ungrounded, ensure_ascii=False)))
+    ac, ah = login("01270000003")
+    r = ac.post(f"/api/lectures/{lec.id}/flashcards/generate", json={"concept": "الزورب", "request_id": "abstain"}, headers=ah)
+    assert r.status_code == 422
+    body = r.json()["detail"]
+    assert body["code"] == "no_grounded_cards"
+    assert body["message"] != FRIENDLY and "الخدمة مشغولة" not in body["message"]
+    assert "الزورب" in body["message"] and "المحاضرة" in body["message"]

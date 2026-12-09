@@ -35,6 +35,17 @@ def derived_title(filename: str | None) -> str:
 UPLOAD_EXT = {"mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "weba", "webm", "mp4", "m4v", "mov", "mkv",
               "pdf", "txt", "md", "srt", "vtt", "rtf"}
 
+# An abstain is an answer, not an outage: the generator searched the lecture and found nothing it could ground cards in.
+# Showing FRIENDLY here told the student "the platform is down" and invited a retry that repeats the same paid call (issue #26).
+NO_CARDS_AR = ("المحاضرة دي مفيهاش تفاصيل كفاية أعمل منها بطاقات عن «{concept}». "
+               "جرّب مفهوم تاني من المحاضرة، أو محاضرة فيها شرح أطول.")
+
+
+def _concept_label(raw: str) -> str:
+    """The student's own words, quoted back safely: one line, bounded, without the quotes the sentence itself uses."""
+    return " ".join((raw or "").split())[:60].replace("«", "").replace("»", "")
+
+
 ERROR_AR = {
     "locked": "الحساب مقفول. كلم الإدارة على واتساب عشان يتفتح.",
     "subject_limit": "التجربة بتسمح بمادة واحدة بس.",
@@ -513,7 +524,8 @@ def make_cards(lecture_id: int, body: CardsGenBody, db: Session = Depends(get_db
     if run.status == "abstained":
         log_error(db, user.id, "ai", "no_grounded_cards", "cards abstained after widening", lecture_id)
         db.commit()
-        raise HTTPException(422, {"code": "no_grounded_cards", "message": FRIENDLY})
+        raise HTTPException(422, {"code": "no_grounded_cards",
+                                  "message": NO_CARDS_AR.format(concept=_concept_label(body.concept))})
     if run.status != "done":
         _run_failed(db, user, run)
     from ..models import AgentStep, Flashcard
