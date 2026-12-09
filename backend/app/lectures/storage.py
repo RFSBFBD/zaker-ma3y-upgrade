@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from ..core.config import get_settings
 from ..core.settings_store import get_num
 from ..models import AgentRun, AiCache, Mastery, QuizItem, AuditLog, ChatMessage, Lecture, Upload, User
+from .backends import LocalStorage, storage_key
 
 MB = 1024 * 1024
 
@@ -34,6 +35,11 @@ def media_dir() -> Path:
     p = Path(get_settings().media_dir)
     p.mkdir(parents=True, exist_ok=True, mode=0o700)
     return p
+
+
+def store() -> LocalStorage:
+    """The storage backend every byte goes through. One implementation today; see docs/STORAGE_ARCHITECTURE.md."""
+    return LocalStorage(media_dir())
 
 
 def quota_bytes(db: Session, user: User) -> int:
@@ -78,12 +84,8 @@ def reserve_upload(db: Session, user: User, size: int, mime: str, sha: str) -> t
 
 
 def write_temp(up: Upload, data: bytes) -> str:
-    # The file name is the content hash plus the upload id: never the student's file name.
-    path = media_dir() / f"{up.sha256[:16]}-{up.id}.bin"
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # private: owner only, never world-readable
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
-    return str(path)
+    # The key is the content hash plus the upload id: never the student's file name. Written 0600 by the backend.
+    return store().put_bytes(storage_key(up.sha256, up.id), data)
 
 
 SPOOL_HEAD = 200_000
@@ -127,10 +129,9 @@ def spool_bytes(data: bytes) -> Spooled:
 
 
 def adopt_spool(up: Upload, sp: Spooled) -> str:
-    path = media_dir() / f"{up.sha256[:16]}-{up.id}.bin"
-    os.replace(sp.path, path)          # same directory: a rename, no copy
-    sp.path = str(path)
-    return sp.path
+    path = store().adopt(sp.path, storage_key(up.sha256, up.id))   # same directory: a rename, no copy
+    sp.path = path
+    return path
 
 
 def sha256_bytes(b: bytes) -> str:
@@ -139,10 +140,7 @@ def sha256_bytes(b: bytes) -> str:
 
 def delete_original(db: Session, up: Upload, status: str | None = None) -> None:
     if up.temp_path:
-        try:
-            os.remove(up.temp_path)
-        except FileNotFoundError:
-            pass
+        store().delete(up.temp_path)
     up.temp_path = None
     up.partial = None  # unfinished chunk text goes with the original
     up.original_deleted_at = datetime.now(timezone.utc)
@@ -196,9 +194,9 @@ def purge_expired(db: Session, now: datetime | None = None) -> dict[str, int]:
         counts["abandoned"] += 1
     known = {p for (p,) in db.execute(select(Upload.temp_path).where(Upload.temp_path.is_not(None))) } | \
             {p for (p,) in db.execute(select(Lecture.audio_path).where(Lecture.audio_path.is_not(None)))}
-    for f in media_dir().glob("*.bin"):
-        if str(f) not in known and datetime.fromtimestamp(f.stat().st_mtime, timezone.utc) < now - timedelta(minutes=10):
-            f.unlink(missing_ok=True)
+    for f in store().list(".bin"):
+        if f not in known and datetime.fromtimestamp(Path(f).stat().st_mtime, timezone.utc) < now - timedelta(minutes=10):
+            store().delete(f)
             counts["orphans"] += 1
     db.flush()
     return counts
