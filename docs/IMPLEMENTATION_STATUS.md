@@ -71,8 +71,28 @@ the counters reset at **00:00 UTC** (02:00 Cairo in winter). Past that number ev
   «الحد المجاني للذكاء الاصطناعي خلص النهاردة. هيرجع يشتغل تلقائيًا بعد ٢ بالليل تقريبًا» instead of a wrong answer.
   With a single provider configured there is no fallback, so every question is refused until 00:00 UTC.
 
+
 The ceiling itself is a launch decision for محمد, not something this document decides. What is recorded here is the
 number, where it comes from, the measured cost of a question, and the exact behaviour when the number is reached.
+
+### Options for the `no_backup_provider` gap (recorded, nothing done)
+
+The admin page raises `no_backup_provider` because one provider is configured: when its daily allowance is spent,
+nothing answers. Three free-of-charge API options are recorded here as candidates only. **No account was created, no
+key was issued, no code was changed, and no provider was chosen.** Numbers come from the providers' own pages; where a
+figure was carried over from the 2026-12-09 research rather than re-read today, it says so.
+
+| Option | What the provider's own page says | Data handling |
+| --- | --- | --- |
+| Google AI Studio, Gemini Flash | A free tier exists for Gemini 3.1 Flash-Lite, 3.5 Flash-Lite and 3.6/3.8 Flash (`docs/PROVIDER_TERMS.md`, read 2026-11-25). The per-day request figure recorded on 2026-12-09 was **200 requests/day**; the rate-limits page on 2026-12-10 now defers the per-model number to AI Studio per project, so that figure was **not re-confirmed** | **Free tier only:** Google "uses the content you submit ... and any generated responses to provide, improve, and develop Google products and services and machine learning technologies", and "human reviewers may read, annotate, and process your API input and output ... Do not submit sensitive, confidential, or personal information to the Unpaid Services." Real students' lectures and exams would go to Google. Paid tier: "Google doesn't use your prompts ... or responses to improve our products" |
+| Groq | Free plan; limits are a per-model RPM/RPD/TPM table (https://console.groq.com/docs/rate-limits), not one number. A 50-case evaluation fits inside them | Per its data page as recorded in `docs/PROVIDER_TERMS.md`: inference data not retained by default, up to 30 days for troubleshooting or abuse investigation |
+| OpenRouter `:free` models | Read 2026-12-10 on https://openrouter.ai/docs/api-reference/limits: free variants get **20 requests/minute**, and **50 requests/day on an account that has purchased fewer than 10 credits, 1000/day once at least 10 credits have been purchased**. (The 2026-12-09 note had these two the other way round; the page is explicit.) 12 free models were listed on 2026-12-09 | OpenRouter itself does not store prompts by default, but every request goes to a third-party model provider under its own policy, and some free models' upstream providers do train on inputs. "Free" does not mean private |
+
+Why this is not a technical decision: a free tier is exactly where a student's lecture text, and anything they paste
+into a question, can be used for product improvement or read by a human reviewer. The same trade-off is already
+written up for Gemini in `docs/PROVIDER_TERMS.md` ("Options (no choice made)"): free tier with an explicit in-product
+disclosure, or a paid tier where the terms say content is not used for improvement. Which of the two is acceptable for
+a platform holding real students' material is محمد's call.
 
 ## Change log for this pass
 
@@ -103,6 +123,7 @@ number, where it comes from, the measured cost of a question, and the exact beha
 | 2026-12-09 | D-16 (default colour identity) **resolved as not a defect** after the owner's 2026-12-07 decision was confirmed: «ليل» and «ورد» are the approved palettes, the brief's paper/teal paragraph is stale. No colour was changed | `docs/ENGINEERING_AUDIT.md`, `docs/ROADMAP.md` |
 | 2026-12-09 | `docs/SECURITY_AUDIT.md` and `docs/TESTING_GUIDE.md` written | `docs/` |
 | 2026-12-09 | Startup secret guard pinned by tests (public default refused in production, short value refused, long value accepted, local runs unaffected) | `backend/tests/test_config_guards.py` (new) |
+| 2026-12-10 | `no_backup_provider` gap: three free API options recorded as candidates (Gemini Flash free tier with the quoted free-tier training and human-review terms; Groq free plan; OpenRouter `:free` at 20 req/min and 50 or 1000 req/day depending on credits purchased), each with its source, and the note that the choice is a privacy decision for the owner. No signup, no key, no code change | `docs/IMPLEMENTATION_STATUS.md` |
 | 2026-12-10 | Launch constraint recorded: Cloudflare Workers AI's free allocation is 10,000 Neurons per day reset at 00:00 UTC (source: the pricing page; observed live as HTTP 429 `you have used up your daily free allocation of 10,000 neurons`), a question measured at a median of 56.7 Neurons (175 mixed-language), so about 176 same-language questions a day for the whole platform; on exhaustion the provider is benched as `quota_exhausted` with its reset time shown and the student gets a wait-until-2am message, not a wrong answer | `docs/IMPLEMENTATION_STATUS.md` |
 
 No branch has been merged, nothing has been deployed, and no production data or account has been touched.
