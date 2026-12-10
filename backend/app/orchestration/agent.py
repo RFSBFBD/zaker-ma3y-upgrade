@@ -33,6 +33,9 @@ from .study import (MAX_WINDOWS, expand, StudyPack, local_segments, merge_packs,
                     segment_transcript, support_ratio, WEAK_BELOW)
 
 ABSTAIN_TEXT = "مش لاقي الإجابة دي في المحاضرة دي، فمش هخمّن. جرّب تسأل بصيغة تانية أو راجع مصدرك."
+# A search that could not run is not an answer that is missing. The student hears that it is technical, and the run is
+# counted with the infrastructure failures instead of against the answer quality.
+TECH_ABSTAIN_TEXT = "حصلت مشكلة تقنية في البحث دلوقتي، فمش هخمّن. جرّب تاني بعد شوية."
 
 
 def _gate(text: str, allowed_urls: tuple[str, ...] = (), allow_links: bool = False) -> None:
@@ -351,24 +354,67 @@ def t_retrieve(c: Ctx) -> dict[str, Any]:
         return {"hits": [x.n for x in c.segs[::step][:8]]}
     broad = is_broad(c.state["question"])
     hits = retrieve(c.segs, c.state["question"], BROAD_K if broad else 5)
-    if not c.seg_map and not broad:     # one lecture, normal question: merge word ranking with embedding ranking (falls back silently)
+    # Whether the embedding path really ran on this lecture, and whether it was asked at all. A refusal may only say
+    # "the answer is not in this lecture" after the embeddings have been consulted; if they could not run, that is a
+    # technical failure and it must not be reported as an absent answer.
+    semantic = {"tried": False, "ran": False, "reason": "not_tried"}
+
+    def try_semantic() -> list:
+        """Merge the word ranking with the embedding ranking, once per question. [] when it cannot run."""
+        if semantic["tried"] or c.seg_map or broad:
+            return []
         from . import embed
-        hy = embed.hybrid_hits(c.db, c.lecture, c.segs, c.state["question"], hits, 5)
-        if hy:
-            hits = hy
+        semantic["tried"] = True
+        hy, why = embed.hybrid_hits_ex(c.db, c.lecture, c.segs, c.state["question"], hits, 5)
+        semantic["ran"] = why in ("ok", "rejected")     # "rejected" = it ran and nothing was close enough
+        semantic["reason"] = why
+        return hy or []
+
+    def rewrite_then_retrieve() -> list:
+        """The question is in another language than the lecture: a cheap call turns it into search terms in the
+        lecture's language. Terms are used only for retrieval; the answer is still checked by the normal gates.
+
+        A rewrite that comes back with no usable terms is retried once with a simpler prompt, because the model
+        sometimes answers {"terms": []} (measured 2026-12-09 on a 150-segment lecture: one empty answer turned a
+        lecture that contained the answer into a refusal)."""
+        from ..learning import xcheck
+        system, _ = policy_for(c.profile)
+        sample = c.segs[0].text if c.segs else ""
+        attempts = ((xcheck.rewrite_prompt, True), (xcheck.simple_rewrite_prompt, False))   # (prompt builder, json mode)
+        cap = max(1, int(get_num(c.db, "max_llm_calls_per_run")))
+        for i, (builder, json_mode) in enumerate(attempts, start=1):
+            if i > 1 and c.run.llm_calls + 2 >= cap:
+                # The retry is one more model call, and a cross-language answer already needs the rewrite, the answer
+                # and the judge. With no room for all of them the retry is skipped and the embedding path decides,
+                # rather than spending the last call and failing the run on the answer itself.
+                break
+            prompt = builder(c.state["question"], sample)
+            est = c.provider.estimate_cost(estimate_tokens(prompt) + 50, 80)  # type: ignore[union-attr]
+            # Each attempt needs its own step name: the budget reservation is keyed by (run, step, attempt), so reusing
+            # "rewrite_query" for the retry is refused as a duplicate in flight.
+            step = "rewrite_query" if i == 1 else "rewrite_query_retry"
+            res = c.llm(step, "question", 1, est,
+                        lambda p=prompt, j=json_mode: c.provider.generate(system, p, json_mode=j))  # type: ignore[union-attr]
+            terms = xcheck.parse_terms_loose(res.text) if i == 1 else xcheck.parse_terms_loose(res.text)
+            if terms:
+                found = retrieve(c.segs, " ".join(terms), 5)
+                if found:
+                    return found
+        return []
+
     if not hits and c.provider is not None:
         from ..learning import xcheck
         if xcheck.is_cross(c.state["question"], "\n".join(s.text for s in c.segs[:5])):
-            # the question is in another language than the lecture: ONE cheap call turns it into search terms in the
-            # lecture's language. Terms are used only for retrieval; the answer is still checked by the normal gates.
-            prompt = xcheck.rewrite_prompt(c.state["question"], c.segs[0].text if c.segs else "")
-            system, _ = policy_for(c.profile)
-            est = c.provider.estimate_cost(estimate_tokens(prompt) + 50, 80)
-            res = c.llm("rewrite_query", "question", 1, est, lambda: c.provider.generate(system, prompt, json_mode=True))  # type: ignore[union-attr]
-            terms = xcheck.parse_terms(res.text)
-            if terms:
-                hits = retrieve(c.segs, " ".join(terms), 5)
+            hits = rewrite_then_retrieve()
     if not hits:
+        # Nothing from the words and nothing from the rewrite: the embedding ranking over the whole lecture is the last
+        # real attempt before refusing, and a refusal may only happen once it has actually run.
+        hits = try_semantic()
+    if not hits:
+        if semantic["reason"] == "api_failed":
+            # The embeddings are configured but the call failed: a technical failure, not an absent answer. A platform
+            # with no embeddings configured at all is not a failure, so that case keeps the plain refusal.
+            raise Abstain("semantic_unavailable")
         raise Abstain("nothing_retrieved")
     return {"hits": [h.n for h in expand(hits, c.segs)]}
 
@@ -780,7 +826,8 @@ def plan_for(goal: str) -> list[str]:
 ANSWER_GOALS = ("answer", "answer_sourced", "web")
 # Codes that mean the platform failed, not that the answer pipeline said no: a wallet, a network, a missing key. They are
 # counted apart, because they are not a quality signal (the owner's number is success / (runs - infrastructure failures)).
-INFRA_CODES = frozenset({"provider_error", "insufficient_credit", "ai_not_connected", "llm_call_limit", "duplicate_in_flight"})
+INFRA_CODES = frozenset({"provider_error", "insufficient_credit", "ai_not_connected", "llm_call_limit", "duplicate_in_flight",
+                           "semantic_unavailable"})
 
 
 def _note_answer_outcome(db: Session, run: AgentRun, status: str, error: str | None, retries: int = 0) -> None:
@@ -934,6 +981,8 @@ def _finish_abstain(db: Session, run: AgentRun, user: User, lecture: Lecture | N
             e.status = "released"
         from ..knowledge.grounding import NO_SUPPORT_TEXT
         text = WEB_ABSTAIN if run.goal == "web" else (NO_SUPPORT_TEXT if run.goal == "answer_sourced" else ABSTAIN_TEXT)
+        if a.reason == "semantic_unavailable":
+            text = TECH_ABSTAIN_TEXT      # technical, not "the answer is not in this lecture"
         db.add(ChatMessage(lecture_id=lecture.id, user_id=user.id, role="user", content=state.get("question", "")))
         db.add(ChatMessage(lecture_id=lecture.id, user_id=user.id, role="assistant", content=text, abstained=True, source="web" if run.goal == "web" else "lecture"))
     return _finish(db, run, "abstained", a.reason, retries=state.get("answer_retries", 0))

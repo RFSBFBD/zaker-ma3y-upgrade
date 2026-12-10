@@ -96,21 +96,33 @@ def rrf(rankings: list[list[int]], k: int = 60) -> list[int]:
 
 def hybrid_hits(db: Session, lecture, segs, question: str, lexical: list, k: int):
     """Top-k segments by fusing the word ranking with the embedding ranking. Returns None when embeddings are unavailable."""
+    return hybrid_hits_ex(db, lecture, segs, question, lexical, k)[0]
+
+
+def hybrid_hits_ex(db: Session, lecture, segs, question: str, lexical: list, k: int) -> tuple[list | None, str]:
+    """Same as hybrid_hits, but says why there is no answer: (segments, reason).
+
+    reason is "ok" or "rejected" when the path actually ran on this lecture ("rejected" = it ran and nothing was close
+    enough), and "no_credentials" or "api_failed" when it could not run at all. The caller needs that difference: a
+    refusal is only "the answer is not in this lecture" once the embeddings have really been consulted.
+    """
     creds = credentials(db)
     if not creds or not segs:
-        return None
+        return None, "no_credentials"
     vs = lecture_vectors(db, lecture, [s.text for s in segs], creds)
-    qv = embed([question], creds) if vs else None
-    if not vs or not qv:
-        return None
+    if not vs:
+        return None, "api_failed"
+    qv = embed([question], creds)
+    if not qv:
+        return None, "api_failed"
     cs = [_cos(qv[0], v) for v in vs]
     if not lexical and max(cs) < MIN_SEMANTIC:
         # Calibration signal only: one number, no question and no lecture text. Read it from the service log to tune
         # MIN_SEMANTIC on real rejections instead of the estimated band in the comment above.
         log.info("embed.reject max_cs=%.3f segments=%d", max(cs), len(segs))
-        return None            # no shared words and not even close in meaning: leave it to abstain, as before
+        return None, "rejected"    # it ran; no shared words and not even close in meaning
     sem = [segs[j].n for j in sorted(range(len(segs)), key=lambda j: -cs[j])]
     from .study import retrieve
     full = [s.n for s in retrieve(segs, question, len(segs))]
     by_n = {s.n: s for s in segs}
-    return sorted((by_n[n] for n in rrf([full, sem])[:k]), key=lambda s: s.n)
+    return sorted((by_n[n] for n in rrf([full, sem])[:k]), key=lambda s: s.n), "ok"

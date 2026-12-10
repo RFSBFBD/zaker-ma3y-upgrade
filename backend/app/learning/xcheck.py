@@ -116,6 +116,27 @@ def rewrite_prompt(question: str, sample: str) -> str:
             f"{untrusted.wrap('student_question', question, limit=600)}\n{untrusted.wrap('lecture_language_sample', sample, limit=200)}")
 
 
+def simple_rewrite_prompt(question: str, sample: str) -> str:
+    """The retry for a rewrite that came back empty: one short line, plain words, no JSON to get wrong."""
+    from ..core import untrusted
+    return ("اكتب كلمات البحث بس بلغة المحاضرة، بينهم مسافة، من غير أي كلام تاني ومن غير أقواس.\n"
+            f"{untrusted.wrap('student_question', question, limit=400)}\n{untrusted.wrap('lecture_language_sample', sample, limit=120)}")
+
+
+def parse_terms_loose(raw: str) -> list[str]:
+    """Terms from either the JSON answer or the plain-words answer of the simpler retry prompt."""
+    t = parse_terms(raw)
+    if t:
+        return t
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw or "").strip(), flags=re.I)
+    out = []
+    for x in re.split(r"[,\n;]+", text):
+        x = " ".join(x.strip(" \t\"'-*").split())[:40]
+        if x and not x.startswith("{") and len(x) >= 2:
+            out.append(x)
+    return out[:10]
+
+
 def parse_terms(raw: str) -> list[str]:
     try:
         o = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I))
