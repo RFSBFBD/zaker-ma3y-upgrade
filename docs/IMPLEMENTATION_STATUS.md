@@ -46,6 +46,34 @@ Status values: **VERIFIED** (proved by a run in this repo) / **PARTIALLY IMPLEME
 | 9 | CI/CD and deployment | **PARTIALLY IMPLEMENTED** — CI green by design, deploys on merge to `main` (a risk in itself), no rollback rehearsal |
 | 10 | Documentation | **VERIFIED for the required set** — all twelve documents in the brief now exist (ARCHITECTURE plus eleven added in this pass: AUDIT, IMPLEMENTATION_STATUS, ROADMAP, ENVIRONMENT_VARIABLES, SECURITY_AUDIT, TESTING_GUIDE, DEPLOYMENT_GUIDE, DATABASE_SCHEMA, STORAGE_ARCHITECTURE, AI_SYSTEM, UNIVERSAL_ANATOMY_ATLAS, PRODUCTION_READINESS). Each states what is done, what is not, and what needs a permission or a resource |
 
+## Launch constraint: the free AI allowance is a hard daily ceiling
+
+Recorded 2026-12-10. The platform's primary provider is Cloudflare Workers AI on the Workers Free plan
+(`@cf/openai/gpt-oss-120b` for text, `@cf/baai/bge-m3` for embeddings). That plan gives **10,000 Neurons per day**, and
+the counters reset at **00:00 UTC** (02:00 Cairo in winter). Past that number every call fails until the reset.
+
+- **The number and its source:** https://developers.cloudflare.com/workers-ai/platform/pricing/ - "Our free allocation
+  allows anyone to use a total of 10,000 Neurons per day at no charge" and "All limits reset daily at 00:00 UTC".
+  Rate limits are on https://developers.cloudflare.com/workers-ai/platform/limits/. The same facts are already recorded
+  in `docs/PROVIDER_TERMS.md`.
+- **Observed live, not only read:** on 2026-12-10 the Workers AI account used for the retrieval work answered
+  `HTTP 429` with `you have used up your daily free allocation of 10,000 neurons` for both `@cf/openai/gpt-oss-120b`
+  and `@cf/baai/bge-m3`. That is what stopped the live end-to-end run that day.
+- **Measured cost per question** (2026-12-09, `@cf/openai/gpt-oss-120b`, 21 real answers recorded in `/tmp/cf_probe.jsonl`):
+  **median 56.7 Neurons, range 45.3-76.7**, for a question and a lecture in the same language (one model call). A
+  mixed-language question (Arabic question over an English lecture) needs three calls, **about 175 Neurons**.
+- **What that means for capacity:** roughly **176 same-language questions a day, or about 57 mixed-language ones**,
+  for the whole platform - not per student. This is arithmetic on the measured per-question cost, not a day of real
+  traffic; processing a lecture (pack, embeddings) adds to it.
+- **What happens when it runs out** (implemented in PR #31): the 429 is classified as `quota_exhausted`, the provider
+  row is benched with `cooldown_reason = "quota_exhausted"` until its own reset time, the admin page shows the provider
+  as «خلصت حصته» with `resets_at`, and the alert `provider_quota_exhausted` fires. The student gets
+  «الحد المجاني للذكاء الاصطناعي خلص النهاردة. هيرجع يشتغل تلقائيًا بعد ٢ بالليل تقريبًا» instead of a wrong answer.
+  With a single provider configured there is no fallback, so every question is refused until 00:00 UTC.
+
+The ceiling itself is a launch decision for محمد, not something this document decides. What is recorded here is the
+number, where it comes from, the measured cost of a question, and the exact behaviour when the number is reached.
+
 ## Change log for this pass
 
 | Date | Change | Files |
@@ -75,6 +103,7 @@ Status values: **VERIFIED** (proved by a run in this repo) / **PARTIALLY IMPLEME
 | 2026-12-09 | D-16 (default colour identity) **resolved as not a defect** after the owner's 2026-12-07 decision was confirmed: «ليل» and «ورد» are the approved palettes, the brief's paper/teal paragraph is stale. No colour was changed | `docs/ENGINEERING_AUDIT.md`, `docs/ROADMAP.md` |
 | 2026-12-09 | `docs/SECURITY_AUDIT.md` and `docs/TESTING_GUIDE.md` written | `docs/` |
 | 2026-12-09 | Startup secret guard pinned by tests (public default refused in production, short value refused, long value accepted, local runs unaffected) | `backend/tests/test_config_guards.py` (new) |
+| 2026-12-10 | Launch constraint recorded: Cloudflare Workers AI's free allocation is 10,000 Neurons per day reset at 00:00 UTC (source: the pricing page; observed live as HTTP 429 `you have used up your daily free allocation of 10,000 neurons`), a question measured at a median of 56.7 Neurons (175 mixed-language), so about 176 same-language questions a day for the whole platform; on exhaustion the provider is benched as `quota_exhausted` with its reset time shown and the student gets a wait-until-2am message, not a wrong answer | `docs/IMPLEMENTATION_STATUS.md` |
 
 No branch has been merged, nothing has been deployed, and no production data or account has been touched.
 
