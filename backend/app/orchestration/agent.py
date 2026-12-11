@@ -395,20 +395,25 @@ def t_retrieve(c: Ctx) -> dict[str, Any]:
             step = "rewrite_query" if i == 1 else "rewrite_query_retry"
             res = c.llm(step, "question", 1, est,
                         lambda p=prompt, j=json_mode: c.provider.generate(system, p, json_mode=j))  # type: ignore[union-attr]
-            terms = xcheck.parse_terms_loose(res.text) if i == 1 else xcheck.parse_terms_loose(res.text)
+            terms = xcheck.parse_terms_loose(res.text)
             if terms:
                 found = retrieve(c.segs, " ".join(terms), 5)
                 if found:
                     return found
         return []
 
+    if not c.seg_map and not broad:
+        # The embedding ranking goes first, as it always did: it costs no model call, and for a question in another
+        # language it is the strongest path. What is new is that hybrid_hits_ex also says whether it ran, so a
+        # technical failure is reported as one instead of being dressed up as an absent answer.
+        hits = try_semantic() or hits
     if not hits and c.provider is not None:
         from ..learning import xcheck
         if xcheck.is_cross(c.state["question"], "\n".join(s.text for s in c.segs[:5])):
             hits = rewrite_then_retrieve()
-    if not hits:
-        # Nothing from the words and nothing from the rewrite: the embedding ranking over the whole lecture is the last
-        # real attempt before refusing, and a refusal may only happen once it has actually run.
+    if not hits and not semantic["tried"]:
+        # No embedding path on this run (a multi-part lecture, or a broad question): it is still the last real attempt
+        # before a refusal, and a refusal may only happen once it has actually run.
         hits = try_semantic()
     if not hits:
         if semantic["reason"] == "api_failed":

@@ -1,12 +1,15 @@
-"""The retrieval fallback on a lecture whose answer the words alone cannot find.
+"""The retrieval path on a lecture whose answer the words alone cannot find.
 
-Measured 2026-12-09 on a 150-segment English lecture with an Arabic question: the rewrite call answered
-`{"terms": []}`, retrieval stayed empty, and the pipeline refused with `nothing_retrieved` although the answer sat in
-segment 75. These tests pin the two halves of the fix: an empty or unreadable rewrite is retried once with a simpler
-prompt, and a refusal is only allowed once the embedding path has actually run on the lecture.
+Measured 2026-12-09 on a 150-paragraph English lecture with an Arabic question: the rewrite call answered
+`{"terms": []}`, retrieval stayed empty, and the pipeline refused with `nothing_retrieved` although the answer was in
+the lecture. These tests pin the fix: the embedding ranking runs first and costs no model call, an empty or unreadable
+rewrite is retried once with a simpler prompt, and a refusal is only allowed once the embedding path has actually run,
+with a technical failure reported as a technical failure.
 """
 from __future__ import annotations
 import json
+
+import pytest
 
 from app.core.settings_store import set_setting
 from app.orchestration import embed
@@ -35,8 +38,39 @@ def _run(db, replies, key, llm_cap="6"):
     return r, p
 
 
-def test_an_empty_rewrite_is_retried_with_a_simpler_prompt(db):
+@pytest.fixture
+def semantic(monkeypatch):
+    """Replace the embedding ranking with a chosen answer, and hand back the segments it was given."""
+
+    def install(result):
+        seen = {}
+
+        def fake(db_, lecture, segs, question, lexical, k):
+            seen["asked"] = True
+            if result != "hit":                  # a reason with no hits: "rejected", "api_failed", "no_credentials"
+                return None, result
+            seen["hit"] = next(s for s in segs if "metformin" in s.text)
+            return [seen["hit"]], "ok"
+
+        monkeypatch.setattr(embed, "hybrid_hits_ex", fake)
+        return seen
+
+    return install
+
+
+def test_the_embedding_ranking_goes_first_and_costs_no_rewrite_call(db, semantic):
+    """A question in another language is answered by the embeddings alone: no rewrite, no retry, two calls."""
+    seen = semantic("hit")
+    r, p = _run(db, [ANS, JUDGE], key="rf0")
+    assert r.status == "done", (r.status, r.error)
+    assert seen.get("hit") is not None, "the embedding ranking must be asked before anything else"
+    assert p.calls == 2, f"answer and judge only: got {p.calls} calls"
+    assert not any("كلمات البحث" in q for q in p.prompts), "no rewrite call was needed"
+
+
+def test_an_empty_rewrite_is_retried_with_a_simpler_prompt(db, semantic):
     """The model sometimes answers {"terms": []}. One retry with plain words must still find the segment."""
+    semantic("rejected")        # the embeddings ran and found nothing close, so the rewrite is the next attempt
     r, p = _run(db, ['{"terms": []}',
                      "metformin maximum daily dose renal impairment",
                      ANS, JUDGE], key="rf1")
@@ -45,67 +79,36 @@ def test_an_empty_rewrite_is_retried_with_a_simpler_prompt(db):
     assert p.calls == 4, f"rewrite, retry, answer, judge: got {p.calls} calls"
 
 
-def test_unreadable_rewrite_json_is_retried_once(db):
+def test_unreadable_rewrite_json_is_retried_once(db, semantic):
+    semantic("rejected")
     r, p = _run(db, ["I am not sure, sorry.", "metformin 1000 mg renal impairment", ANS, JUDGE], key="rf2")
     assert r.status == "done", (r.status, r.error)
 
 
-def test_both_rewrites_empty_falls_through_to_the_semantic_path(db):
-    """No terms at all: the embeddings decide, and when they name the segment the answer is produced from it."""
-    seg_two = None
-    real = embed.hybrid_hits_ex
-
-    def fake(db_, lecture, segs, question, lexical, k):
-        nonlocal seg_two
-        seg_two = next(s for s in segs if "metformin" in s.text)
-        return [seg_two], "ok"
-    embed.hybrid_hits_ex = fake
-    try:
-        r, p = _run(db, ['{"terms": []}', '{"terms": []}', ANS, JUDGE], key="rf3")
-    finally:
-        embed.hybrid_hits_ex = real
-    assert r.status == "done", (r.status, r.error)
-    assert seg_two is not None, "the semantic path must be asked before any refusal"
-    assert p.calls == 4
-
-
-def test_a_refusal_needs_the_semantic_path_and_says_it_is_technical(db):
+def test_a_failed_embedding_path_makes_the_refusal_technical(db, semantic):
     """Embeddings are configured but the call failed: the reason must be technical, not "the answer is not here"."""
-    real = embed.hybrid_hits_ex
-
-    def api_down(db_, lecture, segs, question, lexical, k):
-        return None, "api_failed"
-    embed.hybrid_hits_ex = api_down
-    try:
-        r, p = _run(db, ['{"terms": []}', '{"terms": []}'], key="rf4")
-    finally:
-        embed.hybrid_hits_ex = real
+    semantic("api_failed")
+    r, p = _run(db, ['{"terms": []}', '{"terms": []}'], key="rf4")
     assert r.status == "abstained" and r.error == "semantic_unavailable", (r.status, r.error)
 
 
-def test_no_embeddings_configured_is_still_a_plain_refusal(db):
+def test_no_embeddings_configured_is_still_a_plain_refusal(db, semantic):
     """A platform with no embeddings configured has nothing broken: the refusal keeps its normal reason."""
-    real = embed.hybrid_hits_ex
-
-    def no_creds(db_, lecture, segs, question, lexical, k):
-        return None, "no_credentials"
-    embed.hybrid_hits_ex = no_creds
-    try:
-        r, p = _run(db, ['{"terms": []}', '{"terms": []}'], key="rf6")
-    finally:
-        embed.hybrid_hits_ex = real
+    semantic("no_credentials")
+    r, p = _run(db, ['{"terms": []}', '{"terms": []}'], key="rf6")
     assert r.status == "abstained" and r.error == "nothing_retrieved", (r.status, r.error)
 
 
-def test_the_semantic_rejection_is_still_a_normal_abstain(db):
+def test_the_semantic_rejection_is_still_a_normal_abstain(db, semantic):
     """When the embeddings ran and nothing was close, the honest answer is still nothing_retrieved."""
-    real = embed.hybrid_hits_ex
-
-    def rejected(db_, lecture, segs, question, lexical, k):
-        return None, "rejected"
-    embed.hybrid_hits_ex = rejected
-    try:
-        r, p = _run(db, ['{"terms": []}', '{"terms": []}'], key="rf5")
-    finally:
-        embed.hybrid_hits_ex = real
+    semantic("rejected")
+    r, p = _run(db, ['{"terms": []}', '{"terms": []}'], key="rf5")
     assert r.status == "abstained" and r.error == "nothing_retrieved", (r.status, r.error)
+
+
+def test_the_retry_is_skipped_when_the_run_cannot_afford_it(db, semantic):
+    """At the default cap of 3 there is room for rewrite + answer + judge only: the retry is skipped, not spent."""
+    semantic("rejected")
+    r, p = _run(db, ['{"terms": []}'], key="rf7", llm_cap="3")
+    assert r.status == "abstained", (r.status, r.error)
+    assert p.calls == 1, f"one rewrite call and no retry at a cap of 3: got {p.calls}"
